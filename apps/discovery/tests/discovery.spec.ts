@@ -21,7 +21,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -37,6 +37,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
       fail: false,
       opens: [] as [string, string][],
       resourceUrls: [] as string[],
+      catalogCalls: [] as [boolean, string, number][],
       status: 'cancelled',
       reason: undefined as string | undefined,
       resolve: undefined as ((result: { status: string }) => void) | undefined,
@@ -79,6 +80,15 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
     };
     if (options.direct !== false) {
       shell.hypergolic = {
+        ...(options.reliable ? {catalogPage: {
+          version: 1,
+          read: async (reset: boolean, round: string, after: number) => {
+            fixture.catalogCalls.push([reset, round, after]);
+            if (fixture.catalogCalls.length === 1) throw new Error('First page reply was lost');
+            return {page: after + 1, until: 1_790_000_000, events: [{event: input[after]}],
+              more: after === 0, partial: after === 0, gap: false, bounded: false};
+          },
+        }} : {}),
         publishedOpen: {
           version: 1,
           open: (address: string, id: string) => {
@@ -304,4 +314,21 @@ test('search and filters stay reachable after seven pages on a phone', async ({ 
   await expect(rows).toHaveCount(25);
   await expect(heading).toBeInViewport();
   expect(external).toEqual([]);
+});
+
+
+test('retries a lost first page in the same round and shows a recovered signed publication', async ({page}) => {
+  await boot(page, {reliable: true}, [tool, grid]);
+  await page.getByRole('button', {name: 'Retry', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Details for Relay Tool'})).toBeVisible();
+  await expect(page.getByText(/1 page checked/)).toBeVisible();
+  await expect(page.getByText('Some Network relays could not be read. Loading more retries their missing pages.')).toBeVisible();
+  await page.getByRole('searchbox').fill('Grid Game');
+  await expect(page.getByText('No matches in the loaded results.')).toBeVisible();
+  await page.getByRole('button', {name: 'Load more', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Details for Grid Game'})).toBeVisible();
+  await expect(page.getByText(/2 pages checked/)).toBeVisible();
+  const calls = await page.evaluate(() => (window as Window & {fixture?: {catalogCalls: unknown[][]}}).fixture!.catalogCalls);
+  expect(calls.map(([reset, , after]) => [reset, after])).toEqual([[true, 0], [true, 0], [false, 1]]);
+  expect(new Set(calls.map(([, round]) => round)).size).toBe(1);
 });

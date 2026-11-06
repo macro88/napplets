@@ -1,7 +1,7 @@
 import './compat.ts';
 import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
 import { artwork, button, find, glyph, node, screenshot } from './dom.ts';
-import { availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
+import { catalogPaging, availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
 
@@ -70,6 +70,7 @@ let homeFilters: { category: 'All' | Category; filter: string; scroll: number } 
 let selected: CatalogEntry | undefined;
 let detailBack: { scroll: number; focus: HTMLElement } | undefined;
 let pager: CatalogPager | undefined;
+let retryReset: CatalogPager | undefined;
 let listMedia = new ViewMedia(), detailMedia = new ViewMedia();
 let loading = true, relayAccess = false, readFailed = false, stale = false, profilePending = false;
 let openPending: string | undefined;
@@ -200,6 +201,9 @@ function renderList(): void {
       : pager ? 'Could not load older publications. Your loaded results are still available.'
         : 'The directory could not load. The Network relays did not return a usable response.'
     : pager?.gap ? 'Some publications share a timestamp. Relay limits left a gap in the results.'
+      : pager?.partial ? pager.done
+      ? 'Some Network relay pages remain unavailable. Refresh to try again.'
+      : 'Some Network relays could not be read. Loading more retries their missing pages.'
       : pager?.withheld ? 'Some relays returned older versions of releases seen in this session.'
         : pager?.skipped || pager?.reduced ? 'Relay limits or validation may have left out some publications.' : '';
   notice.hidden = !notice.textContent;
@@ -227,23 +231,25 @@ function renderList(): void {
   refresh.textContent = readFailed && (!pager || stale) ? 'Retry' : 'Refresh';
   coverage.hidden = !pager;
   coverage.textContent = pager
-    ? `${pager.entries.length} verified publication${pager.entries.length === 1 ? '' : 's'} · Reachable Network relays${pager.bounded ? ' · Directory limit reached' : ''}`
+    ? `${pager.entries.length} verified publication${pager.entries.length === 1 ? '' : 's'} · Reachable Network relays · ${pager.pagesChecked} page${pager.pagesChecked === 1 ? '' : 's'} checked${pager.bounded ? ' · Directory limit reached' : ''}`
     : '';
   void enrich();
 }
 
 async function load(reset: boolean): Promise<void> {
   if (loading || !canRead()) return;
-  const next = reset || !pager ? new CatalogPager(query, undefined, history) : pager;
+  const next = reset || !pager ? retryReset ?? new CatalogPager(query, undefined, history, catalogPaging()) : pager;
   loading = true;
   readFailed = false;
   renderList();
   try {
     await next.more();
     pager = next;
+    retryReset = undefined;
     stale = false;
   } catch {
     readFailed = true;
+    if (reset || !pager) retryReset = retryReset === next ? undefined : next;
     if (reset && pager?.entries.length) stale = true;
   } finally {
     loading = false;

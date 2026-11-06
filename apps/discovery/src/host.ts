@@ -1,5 +1,6 @@
 import { relay, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
 import type { CatalogEntry, ManifestFormat, Publication } from './catalog.ts';
+import type { CatalogPageQuery } from './pager.ts';
 
 type OpenStatus = 'opened' | 'busy' | 'cancelled' | 'rejected' | 'not-found' | 'unsupported' |
   'conflict' | 'refresh-required' | 'failed' | 'unavailable';
@@ -29,7 +30,7 @@ const surface = window as Window & {
     resource?: object;
   };
   hypergolicSupportReport?: SupportReport;
-  hypergolic?: { publishedOpen?: OpenApi };
+  hypergolic?: { publishedOpen?: OpenApi; catalogPage?: {version: 1; read: CatalogPageQuery} };
 };
 
 export async function ready(): Promise<boolean> {
@@ -49,6 +50,10 @@ export async function ready(): Promise<boolean> {
 }
 
 export const query = relay.query.bind(relay);
+export function catalogPaging(): CatalogPageQuery | undefined {
+  const api = surface.hypergolic?.catalogPage;
+  if (api?.version === 1 && typeof api.read === 'function') return api.read.bind(api);
+}
 export const canRead = () => Boolean(surface.napplet?.relay);
 export const canReadResource = () => Boolean(surface.napplet?.resource);
 
