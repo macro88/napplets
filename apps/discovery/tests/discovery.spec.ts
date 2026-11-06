@@ -38,6 +38,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
       opens: [] as [string, string][],
       resourceUrls: [] as string[],
       status: 'cancelled',
+      reason: undefined as string | undefined,
       resolve: undefined as ((result: { status: string }) => void) | undefined,
       theme: undefined as ((value: unknown) => void) | undefined,
     };
@@ -85,7 +86,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
             if (options.pending && fixture.opens.length === 1) {
               return new Promise(resolve => { fixture.resolve = resolve; });
             }
-            return Promise.resolve({ status: fixture.status });
+            return Promise.resolve({ status: fixture.status, ...(fixture.reason ? { reason: fixture.reason } : {}) });
           },
         },
       };
@@ -193,6 +194,31 @@ test('sends the exact canonical coordinate and version once while pending, and r
   await page.getByRole('button', { name: 'Open Napplet' }).click();
   await expect(page.getByText('Opened in Hypergolic.')).toBeVisible();
   expect(await page.evaluate(() => (window as any).fixture.opens.at(-1))).toEqual([gridAddress, newest.id]);
+});
+
+test('uses bounded failure reasons and keeps the older base-status fallback', async ({ page }) => {
+  await boot(page);
+  await page.getByRole('button', { name: 'Details for Grid Game' }).click();
+  const open = page.getByRole('button', { name: 'Open Napplet' });
+  for (const [status, reason, message] of [
+    ['failed', 'lookup-unavailable', 'Hypergolic could not complete its relay lookup. Try again.'],
+    ['failed', 'download-unavailable', 'Hypergolic could not download this release from its published servers. Try again.'],
+    ['failed', 'hash-mismatch', 'The downloaded file did not match the signed release.'],
+    ['failed', 'invalid-html', 'The signed release did not meet Hypergolic’s napplet HTML requirements.'],
+    ['failed', 'stage-unavailable', 'Hypergolic could not prepare this verified release. Try again.'],
+    ['unavailable', 'workspace-full', 'Your workspace is full. Close a napplet and try again.'],
+    ['failed', 'unknown failure', 'Hypergolic could not verify or load this release. Try again.'],
+    ['failed', 'workspace-full', 'Hypergolic could not verify or load this release. Try again.'],
+    ['failed', undefined, 'Hypergolic could not verify or load this release. Try again.'],
+  ] as const) {
+    await page.evaluate(values => {
+      const root = window as Window & {fixture?: {status: string; reason?: string}};
+      Object.assign(root.fixture!, values);
+    }, {status, reason});
+    await open.click();
+    await expect(page.getByText(message, {exact: true})).toBeVisible();
+    await expect(open).toBeFocused();
+  }
 });
 
 test('keeps saved rows with a stale label when refresh fails', async ({ page }) => {

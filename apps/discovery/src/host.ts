@@ -7,6 +7,10 @@ const openStatuses = new Set<OpenStatus>([
   'opened', 'busy', 'cancelled', 'rejected', 'not-found', 'unsupported',
   'conflict', 'refresh-required', 'failed', 'unavailable',
 ]);
+const openFailureReasons = ['lookup-unavailable', 'download-unavailable', 'hash-mismatch', 'invalid-html',
+  'stage-unavailable', 'workspace-full'] as const;
+type OpenFailureReason = typeof openFailureReasons[number];
+type OpenResult = { status: OpenStatus; reason?: OpenFailureReason };
 type Availability = 'available' | 'unavailable' | 'unknown';
 type Domain = { domain: string; status: Availability; detail?: string };
 type SupportReport = {
@@ -17,7 +21,7 @@ type SupportReport = {
   domains: Domain[];
   namedManifestFormats?: ManifestFormat[];
 };
-type OpenApi = { version: 1; open(address: string, expectedEventId: string): Promise<{ status: OpenStatus }> };
+type OpenApi = { version: 1; open(address: string, expectedEventId: string): Promise<OpenResult> };
 const surface = window as Window & {
   napplet?: {
     shell?: { ready(): Promise<void> };
@@ -104,14 +108,18 @@ export function openMode(entry: CatalogEntry): 'direct' | 'settings' | 'blocked'
   return report() ? 'settings' : 'unknown';
 }
 
-export async function openPublication(app: Publication): Promise<OpenStatus> {
+export async function openPublication(app: Publication): Promise<OpenResult> {
   const api = openingApi();
-  if (!api) return 'unavailable';
+  if (!api) return { status: 'unavailable' };
   try {
-    const { status } = await api.open(app.address, app.signed.event.id);
-    return openStatuses.has(status) ? status : 'unavailable';
+    const { status, reason } = await api.open(app.address, app.signed.event.id);
+    if (!openStatuses.has(status)) return { status: 'unavailable' };
+    if (reason && openFailureReasons.includes(reason) && status === (reason === 'workspace-full' ? 'unavailable' : 'failed')) {
+      return { status, reason };
+    }
+    return { status };
   } catch {
-    return 'unavailable';
+    return { status: 'unavailable' };
   }
 }
 

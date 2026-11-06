@@ -469,6 +469,15 @@ function renderDetail(): void {
   updatePublisher();
 }
 
+const openFailureMessages = {
+  'lookup-unavailable': 'Hypergolic could not complete its relay lookup. Try again.',
+  'download-unavailable': 'Hypergolic could not download this release from its published servers. Try again.',
+  'hash-mismatch': 'The downloaded file did not match the signed release.',
+  'invalid-html': 'The signed release did not meet Hypergolic’s napplet HTML requirements.',
+  'stage-unavailable': 'Hypergolic could not prepare this verified release. Try again.',
+  'workspace-full': 'Your workspace is full. Close a napplet and try again.',
+};
+
 async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement): Promise<void> {
   const version = entry.publication.signed.event.id;
   if (openPending || blockedVersions.has(version) || stale || openMode(entry) !== 'direct') return;
@@ -476,7 +485,7 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
   control.setAttribute('aria-disabled', 'true');
   feedback.hidden = false;
   feedback.textContent = 'Waiting for Hypergolic to verify and open this release…';
-  const status = await openPublication(entry.publication);
+  const { status, reason } = await openPublication(entry.publication);
   openPending = undefined;
   const messages = {
     opened: 'Opened in Hypergolic.',
@@ -490,7 +499,7 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
     failed: 'Hypergolic could not verify or load this release. Try again.',
     unavailable: 'Opening from the directory is unavailable in this session.',
   };
-  feedback.textContent = messages[status];
+  feedback.textContent = reason ? openFailureMessages[reason] : messages[status];
   if (status === 'refresh-required' || status === 'conflict') {
     blockedVersions.add(version);
     feedback.append(button('Refresh directory', 'quiet', async () => {
@@ -522,7 +531,7 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
     if (control.isConnected) focus(control);
     return;
   }
-  if (status === 'unavailable' && selected === entry && compatibility(entry.publication).requirementsAvailable) {
+  if (status === 'unavailable' && !reason && selected === entry && compatibility(entry.publication).requirementsAvailable) {
     feedback.append(settingsInstructions());
     find<HTMLDetailsElement>('publication-reference').open = true;
   }
