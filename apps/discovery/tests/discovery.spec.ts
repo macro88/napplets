@@ -1,0 +1,217 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { naddrEncode, npubEncode } from 'nostr-tools/nip19';
+import { digest, KIND } from '../src/catalog.ts';
+import { clock, manifest, profile } from './fixtures.ts';
+
+const html = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAJYAAAAwCAIAAAB8JhRGAAABHElEQVR4nO3bMQ7CQAxE0dyBnoYzhGPQc0yuRxVKhCIrWXl3xuyXTDVYbPxkREAs1/VBla7l87jc7rtFVCKCsHwEYfkIwvLRUcL36/ldQdfPM7t2mUTaS4YQQrPrmZSwoeKXN6+2w4/sOlWNH2dYGp93FwghhBBCCCGEEEIIIdQTmlc8BYcubRX4mvvPliY9ghBCCNWDghBCCNWDghBCCNWDyr8vjKfg0GVSWYfP30KWpuug9rfQ4WQQQgih+mQQQgih+mQQQjg34bB7mrYukxp5yaeeP/RX+wmXJrEr2kLz6zGJIIQQQnUEIYQQqiMIIexJ2HBXdLBLWPHsHLqyKv9fviaRfGmGDQpCCCGsQkhkG0FYPoKwfARh+WgDbPyP24XigaYAAAAASUVORK5CYII=';
+const imageHash = digest(new Uint8Array(Buffer.from(png, 'base64')));
+const grid = manifest({ title: 'Grid Game', extra: [
+  ['t', 'game'], ['R', 'relay'], ['O', 'unknown-feature'],
+  ['icon', imageHash, 'image/png'], ['screenshot', `x ${imageHash}`, 'alt Amber cells on a grid', 'm image/png'],
+] });
+const gridAddress = naddrEncode({ kind: KIND, identifier: 'shared', pubkey: grid.pubkey });
+const tool = manifest({ publisher: 2, d: 'tools', format: 'legacy', title: 'Relay Tool', description: 'Inspect public events',
+  timestamp: clock - 5, extra: [['t', 'tool']] });
+const newest = manifest({ title: 'Grid Game v2', timestamp: clock - 1, extra: [['R', 'relay']] });
+const spoof = { ...manifest({ title: 'Fake signature' }), sig: '1'.repeat(128) };
+const profiles = [
+  profile(1, clock - 2, '{"display_name":"Delta Studio","about":"<script>Publisher text</script>"}'),
+  { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
+];
+
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean } = {}) {
+  const external: string[] = [];
+  await page.route(/^https?:/, route => {
+    if (route.request().url() === 'https://fixture.test/') return route.fulfill({ contentType: 'text/html', body: html });
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await page.addInitScript(({ input, profiles, options, png, imageHash }) => {
+    if (options.legacyBrowser) Reflect.deleteProperty(Object, 'hasOwn');
+    const shell = window as Window & Record<string, unknown>;
+    const fixture = {
+      manifests: input,
+      fail: false,
+      opens: [] as [string, string][],
+      resourceUrls: [] as string[],
+      status: 'cancelled',
+      resolve: undefined as ((result: { status: string }) => void) | undefined,
+      theme: undefined as ((value: unknown) => void) | undefined,
+    };
+    shell.fixture = fixture;
+    shell.hypergolicSupportReport = {
+      schemaVersion: 2, scope: 'published-napplets', shell: 'Hypergolic', profile: 'hypergolic-native-test',
+      namedManifestFormats: options.legacyOnly ? ['legacy'] : ['legacy', 'nip-5d'],
+      domains: [{ domain: 'relay', status: 'available' }],
+    };
+    shell.napplet = {
+      shell: { ready: async () => {} },
+      relay: options.relay === false ? undefined : { query: async (filters: { kinds: number[]; authors?: string[] }[]) => {
+        if (filters[0]?.kinds[0] === 0) {
+          const authors = new Set(filters.flatMap(filter => filter.authors ?? []));
+          return profiles.filter(event => authors.has(event.pubkey)).map(event => ({ event }));
+        }
+        if (fixture.fail) throw new Error('Network unavailable');
+        return fixture.manifests.map(event => ({ event }));
+      } },
+      theme: {
+        get: async () => ({ colors: { background: '#ffffff' } }),
+        onChanged: (listener: (theme: unknown) => void) => {
+          fixture.theme = listener;
+          return { close() {} };
+        },
+      },
+      resource: {
+        bytes: async (url: string) => {
+          fixture.resourceUrls.push(url);
+          if (url !== `blossom:sha256:${imageHash}`) throw new Error('Unavailable');
+          return new Blob([Uint8Array.from(atob(png), char => char.charCodeAt(0))], { type: 'image/png' });
+        },
+      },
+    };
+    if (options.direct !== false) {
+      shell.hypergolic = {
+        publishedOpen: {
+          version: 1,
+          open: (address: string, id: string) => {
+            fixture.opens.push([address, id]);
+            if (options.pending && fixture.opens.length === 1) {
+              return new Promise(resolve => { fixture.resolve = resolve; });
+            }
+            return Promise.resolve({ status: fixture.status });
+          },
+        },
+      };
+    }
+  }, { input: [grid, tool, spoof], profiles, options, png, imageHash });
+  await page.goto('https://fixture.test/');
+  return external;
+}
+
+test('browse, search signed metadata, inspect details and restore keyboard position in both themes', async ({ page }, info) => {
+  const external = await boot(page);
+  await expect(page.getByRole('heading', { name: 'Find a Napplet to try' })).toBeVisible();
+  const first = page.getByRole('button', { name: 'Details for Relay Tool' });
+  const second = page.getByRole('button', { name: 'Details for Grid Game' });
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await expect(page.getByRole('listitem').first()).toContainText('Relay Tool');
+  await expect(page.getByText('Fake signature')).toHaveCount(0);
+  await expect(page.locator('#results img').first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('home-light.png') });
+  await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#0b141d' } }));
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.screenshot({ path: info.outputPath('home-dark.png') });
+  await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#fdfdfd' } }));
+
+  const search = page.getByRole('searchbox', { name: 'Search Napplets' });
+  await search.fill('Delta Studio');
+  await expect(page.getByRole('heading', { name: 'Search results', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Results for “Delta Studio”' })).toBeVisible();
+  await expect(second).toBeVisible();
+  await expect(first).toHaveCount(0);
+  await page.getByRole('button', { name: 'Games', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Games', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.screenshot({ path: info.outputPath('search-light.png') });
+
+  await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#0b141d' } }));
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(search).toHaveValue('Delta Studio');
+  await page.screenshot({ path: info.outputPath('search-dark.png') });
+  await second.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Napplet details' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Publisher' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Capabilities' })).toBeVisible();
+  await expect(page.getByText('Optional features unavailable')).toBeVisible();
+  await expect(page.getByText('unknown-feature', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Amber cells on a grid' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('details-dark.png') });
+  await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#fdfdfd' } }));
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.screenshot({ path: info.outputPath('details-light.png') });
+  await page.getByText('Delta Studio', { exact: true }).click();
+  await expect(page.getByText(npubEncode(grid.pubkey))).toBeVisible();
+  await expect(page.getByText('<script>Publisher text</script>', { exact: true })).toBeVisible();
+  await page.getByText('View publication', { exact: true }).click();
+  await expect(page.getByText(gridAddress)).toBeVisible();
+  await page.screenshot({ path: info.outputPath('publication-light.png') });
+
+  await page.getByRole('button', { name: 'Back to search results' }).click();
+  await expect(second).toBeFocused();
+  await expect(search).toHaveValue('Delta Studio');
+  await expect(page.getByRole('button', { name: 'Games', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await page.getByRole('button', { name: 'Discover', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(external).toEqual([]);
+});
+
+test('Settings fallback shows selectable address and compatibility truthfully', async ({ page }) => {
+  await boot(page, { direct: false, legacyOnly: true });
+  await page.getByRole('button', { name: 'Details for Grid Game' }).click();
+  await expect(page.getByText('Manifest format unavailable on this shell')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open via Settings' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to Discover' }).click();
+  await page.getByRole('button', { name: 'Details for Relay Tool' }).click();
+  await page.getByRole('button', { name: 'Open via Settings' }).click();
+  await expect(page.getByText('Publication address', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Settings looks up the latest eligible release/)).toBeVisible();
+  await expect(page.getByText('The publisher did not declare any capabilities.')).toBeVisible();
+});
+
+test('sends the exact canonical coordinate and version once while pending, and restores focus on cancel', async ({ page }) => {
+  await boot(page, { pending: true });
+  const open = page.getByRole('button', { name: 'Open Grid Game' });
+  await open.click();
+  await expect(open).toHaveAttribute('aria-disabled', 'true');
+  await open.evaluate((button: HTMLButtonElement) => button.click());
+  expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual([[gridAddress, grid.id]]);
+  await page.evaluate(() => (window as any).fixture.resolve({ status: 'cancelled' }));
+  await expect(page.getByText('Opening cancelled.')).toBeVisible();
+  await expect(open).toBeFocused();
+
+  await page.getByRole('button', { name: 'Details for Grid Game' }).click();
+  await page.evaluate(() => { (window as any).fixture.status = 'refresh-required'; });
+  await page.getByRole('button', { name: 'Open Napplet' }).click();
+  await expect(page.getByText(/The release changed/)).toBeVisible();
+  await page.evaluate(event => { (window as any).fixture.manifests = [event]; }, newest);
+  await page.getByRole('button', { name: 'Refresh directory' }).click();
+  await expect(page.getByRole('heading', { name: 'Grid Game v2' })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(2);
+  await page.evaluate(() => { (window as any).fixture.status = 'opened'; });
+  await page.getByRole('button', { name: 'Open Napplet' }).click();
+  await expect(page.getByText('Opened in Hypergolic.')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fixture.opens.at(-1))).toEqual([gridAddress, newest.id]);
+});
+
+test('keeps saved rows with a stale label when refresh fails', async ({ page }) => {
+  await boot(page);
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Details for Grid Game' })).toBeVisible();
+  await page.evaluate(() => { (window as any).fixture.fail = true; });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByText(/Showing saved results from this session/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open Grid Game' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Details for Grid Game' })).toBeVisible();
+  await page.evaluate(() => { (window as any).fixture.fail = false; });
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open Grid Game' })).toBeVisible();
+});
+
+test('missing relay grant is distinct from an empty directory', async ({ page }) => {
+  await boot(page, { relay: false });
+  await expect(page.getByText(/Directory access is unavailable/)).toBeVisible();
+  await expect(page.getByText(/No eligible/)).toHaveCount(0);
+});
+
+test('starts and verifies signed relay data in a guest realm without Object.hasOwn', async ({ page }) => {
+  await boot(page, { legacyBrowser: true });
+  await expect(page.getByRole('button', { name: 'Details for Grid Game' })).toBeVisible();
+  await expect(page.getByText('Fake signature')).toHaveCount(0);
+});

@@ -1,0 +1,535 @@
+import './compat.ts';
+import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
+import { artwork, button, find, glyph, node, screenshot } from './dom.ts';
+import { availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
+import { ViewMedia } from './media.ts';
+import { CatalogPager, RevisionHistory } from './pager.ts';
+
+const catalog = find('catalog');
+// This template is static. Signed strings and relay results are rendered through text nodes only.
+catalog.innerHTML = `
+  <section id="listing">
+    <header>
+      <button type="button" id="search-back" class="back" hidden>Discover</button>
+      <p id="eyebrow" class="eyebrow">Explore Napplets</p>
+      <h1 id="heading" tabindex="-1">Find a Napplet to try<span class="accent" aria-hidden="true">.</span></h1>
+      <form id="search-form" class="search" role="search">
+        <label for="query" class="sr-only">Search Napplets</label>
+        <span id="search-icon"></span>
+        <input type="search" id="query" placeholder="Search Napplets" maxlength="200" enterkeyhint="search">
+        <button type="button" id="clear" class="clear" aria-label="Clear search" hidden></button>
+      </form>
+      <div id="categories" class="categories" role="group" aria-label="Categories"></div>
+    </header>
+    <section class="feed" aria-labelledby="feed-heading">
+      <div id="feed-heading-row" class="feed-heading-row">
+        <div><h2 id="feed-heading">Recently published</h2><p id="scope" class="scope" hidden></p></div>
+        <label class="filter">
+          <span class="sr-only">Compatibility</span>
+          <select id="compatibility">
+            <option value="all">All states</option>
+            <option value="available">Requirements available</option>
+          </select>
+          <span id="filter-icon"></span>
+        </label>
+      </div>
+      <p id="result-status" class="sr-only" role="status"></p>
+      <p id="row-open-status" class="feedback" role="status" hidden></p>
+      <p id="notice" class="notice" role="status"></p>
+      <ol id="results" class="results" role="list"></ol>
+      <div id="empty" class="empty" hidden></div>
+      <div class="feed-actions">
+        <button type="button" id="more" class="secondary" hidden>Load more</button>
+        <button type="button" id="refresh" class="quiet" hidden>Refresh</button>
+      </div>
+      <footer class="coverage" id="coverage" hidden></footer>
+    </section>
+  </section>
+  <section id="detail" hidden></section>`;
+
+const listing = find('listing'), detail = find('detail'), heading = find('heading');
+const search = find<HTMLInputElement>('query'), back = find<HTMLButtonElement>('search-back');
+const clear = find<HTMLButtonElement>('clear'), filter = find<HTMLSelectElement>('compatibility');
+const results = find<HTMLOListElement>('results'), more = find<HTMLButtonElement>('more');
+const refresh = find<HTMLButtonElement>('refresh'), scope = find('scope');
+const notice = find('notice'), empty = find('empty'), coverage = find('coverage');
+const rowOpenStatus = find('row-open-status');
+const categories: ('All' | Category)[] = ['All', 'Games', 'Tools', 'Creative'];
+const profiles = new Map<string, Profile>();
+const attemptedProfiles = new Set<string>();
+const history = new RevisionHistory();
+const blockedVersions = new Set<string>();
+let selectedCategory: (typeof categories)[number] = 'All';
+let homeFilters: { category: 'All' | Category; filter: string; scroll: number } | undefined;
+let selected: CatalogEntry | undefined;
+let detailBack: { scroll: number; focus: HTMLElement } | undefined;
+let pager: CatalogPager | undefined;
+let listMedia = new ViewMedia(), detailMedia = new ViewMedia();
+let loading = true, relayAccess = false, readFailed = false, stale = false, profilePending = false;
+let openPending: string | undefined;
+let visibleEntries: CatalogEntry[] = [];
+
+back.prepend(glyph('back'));
+clear.append(glyph('close'));
+find('search-icon').append(glyph('search'));
+find('filter-icon').append(glyph('down'));
+for (const category of categories) {
+  const control = button(category, 'category', () => { selectedCategory = category; renderList(); });
+  control.dataset.category = category;
+  find('categories').append(control);
+}
+
+function focus(element: HTMLElement): void {
+  element.focus({ preventScroll: true });
+}
+
+function enterSearch(): void {
+  if (homeFilters) return;
+  homeFilters = { category: selectedCategory, filter: filter.value, scroll: window.scrollY };
+  heading.replaceChildren(document.createTextNode('Search results'), node('span', 'accent', '.'));
+  heading.lastElementChild?.setAttribute('aria-hidden', 'true');
+  find('eyebrow').textContent = 'Search results';
+  back.hidden = false;
+  listing.classList.add('search-mode');
+}
+
+function leaveSearch(): void {
+  if (!homeFilters) return;
+  const previous = homeFilters;
+  homeFilters = undefined;
+  selectedCategory = previous.category;
+  filter.value = previous.filter;
+  search.value = '';
+  heading.replaceChildren(document.createTextNode('Find a Napplet to try'), node('span', 'accent', '.'));
+  heading.lastElementChild?.setAttribute('aria-hidden', 'true');
+  find('eyebrow').textContent = 'Explore Napplets';
+  back.hidden = true;
+  listing.classList.remove('search-mode');
+  renderList();
+  window.scrollTo(0, previous.scroll);
+  focus(search);
+}
+
+search.addEventListener('input', () => { if (search.value.trim()) enterSearch(); renderList(); });
+clear.addEventListener('click', () => { search.value = ''; renderList(); focus(search); });
+back.addEventListener('click', leaveSearch);
+filter.addEventListener('change', renderList);
+find('search-form').addEventListener('submit', event => {
+  event.preventDefault();
+  enterSearch();
+  renderList();
+  find('feed-heading').focus();
+});
+more.addEventListener('click', () => { void load(false); });
+refresh.addEventListener('click', () => { void load(true); });
+
+function listRow(entry: CatalogEntry, showPreview: boolean): HTMLLIElement {
+  const app = entry.publication;
+  const row = node('li', 'row');
+  const cell = node('div', 'row-cell');
+  const info = button('', 'row-info', event => showDetail(entry, event.currentTarget as HTMLElement));
+  info.setAttribute('aria-label', `Details for ${app.title}`);
+  info.dataset.row = app.address;
+  const summary = node('span', 'row-summary');
+  summary.append(node('strong', 'row-title', app.title));
+  if (app.description) summary.append(node('span', 'row-description', app.description));
+  else summary.append(node('span', 'row-description', 'No description provided'));
+  info.append(artwork(app, listMedia), summary);
+  if (showPreview) {
+    const preview = node('div', 'row-art');
+    screenshot(preview, app.screenshots[0], listMedia, true);
+    row.append(preview);
+  }
+  cell.append(info);
+  if (openMode(entry) === 'direct' && !stale) {
+    const open = button('Open', 'primary row-open', event => void requestOpen(entry, event.currentTarget as HTMLButtonElement, rowOpenStatus));
+    open.setAttribute('aria-label', `Open ${app.title}`);
+    open.dataset.open = app.address;
+    if (blockedVersions.has(app.signed.event.id)) open.setAttribute('aria-disabled', 'true');
+    cell.append(open);
+  }
+  row.append(cell);
+  return row;
+}
+
+function renderList(): void {
+  const active = document.activeElement as HTMLElement | null;
+  const prior = active?.dataset.row ?? active?.dataset.open;
+  const wasOpen = Boolean(active?.dataset.open);
+  const needle = search.value.trim();
+  for (const tab of find('categories').querySelectorAll('button')) {
+    tab.setAttribute('aria-pressed', String(tab.dataset.category === selectedCategory));
+  }
+  clear.hidden = !search.value;
+  filter.dataset.active = filter.value;
+  const feedHeading = find('feed-heading');
+  feedHeading.tabIndex = -1;
+  feedHeading.textContent = homeFilters ? needle ? `Results for “${needle}”` : 'Search results' : 'Recently published';
+  scope.hidden = !homeFilters;
+  scope.textContent = 'Search covers loaded publications and fetched publisher profiles.';
+  visibleEntries = (pager?.entries ?? []).filter(({ publication }) =>
+    (selectedCategory === 'All' || publication.categories.includes(selectedCategory)) &&
+    (filter.value === 'all' || compatibility(publication).requirementsAvailable) &&
+    matchesSearch(publication, needle, profiles.get(publication.publisher)));
+  listMedia.clearTargets();
+  results.replaceChildren(...visibleEntries.map((entry, index) => listRow(entry, index < 2)));
+  if (prior && !listing.hidden) {
+    const controls = results.querySelectorAll<HTMLButtonElement>(wasOpen ? '[data-open]' : '[data-row]');
+    const replacement = [...controls].find(control => (wasOpen ? control.dataset.open : control.dataset.row) === prior);
+    if (replacement) focus(replacement);
+    else focus(feedHeading);
+  }
+  const count = visibleEntries.length;
+  const resultStatus = find('result-status');
+  const resultMessage = `${count} matching publication${count === 1 ? '' : 's'} in loaded results.`;
+  if (!loading && resultStatus.textContent !== resultMessage) resultStatus.textContent = resultMessage;
+  notice.textContent = loading ? pager?.entries.length ? 'Checking the relays…' : 'Reading signed publications…'
+    : !relayAccess ? 'Directory access is unavailable. This Napplet needs relay access from the shell.'
+    : readFailed ? stale ? 'Showing saved results from this session. The relays could not refresh the directory.'
+      : pager ? 'Could not load older publications. Your loaded results are still available.'
+        : 'The directory could not load. The Network relays did not return a usable response.'
+    : pager?.gap ? 'Some publications share a timestamp. Relay limits left a gap in the results.'
+      : pager?.withheld ? 'Some relays returned older versions of releases seen in this session.'
+        : pager?.skipped || pager?.reduced ? 'Relay limits or validation may have left out some publications.' : '';
+  notice.hidden = !notice.textContent;
+  empty.hidden = !relayAccess || loading || (readFailed && !pager) || Boolean(count);
+  empty.replaceChildren();
+  if (!empty.hidden) {
+    if (needle || selectedCategory !== 'All' || filter.value !== 'all') {
+      empty.append(node('p', '', filter.value !== 'all' ? 'No loaded results meet this compatibility filter.' : 'No matches in the loaded results.'),
+        button('Clear filters', 'secondary', () => {
+          search.value = '';
+          selectedCategory = 'All';
+          filter.value = 'all';
+          renderList();
+          focus(search);
+        }));
+    } else {
+      empty.append(node('p', '', pager?.done ? 'No eligible named Napplets in the queried window.' : 'No eligible Napplets on this page.'));
+    }
+  }
+  more.hidden = !pager || pager.done || stale;
+  more.setAttribute('aria-disabled', String(loading));
+  more.textContent = readFailed && !stale ? 'Retry older publications' : 'Load more';
+  refresh.hidden = !relayAccess || !pager && !readFailed;
+  refresh.setAttribute('aria-disabled', String(loading));
+  refresh.textContent = readFailed && (!pager || stale) ? 'Retry' : 'Refresh';
+  coverage.hidden = !pager;
+  coverage.textContent = pager
+    ? `${pager.entries.length} verified publication${pager.entries.length === 1 ? '' : 's'} · Reachable Network relays${pager.bounded ? ' · Directory limit reached' : ''}`
+    : '';
+  void enrich();
+}
+
+async function load(reset: boolean): Promise<void> {
+  if (loading || !canRead()) return;
+  const next = reset || !pager ? new CatalogPager(query, undefined, history) : pager;
+  loading = true;
+  readFailed = false;
+  renderList();
+  try {
+    await next.more();
+    pager = next;
+    stale = false;
+  } catch {
+    readFailed = true;
+    if (reset && pager?.entries.length) stale = true;
+  } finally {
+    loading = false;
+    renderList();
+  }
+}
+
+async function enrich(): Promise<void> {
+  if (!relayAccess || loading || profilePending || attemptedProfiles.size >= 48) return;
+  const candidates = [
+    ...(selected ? [selected] : []),
+    ...visibleEntries.slice(0, 12),
+    ...(homeFilters && search.value.trim() ? pager?.entries.slice(0, 24) ?? [] : []),
+  ].map(({ publication }) => publication.publisher);
+  const authors = [...new Set(candidates)].filter(author => !attemptedProfiles.has(author)).slice(0, Math.min(4, 48 - attemptedProfiles.size));
+  if (!authors.length) return;
+  authors.forEach(author => attemptedProfiles.add(author));
+  profilePending = true;
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const response = await query(authors.map(author => ({ kinds: [0], authors: [author], until: now, limit: 2 })));
+    if (!Array.isArray(response) || response.length > 32) return;
+    let changed = false;
+    for (const row of response) {
+      const verified = verifySignedEvent(row?.event, { kinds: [0], authors, until: now }, now);
+      if (!verified) continue;
+      const profile = parseProfile(verified);
+      if (!profile) continue;
+      const author = verified.event.pubkey;
+      const current = profiles.get(author);
+      if (!current || current.timestamp < profile.timestamp ||
+        (current.timestamp === profile.timestamp && profile.eventId < current.eventId)) {
+        profiles.set(author, profile);
+        changed = true;
+      }
+    }
+    if (changed) {
+      updatePublisher();
+      if (homeFilters && search.value.trim()) renderList();
+    }
+  } catch {
+    // Missing or unavailable profile data does not obscure the signing key.
+  } finally {
+    profilePending = false;
+    if (!loading) queueMicrotask(() => void enrich());
+  }
+}
+
+function detailSection(title: string): HTMLElement {
+  const section = node('section', 'detail-section');
+  section.append(node('h2', '', title));
+  return section;
+}
+
+const capNames: Record<string, [string, string]> = {
+  relay: ['Relays', 'Read or publish Nostr events through the shell.'],
+  resource: ['Resources', 'Load resources through the shell.'],
+  theme: ['Theme', 'Follow the shell’s appearance.'],
+  storage: ['Storage', 'Save this Napplet’s data.'],
+  identity: ['Identity', 'Read public account information.'],
+  outbox: ['Outbox', 'Read or publish using the shell’s Outbox routing.'],
+  link: ['Links', 'Ask the shell to open a web link.'],
+  upload: ['Upload', 'Ask to send selected files to Blossom.'],
+  intent: ['Intents', 'Request an action from a compatible Napplet.'],
+  inc: ['Messages', 'Exchange messages with compatible Napplets.'],
+  notify: ['Notifications', 'Show notifications within the shell.'],
+  config: ['Configuration', 'Use settings maintained by the shell.'],
+};
+
+function capabilities(section: HTMLElement, label: string, names: string[]): void {
+  if (!names.length) return;
+  section.append(node('h3', 'cap-group', label));
+  const list = node('ul', 'capabilities');
+  list.setAttribute('role', 'list');
+  for (const name of names) {
+    const supported = availability(name);
+    const [title, description] = capNames[name] ?? [name, 'Declared by the publisher.'];
+    const row = node('li', 'cap-row');
+    const icon = node('span', 'cap-icon');
+    icon.append(glyph('domain'));
+    const copy = node('div');
+    copy.append(node('strong', '', title), node('p', 'muted', description));
+    if (supported.status !== 'available') {
+      copy.append(node('p', 'cap-state', supported.status === 'unavailable' ? 'Unavailable on this shell' : 'Availability unknown'));
+    }
+    row.append(icon, copy);
+    list.append(row);
+  }
+  section.append(list);
+}
+
+function reference(label: string, value: string): HTMLElement {
+  const field = node('div', 'reference');
+  field.append(node('span', 'muted', label), node('code', '', value));
+  return field;
+}
+
+function updatePublisher(): void {
+  if (!selected) return;
+  const profile = profiles.get(selected.publication.publisher);
+  const publisher = find('publisher-name');
+  publisher.textContent = profile?.name || 'View publisher key';
+  const about = find('publisher-about');
+  about.textContent = profile?.about || (profile?.name ? '' : 'No verified publisher profile is available.');
+  about.hidden = !about.textContent;
+}
+
+function settingsInstructions(): HTMLElement {
+  const instructions = node('p', 'settings-instructions',
+    'Select the publication address below, then go to Hypergolic Settings → Open a napplet. Paste the address and choose Verify and open. Settings looks up the latest eligible release, which may differ from this one.');
+  return instructions;
+}
+
+function showDetail(entry: CatalogEntry, returnFocus: HTMLElement): void {
+  if (openPending) return;
+  detailBack = { scroll: window.scrollY, focus: returnFocus };
+  selected = entry;
+  listing.hidden = true;
+  detail.hidden = false;
+  listMedia.close();
+  listMedia = new ViewMedia();
+  renderDetail();
+  window.scrollTo(0, 0);
+  focus(find('detail-heading'));
+  void enrich();
+}
+
+function closeDetail(): void {
+  if (!detailBack || openPending) return;
+  const previous = detailBack;
+  selected = detailBack = undefined;
+  detailMedia.close();
+  detailMedia = new ViewMedia();
+  detail.replaceChildren();
+  detail.hidden = true;
+  listing.hidden = false;
+  const returnKey = previous.focus.dataset.row;
+  renderList();
+  window.scrollTo(0, previous.scroll);
+  const restored = [...results.querySelectorAll<HTMLElement>('[data-row]')].find(control => control.dataset.row === returnKey);
+  focus(restored ?? heading);
+}
+
+function renderDetail(): void {
+  if (!selected) return;
+  const entry = selected;
+  const app = entry.publication;
+  const state = compatibility(app);
+  const header = node('header');
+  const goBack = button(homeFilters ? 'Search results' : 'Discover', 'back', closeDetail);
+  goBack.prepend(glyph('back'));
+  goBack.setAttribute('aria-label', homeFilters ? 'Back to search results' : 'Back to Discover');
+  const title = node('h1', '', 'Napplet details');
+  title.id = 'detail-heading';
+  title.tabIndex = -1;
+  header.append(goBack, node('p', 'eyebrow', 'Publication'), title);
+
+  const identity = node('div', 'identity');
+  const names = node('div');
+  names.append(node('h2', 'app-name', app.title));
+  if (app.categories.length) names.append(node('p', 'muted', app.categories.join(' · ')));
+  identity.append(artwork(app, detailMedia, true), names);
+
+  const actions = node('div', 'detail-actions');
+  const feedback = node('p', 'feedback');
+  feedback.setAttribute('role', 'status');
+  feedback.hidden = true;
+  const mode = openMode(entry);
+  let label = state.label, explanation = state.detail;
+  if (entry.conflict) {
+    label = 'Conflicting releases';
+    explanation = 'This publisher signed different releases at the same timestamp. Open is unavailable until the conflict is resolved.';
+  } else if (mode === 'direct' && !stale && !blockedVersions.has(app.signed.event.id)) {
+    actions.append(button('Open Napplet', 'primary detail-open',
+      event => void requestOpen(entry, event.currentTarget as HTMLButtonElement, feedback)));
+  } else if (mode === 'settings' && !stale) {
+    const manual = button('Open via Settings', 'primary detail-open', () => {
+      manualInstructions.hidden = false;
+      manual.setAttribute('aria-expanded', 'true');
+      find<HTMLDetailsElement>('publication-reference').open = true;
+    });
+    manual.setAttribute('aria-expanded', 'false');
+    manual.setAttribute('aria-controls', 'manual-open');
+    actions.append(manual);
+  } else if (mode === 'unknown') {
+    explanation += ' This shell does not offer opening from the directory.';
+  } else if (stale) {
+    explanation = 'Refresh the directory before opening a saved release.';
+  }
+  const manualInstructions = settingsInstructions();
+  manualInstructions.id = 'manual-open';
+  manualInstructions.hidden = true;
+  const stateText = node('p', `compat-state ${entry.conflict ? 'warn' : state.tone}`, label);
+  actions.append(stateText, node('p', 'compat-detail', explanation), manualInstructions, feedback);
+
+  const preview = node('div', 'detail-art');
+  screenshot(preview, app.screenshots[0], detailMedia, false);
+  const about = detailSection('About');
+  about.append(node('p', 'description', app.description || 'The publisher did not provide a description.'));
+
+  const publisher = detailSection('Publisher');
+  const profile = node('details', 'publisher');
+  const summary = node('summary');
+  const profileLabel = node('span');
+  profileLabel.id = 'publisher-name';
+  summary.append(glyph('profile'), profileLabel, glyph('chevron'));
+  const profileAbout = node('p', 'description');
+  profileAbout.id = 'publisher-about';
+  profile.append(summary, profileAbout, reference('Signing key', app.npub));
+  publisher.append(profile);
+
+  const caps = detailSection('Capabilities');
+  capabilities(caps, 'Required', app.required);
+  capabilities(caps, 'Optional', app.optional);
+  if (!app.required.length && !app.optional.length) caps.append(node('p', 'muted', 'The publisher did not declare any capabilities.'));
+
+  const publication = node('details', 'publication');
+  publication.id = 'publication-reference';
+  const referenceTitle = node('summary', '', 'View publication');
+  referenceTitle.append(glyph('down'));
+  publication.append(referenceTitle, reference('Publication address', app.address), reference('Signed event ID', app.signed.event.id));
+  detail.replaceChildren(header, identity, actions, preview, about, publisher, caps, publication);
+  updatePublisher();
+}
+
+async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement): Promise<void> {
+  const version = entry.publication.signed.event.id;
+  if (openPending || blockedVersions.has(version) || stale || openMode(entry) !== 'direct') return;
+  openPending = version;
+  control.setAttribute('aria-disabled', 'true');
+  feedback.hidden = false;
+  feedback.textContent = 'Waiting for Hypergolic to verify and open this release…';
+  const status = await openPublication(entry.publication);
+  openPending = undefined;
+  const messages = {
+    opened: 'Opened in Hypergolic.',
+    busy: 'Hypergolic is handling another open request. Try again when it finishes.',
+    cancelled: 'Opening cancelled.',
+    rejected: 'Opening was declined in Hypergolic.',
+    'not-found': 'Hypergolic could not find this release on its Lookup relays. Check Lookup relay settings and try again.',
+    unsupported: 'Hypergolic could not open this publication with its current support profile.',
+    conflict: 'Hypergolic found conflicting releases at the same timestamp.',
+    'refresh-required': 'The release changed. Refresh the directory and review the new details before opening.',
+    failed: 'Hypergolic could not verify or load this release. Try again.',
+    unavailable: 'Opening from the directory is unavailable in this session.',
+  };
+  feedback.textContent = messages[status];
+  if (status === 'refresh-required' || status === 'conflict') {
+    blockedVersions.add(version);
+    feedback.append(button('Refresh directory', 'quiet', async () => {
+      if (loading) return;
+      const focusTarget = feedback.querySelector('button');
+      focusTarget?.setAttribute('aria-disabled', 'true');
+      await load(true);
+      if (readFailed) {
+        feedback.textContent = 'Could not refresh the directory. Try refreshing from the list.';
+        return;
+      }
+      if (selected) {
+        const updated = pager?.entries.find(item => item.publication.address === entry.publication.address);
+        if (updated && updated.publication.signed.event.id !== version) {
+          selected = updated;
+          detailMedia.close();
+          detailMedia = new ViewMedia();
+          renderDetail();
+          window.scrollTo(0, 0);
+          focus(find('detail-heading'));
+        } else {
+          feedback.textContent = 'The selected release is still unavailable. Look further back in the refreshed directory.';
+        }
+      } else {
+        feedback.textContent = 'Directory refreshed. Review the listing before trying again.';
+        focus(find('feed-heading'));
+      }
+    }));
+    if (control.isConnected) focus(control);
+    return;
+  }
+  if (status === 'unavailable' && selected === entry && compatibility(entry.publication).requirementsAvailable) {
+    feedback.append(settingsInstructions());
+    find<HTMLDetailsElement>('publication-reference').open = true;
+  }
+  control.removeAttribute('aria-disabled');
+  if (status !== 'opened' && control.isConnected) focus(control);
+}
+
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) {
+    listMedia.close();
+    detailMedia.close();
+  }
+});
+
+void connectTheme();
+void ready().then(available => {
+  relayAccess = available;
+  loading = false;
+  if (available) void load(true);
+  else renderList();
+});
