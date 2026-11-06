@@ -21,14 +21,15 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean } = {}) {
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean } = {},
+  feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
     if (route.request().url() === 'https://fixture.test/') return route.fulfill({ contentType: 'text/html', body: html });
     external.push(route.request().url());
     return route.abort();
   });
-  await page.addInitScript(({ input, profiles, options, png, imageHash }) => {
+  await page.addInitScript(({ input, profiles, options, png, imageHash, paginated }) => {
     if (options.legacyBrowser) Reflect.deleteProperty(Object, 'hasOwn');
     const shell = window as Window & Record<string, unknown>;
     const fixture = {
@@ -48,13 +49,17 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
     };
     shell.napplet = {
       shell: { ready: async () => {} },
-      relay: options.relay === false ? undefined : { query: async (filters: { kinds: number[]; authors?: string[] }[]) => {
+      relay: options.relay === false ? undefined : { query: async (filters: { kinds: number[]; authors?: string[]; until?: number; limit?: number }[]) => {
         if (filters[0]?.kinds[0] === 0) {
           const authors = new Set(filters.flatMap(filter => filter.authors ?? []));
           return profiles.filter(event => authors.has(event.pubkey)).map(event => ({ event }));
         }
         if (fixture.fail) throw new Error('Network unavailable');
-        return fixture.manifests.map(event => ({ event }));
+        const filter = filters[0];
+        const manifests = paginated && filter
+          ? fixture.manifests.filter(event => event.created_at <= (filter.until ?? Infinity)).slice(0, filter.limit)
+          : fixture.manifests;
+        return manifests.map(event => ({ event }));
       } },
       theme: {
         get: async () => ({ colors: { background: '#ffffff' } }),
@@ -85,7 +90,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
         },
       };
     }
-  }, { input: [grid, tool, spoof], profiles, options, png, imageHash });
+  }, { input: feed ?? [grid, tool, spoof], profiles, options, png, imageHash, paginated: Boolean(feed) });
   await page.goto('https://fixture.test/');
   return external;
 }
@@ -214,4 +219,63 @@ test('starts and verifies signed relay data in a guest realm without Object.hasO
   await boot(page, { legacyBrowser: true });
   await expect(page.getByRole('button', { name: 'Details for Grid Game' })).toBeVisible();
   await expect(page.getByText('Fake signature')).toHaveCount(0);
+});
+
+
+test('search and filters stay reachable after seven pages on a phone', async ({ page }, info) => {
+  const feed = Array.from({ length: 56 }, (_, index) => manifest({
+    d: `catalog-game-${index}`,
+    title: `Catalog game ${String(index + 1).padStart(2, '0')}`,
+    timestamp: clock - index,
+    extra: [['t', 'game'], ...(index % 2 ? [['R', 'unknown-feature']] : [])],
+  }));
+  const external = await boot(page, {}, feed);
+  const rows = page.getByRole('listitem');
+  await expect(rows).toHaveCount(8);
+  const more = page.getByRole('button', { name: 'Load more' });
+  for (let count = 15; count <= 50; count += 7) {
+    await more.click();
+    await expect(rows).toHaveCount(count);
+  }
+  const bottom = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return window.scrollY;
+  });
+  expect(bottom).toBeGreaterThan(1_000);
+  const controls = page.locator('#browse-controls');
+  await expect.poll(async () => (await controls.boundingBox())?.y).toBe(0);
+  await expect(page.locator('#coverage')).toContainText('50 verified publications');
+  await page.screenshot({ path: info.outputPath('sticky-browse-light.png') });
+  await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#0b141d' } }));
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.screenshot({ path: info.outputPath('sticky-browse-dark.png') });
+
+  const last = page.getByRole('button', { name: 'Details for Catalog game 50' });
+  await last.click();
+  await expect(controls).toBeHidden();
+  await page.getByRole('button', { name: 'Back to Discover' }).click();
+  await expect(last).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(bottom);
+
+  const search = page.getByRole('searchbox', { name: 'Search Napplets' });
+  await search.click();
+  expect(await page.evaluate(() => window.scrollY)).toBe(bottom);
+  await search.fill('Catalog game');
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveCount(50);
+  const heading = page.getByRole('heading', { name: 'Results for “Catalog game”' });
+  await expect(heading).toBeInViewport();
+  expect((await heading.boundingBox())!.y + 1)
+    .toBeGreaterThanOrEqual((await controls.boundingBox())!.height);
+  await search.press('Enter');
+  await expect(heading).toBeFocused();
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const compatibility = page.getByLabel('Compatibility');
+  await compatibility.focus();
+  await compatibility.selectOption('available');
+  await expect(compatibility).toBeFocused();
+  await expect(rows).toHaveCount(25);
+  await expect(heading).toBeInViewport();
+  expect(external).toEqual([]);
 });

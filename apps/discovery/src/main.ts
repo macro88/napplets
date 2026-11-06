@@ -13,17 +13,16 @@ catalog.innerHTML = `
       <button type="button" id="search-back" class="back" hidden>Discover</button>
       <p id="eyebrow" class="eyebrow">Explore Napplets</p>
       <h1 id="heading" tabindex="-1">Find a Napplet to try<span class="accent" aria-hidden="true">.</span></h1>
+    </header>
+    <div id="browse-controls" class="browse-controls">
       <form id="search-form" class="search" role="search">
         <label for="query" class="sr-only">Search Napplets</label>
         <span id="search-icon"></span>
         <input type="search" id="query" placeholder="Search Napplets" maxlength="200" enterkeyhint="search">
         <button type="button" id="clear" class="clear" aria-label="Clear search" hidden></button>
       </form>
-      <div id="categories" class="categories" role="group" aria-label="Categories"></div>
-    </header>
-    <section class="feed" aria-labelledby="feed-heading">
-      <div id="feed-heading-row" class="feed-heading-row">
-        <div><h2 id="feed-heading">Recently published</h2><p id="scope" class="scope" hidden></p></div>
+      <div class="browse-filters">
+        <div id="categories" class="categories" role="group" aria-label="Categories"></div>
         <label class="filter">
           <span class="sr-only">Compatibility</span>
           <select id="compatibility">
@@ -32,6 +31,12 @@ catalog.innerHTML = `
           </select>
           <span id="filter-icon"></span>
         </label>
+      </div>
+    </div>
+    <section class="feed" aria-labelledby="feed-heading">
+      <div class="feed-heading-row">
+        <h2 id="feed-heading" tabindex="-1">Recently published</h2>
+        <p id="scope" class="scope" hidden></p>
       </div>
       <p id="result-status" class="sr-only" role="status"></p>
       <p id="row-open-status" class="feedback" role="status" hidden></p>
@@ -50,6 +55,7 @@ catalog.innerHTML = `
 const listing = find('listing'), detail = find('detail'), heading = find('heading');
 const search = find<HTMLInputElement>('query'), back = find<HTMLButtonElement>('search-back');
 const clear = find<HTMLButtonElement>('clear'), filter = find<HTMLSelectElement>('compatibility');
+const browseControls = find('browse-controls'), feedHeading = find('feed-heading');
 const results = find<HTMLOListElement>('results'), more = find<HTMLButtonElement>('more');
 const refresh = find<HTMLButtonElement>('refresh'), scope = find('scope');
 const notice = find('notice'), empty = find('empty'), coverage = find('coverage');
@@ -72,9 +78,9 @@ let visibleEntries: CatalogEntry[] = [];
 back.prepend(glyph('back'));
 clear.append(glyph('close'));
 find('search-icon').append(glyph('search'));
-find('filter-icon').append(glyph('down'));
+find('filter-icon').append(glyph('filter'));
 for (const category of categories) {
-  const control = button(category, 'category', () => { selectedCategory = category; renderList(); });
+  const control = button(category, 'category', () => { selectedCategory = category; updateResults(); });
   control.dataset.category = category;
   find('categories').append(control);
 }
@@ -110,15 +116,22 @@ function leaveSearch(): void {
   focus(search);
 }
 
-search.addEventListener('input', () => { if (search.value.trim()) enterSearch(); renderList(); });
-clear.addEventListener('click', () => { search.value = ''; renderList(); focus(search); });
+function updateResults(): void {
+  renderList();
+  const headingTop = feedHeading.getBoundingClientRect().top;
+  const controlsBottom = browseControls.getBoundingClientRect().bottom;
+  if (headingTop < controlsBottom) window.scrollBy(0, headingTop - controlsBottom);
+}
+
+search.addEventListener('input', () => { if (search.value.trim()) enterSearch(); updateResults(); });
+clear.addEventListener('click', () => { search.value = ''; updateResults(); focus(search); });
 back.addEventListener('click', leaveSearch);
-filter.addEventListener('change', renderList);
+filter.addEventListener('change', updateResults);
 find('search-form').addEventListener('submit', event => {
   event.preventDefault();
   enterSearch();
-  renderList();
-  find('feed-heading').focus();
+  updateResults();
+  focus(feedHeading);
 });
 more.addEventListener('click', () => { void load(false); });
 refresh.addEventListener('click', () => { void load(true); });
@@ -162,8 +175,6 @@ function renderList(): void {
   }
   clear.hidden = !search.value;
   filter.dataset.active = filter.value;
-  const feedHeading = find('feed-heading');
-  feedHeading.tabIndex = -1;
   feedHeading.textContent = homeFilters ? needle ? `Results for “${needle}”` : 'Search results' : 'Recently published';
   scope.hidden = !homeFilters;
   scope.textContent = 'Search covers loaded publications and fetched publisher profiles.';
@@ -201,7 +212,7 @@ function renderList(): void {
           search.value = '';
           selectedCategory = 'All';
           filter.value = 'all';
-          renderList();
+          updateResults();
           focus(search);
         }));
     } else {
