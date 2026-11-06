@@ -472,7 +472,7 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
     busy: 'Hypergolic is handling another open request. Try again when it finishes.',
     cancelled: 'Opening cancelled.',
     rejected: 'Opening was declined in Hypergolic.',
-    'not-found': 'Hypergolic could not find this release on its Lookup relays. Check Lookup relay settings and try again.',
+    'not-found': 'Hypergolic could not find this release on its configured relays. Refresh the directory and try again.',
     unsupported: 'Hypergolic could not open this publication with its current support profile.',
     conflict: 'Hypergolic found conflicting revisions. Refresh the directory or check the saved Napplet for an update.',
     'refresh-required': 'The release changed. Refresh the directory and review the new details before opening.',
