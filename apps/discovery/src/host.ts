@@ -76,11 +76,6 @@ export function compatibility(app: Publication): { label: string; tone: string; 
   const formats = support.namedManifestFormats ?? ['legacy'];
   if (!formats.includes(app.format)) return { label: 'Manifest format unavailable on this shell', tone: 'warn',
     detail: 'This release uses a publication format this version of Hypergolic cannot open.', requirementsAvailable: false };
-  const declared = new Set([...app.required, ...app.optional]);
-  if (app.required.includes('outbox') && !declared.has('relay')) {
-    return { label: 'Missing required capabilities', tone: 'warn',
-      detail: 'Outbox also needs relay access on this shell. This release does not request relay access.', requirementsAvailable: false };
-  }
   if (app.required.some(name => availability(name).status === 'unavailable')) {
     return { label: 'Missing required capabilities', tone: 'warn',
       detail: 'The shell may open this Napplet after review. Some features may be missing.', requirementsAvailable: false };
@@ -88,10 +83,6 @@ export function compatibility(app: Publication): { label: string; tone: string; 
   if (app.required.some(name => availability(name).status === 'unknown')) {
     return { label: 'Compatibility unknown', tone: 'neutral',
       detail: 'The shell has not assessed every required capability.', requirementsAvailable: false };
-  }
-  if (app.optional.includes('outbox') && !declared.has('relay')) {
-    return { label: 'Optional features unavailable', tone: 'warn',
-      detail: 'Outbox also needs relay access on this shell. This release does not request relay access.', requirementsAvailable: true };
   }
   if (app.optional.some(name => availability(name).status === 'unavailable')) {
     return { label: 'Optional features unavailable', tone: 'warn',

@@ -21,7 +21,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; outbox?: 'available' | 'unavailable' } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -50,7 +50,8 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
     shell.hypergolicSupportReport = {
       schemaVersion: 2, scope: 'published-napplets', shell: 'Hypergolic', profile: 'hypergolic-native-test',
       namedManifestFormats: options.legacyOnly ? ['legacy'] : ['legacy', 'nip-5d'],
-      domains: [{ domain: 'relay', status: 'available' }],
+      domains: [{ domain: 'relay', status: 'available' },
+        ...(options.outbox ? [{ domain: 'outbox', status: options.outbox }] : [])],
     };
     shell.napplet = {
       shell: { ready: async () => {} },
@@ -437,3 +438,28 @@ test('a late row refresh does not restore feedback or move focus to an old conte
   await expect(search).toBeFocused();
   await expect(page.getByRole('button', {name: 'Details for Relay Tool'})).toBeVisible();
 });
+
+for (const declaration of ['required', 'optional'] as const) {
+  for (const availability of ['available', 'unavailable'] as const) {
+    test(`uses reported ${availability} Outbox for ${declaration} Outbox without Relay`, async ({ page }) => {
+      const app = manifest({ title: 'Independent Outbox', d: 'independent-outbox',
+        extra: [[declaration === 'required' ? 'R' : 'O', 'outbox']] });
+      const external = await boot(page, { outbox: availability }, [app]);
+      await page.getByRole('button', { name: 'Details for Independent Outbox', exact: true }).click();
+      const expected = availability === 'available' ? 'Requirements available'
+        : declaration === 'required' ? 'Missing required capabilities' : 'Optional features unavailable';
+      await expect(page.locator('.compat-state')).toHaveText(expected);
+      await expect(page.locator('.compat-detail')).not.toContainText('Outbox also needs relay access');
+      await expect(page.locator('.capabilities .cap-row')).toHaveCount(1);
+      if (availability === 'unavailable') {
+        await expect(page.getByText('Unavailable on this shell', { exact: true })).toBeVisible();
+      } else {
+        await expect(page.getByText('Unavailable on this shell', { exact: true })).toHaveCount(0);
+      }
+      await page.getByRole('button', { name: 'Open Napplet', exact: true }).click();
+      const address = naddrEncode({ kind: KIND, identifier: 'independent-outbox', pubkey: app.pubkey });
+      expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual([[address, app.id]]);
+      expect(external).toEqual([]);
+    });
+  }
+}
