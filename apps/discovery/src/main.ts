@@ -74,6 +74,7 @@ let retryReset: CatalogPager | undefined;
 let listMedia = new ViewMedia(), detailMedia = new ViewMedia();
 let loading = true, relayAccess = false, readFailed = false, stale = false, profilePending = false;
 let openPending: string | undefined;
+let rowFeedbackContext = 0;
 let visibleEntries: CatalogEntry[] = [];
 
 back.prepend(glyph('back'));
@@ -102,6 +103,7 @@ function enterSearch(): void {
 
 function leaveSearch(): void {
   if (!homeFilters) return;
+  clearRowFeedback();
   const previous = homeFilters;
   homeFilters = undefined;
   selectedCategory = previous.category;
@@ -117,7 +119,14 @@ function leaveSearch(): void {
   focus(search);
 }
 
+function clearRowFeedback(): void {
+  rowFeedbackContext += 1;
+  rowOpenStatus.replaceChildren();
+  rowOpenStatus.hidden = true;
+}
+
 function updateResults(): void {
+  clearRowFeedback();
   renderList();
   const headingTop = feedHeading.getBoundingClientRect().top;
   const controlsBottom = browseControls.getBoundingClientRect().bottom;
@@ -134,8 +143,8 @@ find('search-form').addEventListener('submit', event => {
   updateResults();
   focus(feedHeading);
 });
-more.addEventListener('click', () => { void load(false); });
-refresh.addEventListener('click', () => { void load(true); });
+more.addEventListener('click', () => { clearRowFeedback(); void load(false); });
+refresh.addEventListener('click', () => { clearRowFeedback(); void load(true); });
 
 function listRow(entry: CatalogEntry, showPreview: boolean): HTMLLIElement {
   const app = entry.publication;
@@ -365,6 +374,7 @@ function settingsInstructions(): HTMLElement {
 
 function showDetail(entry: CatalogEntry, returnFocus: HTMLElement): void {
   if (openPending) return;
+  clearRowFeedback();
   detailBack = { scroll: window.scrollY, focus: returnFocus };
   selected = entry;
   listing.hidden = true;
@@ -488,11 +498,20 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
   const version = entry.publication.signed.event.id;
   if (openPending || blockedVersions.has(version) || stale || openMode(entry) !== 'direct') return;
   openPending = version;
+  const context = feedback === rowOpenStatus ? rowFeedbackContext : undefined;
+  const currentFeedback = () => context === undefined || context === rowFeedbackContext;
   control.setAttribute('aria-disabled', 'true');
   feedback.hidden = false;
   feedback.textContent = 'Waiting for Hypergolic to verify and open this release…';
   const { status, reason } = await openPublication(entry.publication);
   openPending = undefined;
+  const blocked = status === 'refresh-required' || status === 'conflict';
+  if (blocked) blockedVersions.add(version);
+  if (!currentFeedback()) {
+    if (blocked) renderList();
+    else control.removeAttribute('aria-disabled');
+    return;
+  }
   const messages = {
     opened: 'Opened in Hypergolic.',
     busy: 'Hypergolic is handling another open request. Try again when it finishes.',
@@ -506,13 +525,13 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
     unavailable: 'Opening from the directory is unavailable in this session.',
   };
   feedback.textContent = reason ? openFailureMessages[reason] : messages[status];
-  if (status === 'refresh-required' || status === 'conflict') {
-    blockedVersions.add(version);
+  if (blocked) {
     feedback.append(button('Refresh directory', 'quiet', async () => {
       if (loading) return;
       const focusTarget = feedback.querySelector('button');
       focusTarget?.setAttribute('aria-disabled', 'true');
       await load(true);
+      if (!currentFeedback()) return;
       if (readFailed) {
         feedback.textContent = 'Could not refresh the directory. Try refreshing from the list.';
         return;

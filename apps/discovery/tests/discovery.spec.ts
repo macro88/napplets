@@ -21,7 +21,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -35,6 +35,9 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
     const fixture = {
       manifests: input,
       fail: false,
+      holdRefresh: false,
+      releaseRefresh: undefined as (() => void) | undefined,
+      releaseProfiles: undefined as (() => void) | undefined,
       opens: [] as [string, string][],
       resourceUrls: [] as string[],
       catalogCalls: [] as [boolean, string, number][],
@@ -54,8 +57,15 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
       relay: options.relay === false ? undefined : { query: async (filters: { kinds: number[]; authors?: string[]; until?: number; limit?: number }[]) => {
         if (filters[0]?.kinds[0] === 0) {
           const authors = new Set(filters.flatMap(filter => filter.authors ?? []));
-          return profiles.filter(event => authors.has(event.pubkey)).map(event => ({ event }));
+          const result = profiles.filter(event => authors.has(event.pubkey)).map(event => ({ event }));
+          if (options.pendingProfiles) return new Promise<typeof result>(resolve => {
+            fixture.releaseProfiles = () => resolve(result);
+          });
+          return result;
         }
+        if (fixture.holdRefresh) await new Promise<void>(resolve => {
+          fixture.releaseRefresh = () => { fixture.holdRefresh = false; resolve(); };
+        });
         if (fixture.fail) throw new Error('Network unavailable');
         const filter = filters[0];
         const manifests = paginated && filter
@@ -331,4 +341,99 @@ test('retries a lost first page in the same round and shows a recovered signed p
   const calls = await page.evaluate(() => (window as Window & {fixture?: {catalogCalls: unknown[][]}}).fixture!.catalogCalls);
   expect(calls.map(([reset, , after]) => [reset, after])).toEqual([[true, 0], [true, 0], [false, 1]]);
   expect(new Set(calls.map(([, round]) => round)).size).toBe(1);
+});
+
+
+test('clears completed row feedback when the user changes the list context', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => { (window as any).fixture.status = 'opened'; });
+  const feedback = page.locator('#row-open-status');
+  const search = page.getByRole('searchbox', {name: 'Search Napplets'});
+  const open = page.getByRole('button', {name: 'Open Grid Game', exact: true});
+  const opened = async () => { await open.click(); await expect(feedback).toHaveText('Opened in Hypergolic.'); };
+  const cleared = async () => { await expect(feedback).toBeHidden(); await expect(feedback).toBeEmpty(); };
+
+  await opened();
+  await search.fill('No matching body');
+  await expect(page.getByText('No matches in the loaded results.')).toBeVisible();
+  await cleared();
+  await page.getByRole('button', {name: 'Clear search'}).click();
+  await opened();
+  await page.getByRole('button', {name: 'Tools', exact: true}).click();
+  await cleared();
+  await page.getByRole('button', {name: 'All', exact: true}).click();
+  await opened();
+  await page.getByLabel('Compatibility').selectOption('available');
+  await cleared();
+  await search.fill('Grid');
+  await opened();
+  await page.getByRole('button', {name: 'Discover', exact: true}).click();
+  await cleared();
+  await opened();
+  await page.getByRole('button', {name: 'Details for Grid Game'}).click();
+  await page.getByRole('button', {name: 'Back to Discover'}).click();
+  await cleared();
+});
+
+test('keeps row feedback through publisher enrichment of the same search', async ({ page }) => {
+  await boot(page, {pendingProfiles: true});
+  await page.getByRole('searchbox').fill('Grid');
+  await page.evaluate(() => { (window as any).fixture.status = 'opened'; });
+  await page.getByRole('button', {name: 'Open Grid Game', exact: true}).click();
+  const feedback = page.locator('#row-open-status');
+  await expect(feedback).toHaveText('Opened in Hypergolic.');
+  const originalRow = await page.getByRole('button', {name: 'Details for Grid Game'}).elementHandle();
+  await page.evaluate(() => (window as any).fixture.releaseProfiles());
+  await expect.poll(() => originalRow!.evaluate(element => element.isConnected)).toBe(false);
+  await expect(feedback).toBeVisible();
+  await expect(feedback).toHaveText('Opened in Hypergolic.');
+});
+
+for (const status of ['opened', 'cancelled', 'refresh-required', 'conflict'] as const) {
+  test(`keeps row feedback scoped after a late ${status} response`, async ({ page }) => {
+    await boot(page, {pending: true});
+    await page.getByRole('button', {name: 'Open Grid Game', exact: true}).click();
+    const search = page.getByRole('searchbox');
+    await search.fill('Relay Tool');
+    const toolOpen = page.getByRole('button', {name: 'Open Relay Tool', exact: true});
+    await toolOpen.click();
+    expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(1);
+    await search.focus();
+    await page.evaluate(status => (window as any).fixture.resolve({status}), status);
+    await expect(page.locator('#row-open-status')).toBeHidden();
+    await expect(page.locator('#row-open-status')).toBeEmpty();
+    await expect(search).toBeFocused();
+
+    if (status === 'refresh-required' || status === 'conflict') {
+      await page.getByRole('button', {name: 'Clear search'}).click();
+      const blocked = page.getByRole('button', {name: 'Open Grid Game', exact: true});
+      await expect(blocked).toHaveAttribute('aria-disabled', 'true');
+      await blocked.evaluate((button: HTMLButtonElement) => button.click());
+      expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(1);
+      await page.evaluate(event => { (window as any).fixture.manifests = [event]; }, newest);
+      await page.getByRole('button', {name: 'Refresh', exact: true}).click();
+      await expect(page.getByRole('button', {name: 'Open Grid Game v2', exact: true})).toBeVisible();
+    } else {
+      await toolOpen.click();
+      await expect(page.locator('#row-open-status')).toHaveText('Opening cancelled.');
+      await expect(toolOpen).toBeFocused();
+      expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(2);
+    }
+  });
+}
+
+test('a late row refresh does not restore feedback or move focus to an old context', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => { (window as any).fixture.status = 'refresh-required'; });
+  await page.getByRole('button', {name: 'Open Grid Game', exact: true}).click();
+  await page.evaluate(() => { (window as any).fixture.holdRefresh = true; });
+  await page.getByRole('button', {name: 'Refresh directory', exact: true}).click();
+  const search = page.getByRole('searchbox');
+  await search.fill('Relay Tool');
+  await page.evaluate(() => (window as any).fixture.releaseRefresh());
+  await expect(page.getByRole('button', {name: 'Refresh', exact: true})).toHaveAttribute('aria-disabled', 'false');
+  await expect(page.locator('#row-open-status')).toBeHidden();
+  await expect(page.locator('#row-open-status')).toBeEmpty();
+  await expect(search).toBeFocused();
+  await expect(page.getByRole('button', {name: 'Details for Relay Tool'})).toBeVisible();
 });
