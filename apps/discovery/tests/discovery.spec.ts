@@ -196,11 +196,16 @@ test('sends the exact canonical coordinate and version once while pending, and r
   await boot(page, { pending: true });
   const open = page.getByRole('button', { name: 'Open Grid Game' });
   await open.click();
-  await expect(open).toHaveAttribute('aria-disabled', 'true');
-  await open.evaluate((button: HTMLButtonElement) => button.click());
+  const opening = page.getByRole('button', { name: 'Opening Grid Game…' });
+  await expect(opening).toHaveText('Opening…');
+  await expect(opening).toHaveAttribute('aria-disabled', 'true');
+  await expect(opening.locator('.open-spinner')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open Relay Tool' })).toBeDisabled();
+  await opening.evaluate((button: HTMLButtonElement) => button.click());
   expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual([[gridAddress, grid.id]]);
   await page.evaluate(() => (window as any).fixture.resolve({ status: 'cancelled' }));
-  await expect(page.getByText('Opening cancelled.')).toBeVisible();
+  await expect(page.locator('.row').filter({has: open}).getByText('Opening cancelled.')).toBeVisible();
+  await expect(open).toBeEnabled();
   await expect(open).toBeFocused();
 
   await page.getByRole('button', { name: 'Details for Grid Game' }).click();
@@ -215,6 +220,25 @@ test('sends the exact canonical coordinate and version once while pending, and r
   await page.getByRole('button', { name: 'Open Napplet' }).click();
   await expect(page.getByText('Opened in Hypergolic.')).toBeVisible();
   expect(await page.evaluate(() => (window as any).fixture.opens.at(-1))).toEqual([gridAddress, newest.id]);
+});
+
+test('keeps the search spinner through a redraw and clears it when a download fails', async ({ page }) => {
+  await boot(page, { pending: true, pendingProfiles: true });
+  const search = page.getByRole('searchbox');
+  await search.fill('Grid');
+  const open = page.getByRole('button', { name: 'Open Grid Game' });
+  await open.click();
+  const opening = page.getByRole('button', { name: 'Opening Grid Game…' });
+  const original = await opening.elementHandle();
+  await page.evaluate(() => (window as any).fixture.releaseProfiles());
+  await expect.poll(() => original!.evaluate(element => element.isConnected)).toBe(false);
+  await expect(opening.locator('.open-spinner')).toBeVisible();
+  await expect(opening).toBeFocused();
+  await page.evaluate(() => (window as any).fixture.resolve({status: 'failed', reason: 'download-unavailable'}));
+  await expect(page.locator('.row').filter({has: open}).getByText(/could not download/)).toBeVisible();
+  await expect(open).toBeEnabled();
+  await expect(search).toHaveValue('Grid');
+  await expect(open).toBeFocused();
 });
 
 test('uses bounded failure reasons and keeps the older base-status fallback', async ({ page }) => {
@@ -397,7 +421,8 @@ for (const status of ['opened', 'cancelled', 'refresh-required', 'conflict'] as 
     const search = page.getByRole('searchbox');
     await search.fill('Relay Tool');
     const toolOpen = page.getByRole('button', {name: 'Open Relay Tool', exact: true});
-    await toolOpen.click();
+    await expect(toolOpen).toBeDisabled();
+    await toolOpen.evaluate((button: HTMLButtonElement) => button.click());
     expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(1);
     await search.focus();
     await page.evaluate(status => (window as any).fixture.resolve({status}), status);
@@ -415,6 +440,7 @@ for (const status of ['opened', 'cancelled', 'refresh-required', 'conflict'] as 
       await page.getByRole('button', {name: 'Refresh', exact: true}).click();
       await expect(page.getByRole('button', {name: 'Open Grid Game v2', exact: true})).toBeVisible();
     } else {
+      await expect(toolOpen).toBeEnabled();
       await toolOpen.click();
       await expect(page.locator('#row-open-status')).toHaveText('Opening cancelled.');
       await expect(toolOpen).toBeFocused();

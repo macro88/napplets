@@ -39,7 +39,9 @@ catalog.innerHTML = `
         <p id="scope" class="scope" hidden></p>
       </div>
       <p id="result-status" class="sr-only" role="status"></p>
-      <p id="row-open-status" class="feedback" role="status" hidden></p>
+      <div id="row-open-announcement" role="status" aria-atomic="true">
+        <div id="row-open-status" class="feedback" hidden></div>
+      </div>
       <p id="notice" class="notice" role="status"></p>
       <ol id="results" class="results" role="list"></ol>
       <div id="empty" class="empty" hidden></div>
@@ -50,7 +52,8 @@ catalog.innerHTML = `
       <footer class="coverage" id="coverage" hidden></footer>
     </section>
   </section>
-  <section id="detail" hidden></section>`;
+  <section id="detail" hidden></section>
+  <p id="opening-status" class="sr-only" role="status" aria-atomic="true"></p>`;
 
 const listing = find('listing'), detail = find('detail'), heading = find('heading');
 const search = find<HTMLInputElement>('query'), back = find<HTMLButtonElement>('search-back');
@@ -60,6 +63,8 @@ const results = find<HTMLOListElement>('results'), more = find<HTMLButtonElement
 const refresh = find<HTMLButtonElement>('refresh'), scope = find('scope');
 const notice = find('notice'), empty = find('empty'), coverage = find('coverage');
 const rowOpenStatus = find('row-open-status');
+const rowOpenAnnouncement = find('row-open-announcement');
+const openingStatus = find('opening-status');
 const categories: ('All' | Category)[] = ['All', 'Games', 'Tools', 'Creative'];
 const profiles = new Map<string, Profile>();
 const attemptedProfiles = new Set<string>();
@@ -75,6 +80,7 @@ let listMedia = new ViewMedia(), detailMedia = new ViewMedia();
 let loading = true, relayAccess = false, readFailed = false, stale = false, profilePending = false;
 let openPending: string | undefined;
 let rowFeedbackContext = 0;
+let rowFeedbackVersion: string | undefined;
 let visibleEntries: CatalogEntry[] = [];
 
 back.prepend(glyph('back'));
@@ -121,8 +127,16 @@ function leaveSearch(): void {
 
 function clearRowFeedback(): void {
   rowFeedbackContext += 1;
+  rowFeedbackVersion = undefined;
   rowOpenStatus.replaceChildren();
   rowOpenStatus.hidden = true;
+}
+
+function placeRowFeedback(): void {
+  const control = rowFeedbackVersion ? results.querySelector(`[data-open-version="${rowFeedbackVersion}"]`) : null;
+  const row = control?.closest('.row');
+  if (row) row.append(rowOpenAnnouncement);
+  else results.before(rowOpenAnnouncement);
 }
 
 function updateResults(): void {
@@ -165,10 +179,8 @@ function listRow(entry: CatalogEntry, showPreview: boolean): HTMLLIElement {
   }
   cell.append(info);
   if (openMode(entry) === 'direct' && !stale) {
-    const open = button('Open', 'primary row-open', event => void requestOpen(entry, event.currentTarget as HTMLButtonElement, rowOpenStatus));
-    open.setAttribute('aria-label', `Open ${app.title}`);
+    const open = openButton(entry, 'row', rowOpenStatus);
     open.dataset.open = app.address;
-    if (blockedVersions.has(app.signed.event.id)) open.setAttribute('aria-disabled', 'true');
     cell.append(open);
   }
   row.append(cell);
@@ -194,6 +206,7 @@ function renderList(): void {
     matchesSearch(publication, needle, profiles.get(publication.publisher)));
   listMedia.clearTargets();
   results.replaceChildren(...visibleEntries.map((entry, index) => listRow(entry, index < 2)));
+  placeRowFeedback();
   if (prior && !listing.hidden) {
     const controls = results.querySelectorAll<HTMLButtonElement>(wasOpen ? '[data-open]' : '[data-row]');
     const replacement = [...controls].find(control => (wasOpen ? control.dataset.open : control.dataset.row) === prior);
@@ -424,17 +437,19 @@ function renderDetail(): void {
   identity.append(artwork(app, detailMedia, true), names);
 
   const actions = node('div', 'detail-actions');
-  const feedback = node('p', 'feedback');
-  feedback.setAttribute('role', 'status');
+  const announcement = node('div');
+  announcement.setAttribute('role', 'status');
+  announcement.setAttribute('aria-atomic', 'true');
+  const feedback = node('div', 'feedback');
   feedback.hidden = true;
+  announcement.append(feedback);
   const mode = openMode(entry);
   let label = state.label, explanation = state.detail;
   if (entry.conflict) {
     label = 'Conflicting releases';
     explanation = 'This publisher signed different releases at the same timestamp. Open is unavailable until the conflict is resolved.';
   } else if (mode === 'direct' && !stale && !blockedVersions.has(app.signed.event.id)) {
-    actions.append(button('Open Napplet', 'primary detail-open',
-      event => void requestOpen(entry, event.currentTarget as HTMLButtonElement, feedback)));
+    actions.append(openButton(entry, 'detail', feedback));
   } else if (mode === 'settings' && !stale) {
     const manual = button('Open via Settings', 'primary detail-open', () => {
       manualInstructions.hidden = false;
@@ -453,7 +468,7 @@ function renderDetail(): void {
   manualInstructions.id = 'manual-open';
   manualInstructions.hidden = true;
   const stateText = node('p', `compat-state ${entry.conflict ? 'warn' : state.tone}`, label);
-  actions.append(stateText, node('p', 'compat-detail', explanation), manualInstructions, feedback);
+  actions.append(announcement, stateText, node('p', 'compat-detail', explanation), manualInstructions);
 
   const preview = node('div', 'detail-art');
   screenshot(preview, app.screenshots[0], detailMedia, false);
@@ -494,24 +509,59 @@ const openFailureMessages = {
   'workspace-full': 'Your workspace is full. Close a napplet and try again.',
 };
 
+function openButton(entry: CatalogEntry, placement: 'row' | 'detail', feedback: HTMLElement): HTMLButtonElement {
+  const control = button('', `primary ${placement}-open open-action`, event =>
+    void requestOpen(entry, event.currentTarget as HTMLButtonElement, feedback));
+  control.dataset.openVersion = entry.publication.signed.event.id;
+  control.dataset.openTitle = entry.publication.title;
+  control.dataset.openLabel = placement === 'row' ? 'Open' : 'Open Napplet';
+  const spinner = node('span', 'open-spinner');
+  spinner.setAttribute('aria-hidden', 'true');
+  control.append(spinner, node('span', 'open-label'));
+  updateOpenControl(control);
+  return control;
+}
+
+function updateOpenControl(control: HTMLButtonElement): void {
+  const version = control.dataset.openVersion!;
+  const title = control.dataset.openTitle;
+  const pending = openPending === version;
+  control.toggleAttribute('data-opening', pending);
+  if (openPending || blockedVersions.has(version)) control.setAttribute('aria-disabled', 'true');
+  else control.removeAttribute('aria-disabled');
+  const label = control.dataset.openLabel!;
+  control.setAttribute('aria-label', pending ? `Opening ${title}…` : label === 'Open' ? `Open ${title}` : label);
+  control.querySelector('.open-label')!.textContent = pending ? 'Opening…' : label;
+}
+
+function updateOpenControls(): void {
+  document.querySelectorAll<HTMLButtonElement>('[data-open-version]').forEach(updateOpenControl);
+}
+
 async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement): Promise<void> {
   const version = entry.publication.signed.event.id;
   if (openPending || blockedVersions.has(version) || stale || openMode(entry) !== 'direct') return;
   openPending = version;
   const context = feedback === rowOpenStatus ? rowFeedbackContext : undefined;
   const currentFeedback = () => context === undefined || context === rowFeedbackContext;
-  control.setAttribute('aria-disabled', 'true');
-  feedback.hidden = false;
-  feedback.textContent = 'Waiting for Hypergolic to verify and open this release…';
-  const { status, reason } = await openPublication(entry.publication);
-  openPending = undefined;
-  const blocked = status === 'refresh-required' || status === 'conflict';
-  if (blocked) blockedVersions.add(version);
-  if (!currentFeedback()) {
-    if (blocked) renderList();
-    else control.removeAttribute('aria-disabled');
-    return;
+  if (context !== undefined) {
+    rowFeedbackVersion = version;
+    placeRowFeedback();
   }
+  feedback.hidden = true;
+  feedback.replaceChildren();
+  focus(control);
+  updateOpenControls();
+  openingStatus.textContent = `Opening ${entry.publication.title}…`;
+  const { status, reason } = await openPublication(entry.publication).then(result => {
+    if (result.status === 'refresh-required' || result.status === 'conflict') blockedVersions.add(version);
+    return result;
+  }).finally(() => {
+    openPending = undefined;
+    openingStatus.textContent = '';
+    updateOpenControls();
+  });
+  if (!currentFeedback()) return;
   const messages = {
     opened: 'Opened in Hypergolic.',
     busy: 'Hypergolic is handling another open request. Try again when it finishes.',
@@ -524,8 +574,9 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
     failed: 'Hypergolic could not verify or load this release. Try again.',
     unavailable: 'Opening from the directory is unavailable in this session.',
   };
+  feedback.hidden = false;
   feedback.textContent = reason ? openFailureMessages[reason] : messages[status];
-  if (blocked) {
+  if (blockedVersions.has(version)) {
     feedback.append(button('Refresh directory', 'quiet', async () => {
       if (loading) return;
       const focusTarget = feedback.querySelector('button');
@@ -553,15 +604,12 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
         focus(find('feed-heading'));
       }
     }));
-    if (control.isConnected) focus(control);
     return;
   }
   if (status === 'unavailable' && !reason && selected === entry && compatibility(entry.publication).requirementsAvailable) {
     feedback.append(settingsInstructions());
     find<HTMLDetailsElement>('publication-reference').open = true;
   }
-  control.removeAttribute('aria-disabled');
-  if (status !== 'opened' && control.isConnected) focus(control);
 }
 
 window.addEventListener('pagehide', event => {
