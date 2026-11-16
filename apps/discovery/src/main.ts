@@ -1,7 +1,7 @@
 import './compat.ts';
 import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
 import { artwork, button, find, glyph, node, screenshot } from './dom.ts';
-import { catalogPaging, availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
+import { canPin, catalogPaging, availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
 
@@ -79,6 +79,7 @@ let retryReset: CatalogPager | undefined;
 let listMedia = new ViewMedia(), detailMedia = new ViewMedia();
 let loading = true, relayAccess = false, readFailed = false, stale = false, profilePending = false;
 let openPending: string | undefined;
+let pinPending = false;
 let rowFeedbackContext = 0;
 let rowFeedbackVersion: string | undefined;
 let visibleEntries: CatalogEntry[] = [];
@@ -182,6 +183,10 @@ function listRow(entry: CatalogEntry, showPreview: boolean): HTMLLIElement {
     const open = openButton(entry, 'row', rowOpenStatus);
     open.dataset.open = app.address;
     cell.append(open);
+    if (canPin() && !blockedVersions.has(app.signed.event.id)) {
+      const pin = openButton(entry, 'row', rowOpenStatus, true);
+      pin.dataset.open = app.address; cell.append(pin);
+    }
   }
   row.append(cell);
   return row;
@@ -191,6 +196,7 @@ function renderList(): void {
   const active = document.activeElement as HTMLElement | null;
   const prior = active?.dataset.row ?? active?.dataset.open;
   const wasOpen = Boolean(active?.dataset.open);
+  const wasPin = active?.dataset.pin === 'true';
   const needle = search.value.trim();
   for (const tab of find('categories').querySelectorAll('button')) {
     tab.setAttribute('aria-pressed', String(tab.dataset.category === selectedCategory));
@@ -209,7 +215,7 @@ function renderList(): void {
   placeRowFeedback();
   if (prior && !listing.hidden) {
     const controls = results.querySelectorAll<HTMLButtonElement>(wasOpen ? '[data-open]' : '[data-row]');
-    const replacement = [...controls].find(control => (wasOpen ? control.dataset.open : control.dataset.row) === prior);
+    const replacement = [...controls].find(control => (wasOpen ? control.dataset.open : control.dataset.row) === prior && (!wasOpen || (control.dataset.pin === 'true') === wasPin));
     if (replacement) focus(replacement);
     else focus(feedHeading);
   }
@@ -450,6 +456,7 @@ function renderDetail(): void {
     explanation = 'This publisher signed different releases at the same timestamp. Open is unavailable until the conflict is resolved.';
   } else if (mode === 'direct' && !stale && !blockedVersions.has(app.signed.event.id)) {
     actions.append(openButton(entry, 'detail', feedback));
+    if (canPin()) actions.append(openButton(entry, 'detail', feedback, true));
   } else if (mode === 'settings' && !stale) {
     const manual = button('Open via Settings', 'primary detail-open', () => {
       manualInstructions.hidden = false;
@@ -509,12 +516,13 @@ const openFailureMessages = {
   'workspace-full': 'Your workspace is full. Close a napplet and try again.',
 };
 
-function openButton(entry: CatalogEntry, placement: 'row' | 'detail', feedback: HTMLElement): HTMLButtonElement {
-  const control = button('', `primary ${placement}-open open-action`, event =>
-    void requestOpen(entry, event.currentTarget as HTMLButtonElement, feedback));
+function openButton(entry: CatalogEntry, placement: 'row' | 'detail', feedback: HTMLElement, pin = false): HTMLButtonElement {
+  const control = button('', `${pin ? 'quiet' : 'primary'} ${placement}-open open-action`, event =>
+    void requestOpen(entry, event.currentTarget as HTMLButtonElement, feedback, pin));
   control.dataset.openVersion = entry.publication.signed.event.id;
   control.dataset.openTitle = entry.publication.title;
-  control.dataset.openLabel = placement === 'row' ? 'Open' : 'Open Napplet';
+  control.dataset.openLabel = pin ? (placement === 'row' ? 'Pin' : 'Pin to Home') : (placement === 'row' ? 'Open' : 'Open Napplet');
+  control.dataset.pin = String(pin);
   const spinner = node('span', 'open-spinner');
   spinner.setAttribute('aria-hidden', 'true');
   control.append(spinner, node('span', 'open-label'));
@@ -525,23 +533,26 @@ function openButton(entry: CatalogEntry, placement: 'row' | 'detail', feedback: 
 function updateOpenControl(control: HTMLButtonElement): void {
   const version = control.dataset.openVersion!;
   const title = control.dataset.openTitle;
-  const pending = openPending === version;
+  const pin = control.dataset.pin === 'true';
+  const pending = openPending === version && pin === pinPending;
+  const progressLabel = pin ? 'Pinning' : 'Opening';
   control.toggleAttribute('data-opening', pending);
   if (openPending || blockedVersions.has(version)) control.setAttribute('aria-disabled', 'true');
   else control.removeAttribute('aria-disabled');
   const label = control.dataset.openLabel!;
-  control.setAttribute('aria-label', pending ? `Opening ${title}…` : label === 'Open' ? `Open ${title}` : label);
-  control.querySelector('.open-label')!.textContent = pending ? 'Opening…' : label;
+  control.setAttribute('aria-label', pending ? `${progressLabel} ${title}…` : label === 'Pin' ? `Pin ${title} to Home` : label === 'Open' ? `Open ${title}` : label);
+  control.querySelector('.open-label')!.textContent = pending ? `${progressLabel}…` : label;
 }
 
 function updateOpenControls(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-open-version]').forEach(updateOpenControl);
 }
 
-async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement): Promise<void> {
+async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement, pin = false): Promise<void> {
   const version = entry.publication.signed.event.id;
   if (openPending || blockedVersions.has(version) || stale || openMode(entry) !== 'direct') return;
   openPending = version;
+  pinPending = pin;
   const context = feedback === rowOpenStatus ? rowFeedbackContext : undefined;
   const currentFeedback = () => context === undefined || context === rowFeedbackContext;
   if (context !== undefined) {
@@ -552,8 +563,8 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
   feedback.replaceChildren();
   focus(control);
   updateOpenControls();
-  openingStatus.textContent = `Opening ${entry.publication.title}…`;
-  const { status, reason } = await openPublication(entry.publication).then(result => {
+  openingStatus.textContent = `${pin ? 'Pinning' : 'Opening'} ${entry.publication.title}…`;
+  const { status, reason } = await openPublication(entry.publication, pin).then(result => {
     if (result.status === 'refresh-required' || result.status === 'conflict') blockedVersions.add(version);
     return result;
   }).finally(() => {
@@ -563,10 +574,11 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
   });
   if (!currentFeedback()) return;
   const messages = {
+    pinned: 'Pinned to Home.',
     opened: 'Opened in Hypergolic.',
     busy: 'Hypergolic is handling another open request. Try again when it finishes.',
-    cancelled: 'Opening cancelled.',
-    rejected: 'Opening was declined in Hypergolic.',
+    cancelled: pin ? 'Pinning cancelled.' : 'Opening cancelled.',
+    rejected: pin ? 'Pinning was declined in Hypergolic.' : 'Opening was declined in Hypergolic.',
     'not-found': 'Hypergolic could not find this release on its configured relays. Refresh the directory and try again.',
     unsupported: 'Hypergolic could not open this publication with its current support profile.',
     conflict: 'Hypergolic found conflicting revisions. Refresh the directory or check the saved Napplet for an update.',

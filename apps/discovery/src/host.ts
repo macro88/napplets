@@ -2,10 +2,10 @@ import { relay, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
 import type { CatalogEntry, ManifestFormat, Publication } from './catalog.ts';
 import type { CatalogPageQuery } from './pager.ts';
 
-type OpenStatus = 'opened' | 'busy' | 'cancelled' | 'rejected' | 'not-found' | 'unsupported' |
+type OpenStatus = 'pinned' | 'opened' | 'busy' | 'cancelled' | 'rejected' | 'not-found' | 'unsupported' |
   'conflict' | 'refresh-required' | 'failed' | 'unavailable';
 const openStatuses = new Set<OpenStatus>([
-  'opened', 'busy', 'cancelled', 'rejected', 'not-found', 'unsupported',
+  'pinned', 'opened', 'busy', 'cancelled', 'rejected', 'not-found', 'unsupported',
   'conflict', 'refresh-required', 'failed', 'unavailable',
 ]);
 const openFailureReasons = ['lookup-unavailable', 'download-unavailable', 'hash-mismatch', 'invalid-html',
@@ -22,7 +22,7 @@ type SupportReport = {
   domains: Domain[];
   namedManifestFormats?: ManifestFormat[];
 };
-type OpenApi = { version: 1; open(address: string, expectedEventId: string): Promise<OpenResult> };
+type OpenApi = { version: 1; pin?(address: string, expectedEventId: string): Promise<OpenResult>; open(address: string, expectedEventId: string): Promise<OpenResult> };
 const surface = window as Window & {
   napplet?: {
     shell?: { ready(): Promise<void> };
@@ -104,11 +104,14 @@ export function openMode(entry: CatalogEntry): 'direct' | 'settings' | 'blocked'
   return report() ? 'settings' : 'unknown';
 }
 
-export async function openPublication(app: Publication): Promise<OpenResult> {
+export function canPin(): boolean { return typeof openingApi()?.pin === 'function'; }
+
+export async function openPublication(app: Publication, pin = false): Promise<OpenResult> {
   const api = openingApi();
   if (!api) return { status: 'unavailable' };
   try {
-    const { status, reason } = await api.open(app.address, app.signed.event.id);
+    if (pin && !api.pin) return {status: 'unavailable'};
+    const { status, reason } = await (pin ? api.pin!(app.address, app.signed.event.id) : api.open(app.address, app.signed.event.id));
     if (!openStatuses.has(status)) return { status: 'unavailable' };
     if (reason && openFailureReasons.includes(reason) && status === (reason === 'workspace-full' ? 'unavailable' : 'failed')) {
       return { status, reason };
