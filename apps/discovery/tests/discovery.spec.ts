@@ -599,3 +599,32 @@ for (const placement of ['row', 'detail'] as const) {
     await expect(pin.locator('.open-spinner')).toBeHidden();
   });
 }
+
+
+test('reachable recommendation is an explicit keyboard action with an accessible warning and retry-all route', async ({page}) => {
+  await boot(page, {fullHost: true});
+  await page.evaluate(() => {
+    const target = window as Window & {hypergolic: {recommendations: unknown}; reachableFixture: {requests: unknown[]}};
+    const state = target.reachableFixture = {requests: []};
+    target.hypergolic.recommendations = {
+      version: 1,
+      read: async () => ({status: 'incomplete', failedRelays: ['wss://relay.example.org'],
+        offer: {account: 'a'.repeat(64), revision: null, token: 'c'.repeat(32)}}),
+      recommend: async (request: unknown) => {state.requests.push(request); return {status: 'cancelled'};},
+    };
+  });
+  await page.getByRole('button', {name: 'Details for Grid Game'}).click();
+  const reachable = page.getByRole('button', {name: 'Use reachable relays this time', exact: true});
+  await expect(reachable).toBeHidden();
+  await page.getByRole('button', {name: 'Recommend publicly', exact: true}).click();
+  await expect(page.getByRole('status').filter({hasText: 'A newer list may exist'})).toContainText('relay.example.org');
+  await expect(page.getByRole('button', {name: 'Retry all relays', exact: true})).toBeEnabled();
+  await expect(reachable).toBeVisible();
+  expect(await page.evaluate(() => (window as any).reachableFixture.requests)).toEqual([]);
+  await reachable.focus(); await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({hasText: 'Recommendation cancelled.'})).toBeVisible();
+  await expect(reachable).toBeHidden();
+  expect(await page.evaluate(() => (window as any).reachableFixture.requests)).toEqual([{
+    coordinate: `35129:${grid.pubkey}:shared`, account: 'a'.repeat(64), revision: null, reachableToken: 'c'.repeat(32),
+  }]);
+});
