@@ -21,15 +21,18 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; initialPins?: string[]; outbox?: 'available' | 'unavailable' } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; embedded?: boolean; initialPins?: string[]; outbox?: 'available' | 'unavailable' } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
+    if (route.request().url() === 'https://parent.fixture.test/') return route.fulfill({contentType: 'text/html',
+      body: '<!doctype html><button id=outside>Host focus</button><iframe title=Discover sandbox=allow-scripts src=https://fixture.test/ style="width:100%;height:950px;border:0"></iframe>'});
     if (route.request().url() === 'https://fixture.test/') return route.fulfill({ contentType: 'text/html', body: html });
     external.push(route.request().url());
     return route.abort();
   });
   await page.addInitScript(({ input, profiles, options, png, imageHash, paginated }) => {
+    if (options.embedded && window === window.top) return;
     if (options.legacyBrowser) Reflect.deleteProperty(Object, 'hasOwn');
     const shell = window as Window & Record<string, unknown>;
     const fixture = {
@@ -122,7 +125,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
       };
     }
   }, { input: feed ?? [grid, tool, spoof], profiles, options, png, imageHash, paginated: Boolean(feed) });
-  await page.goto('https://fixture.test/');
+  await page.goto(options.embedded ? 'https://parent.fixture.test/' : 'https://fixture.test/');
   return external;
 }
 
@@ -723,4 +726,32 @@ test('offscreen rows defer pin-state reads until their control enters the viewpo
   expect(await page.evaluate(address => (window as any).fixture.pinReads.includes(address), last)).toBe(false);
   await page.getByRole('button', {name: 'Details for Pin listing 7', exact: true}).scrollIntoViewIfNeeded();
   await expect.poll(() => page.evaluate(address => (window as any).fixture.pinReads.includes(address), last)).toBe(true);
+});
+
+
+test('first Pin click entering an embedded guest survives a held focus revalidation', async ({page}) => {
+  await boot(page, {fullHost: true, embedded: true});
+  const frame = page.frames().find(frame => frame.parentFrame() === page.mainFrame());
+  if (!frame) throw Error('Missing embedded Discover');
+  const pin = frame.getByRole('button', {name: 'Pin Grid Game to Home', exact: true});
+  await expect(pin).not.toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('button', {name: 'Host focus'}).click();
+  await frame.evaluate(() => {
+    const shell = window as any;
+    shell.hypergolic.publishedOpen.pinState = () => new Promise(resolve => {shell.fixture.releaseFocusPinRead = resolve;});
+  });
+  await pin.click();
+  expect(await frame.evaluate(() => (window as any).fixture.pinCalls.map((row: string[]) => row[0]))).toEqual(['pin']);
+});
+
+test('embedded detail and Open controls act on their first click after host focus', async ({page}) => {
+  await boot(page, {fullHost: true, embedded: true});
+  const frame = page.frames().find(frame => frame.parentFrame() === page.mainFrame());
+  if (!frame) throw Error('Missing embedded Discover');
+  await page.getByRole('button', {name: 'Host focus'}).click();
+  await frame.getByRole('button', {name: 'Details for Grid Game', exact: true}).click();
+  await expect(frame.getByRole('heading', {name: 'Grid Game', exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Host focus'}).click();
+  await frame.getByRole('button', {name: 'Open Napplet', exact: true}).click();
+  expect(await frame.evaluate(() => (window as any).fixture.opens)).toEqual([[gridAddress, grid.id]]);
 });

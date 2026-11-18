@@ -92,12 +92,13 @@ let unpinPending = false;
 const pinStates = new Map<string, PinStatus>();
 const pinReads = new Map<string, Promise<PinStatus>>();
 const pinTargets = new WeakMap<Element, Publication>();
+const pinRefreshTargets = new WeakSet<Element>();
 const pinObserver = new IntersectionObserver(entries => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;
     pinObserver.unobserve(entry.target);
     const app = pinTargets.get(entry.target);
-    if (app) checkPin(app);
+    if (app) checkPin(app, pinRefreshTargets.delete(entry.target));
   }
 });
 window.addEventListener('pagehide', event => {if (!event.persisted) pinObserver.disconnect();});
@@ -574,7 +575,7 @@ function updateOpenControl(control: HTMLButtonElement): void {
   const title = control.dataset.openTitle;
   const pin = control.dataset.pin === 'true';
   const pinned = pinStates.get(version) === 'pinned';
-  const checking = pin && (pinReads.has(version) || !pinStates.has(version));
+  const checking = pin && !pinStates.has(version);
   const pending = openPending === version && pin === pinPending;
   const progressLabel = pin ? unpinPending ? 'Unpinning' : 'Pinning' : 'Opening';
   control.toggleAttribute('data-opening', pending || checking);
@@ -589,7 +590,9 @@ function updateOpenControl(control: HTMLButtonElement): void {
   control.setAttribute('aria-label', pending ? `${progressLabel} ${title}…` : checking ? `Checking pin for ${title}…` : unavailable ? `Check pin status for ${title}` : accessible);
   if (pin && ['pinned', 'unpinned'].includes(pinStates.get(version) ?? '')) control.setAttribute('aria-pressed', String(pinned));
   else control.removeAttribute('aria-pressed');
-  control.querySelector('.open-label')!.textContent = unavailable ? 'Check pin' : pin ? label : pending ? `${progressLabel}…` : 'Open';
+  const text = unavailable ? 'Check pin' : pin ? label : pending ? `${progressLabel}…` : 'Open';
+  const caption = control.querySelector('.open-label')!;
+  if (caption.textContent !== text) caption.textContent = text;
 }
 
 function checkPin(app: Publication, refresh = false): void {
@@ -606,15 +609,19 @@ function checkPin(app: Publication, refresh = false): void {
   });
 }
 
-function refreshPins(): void {
-  pinStates.clear();
-  pinReads.clear();
-  for (const control of document.querySelectorAll('[data-pin="true"]')) pinObserver.observe(control);
+function refreshPins(preserveConfirmed = false): void {
+  if (!preserveConfirmed) {pinStates.clear(); pinReads.clear();}
+  for (const control of document.querySelectorAll('[data-pin="true"]')) {
+    pinRefreshTargets.add(control);
+    pinObserver.observe(control);
+  }
   updateOpenControls();
 }
-window.addEventListener('focus', refreshPins);
-window.addEventListener('pageshow', event => {if (event.persisted) refreshPins();});
-document.addEventListener('visibilitychange', () => {if (!document.hidden) refreshPins();});
+// Entering the iframe can focus it between pointerdown and click. Revalidation
+// keeps confirmed controls actionable while the native owner checks current state.
+window.addEventListener('focus', () => refreshPins(true));
+window.addEventListener('pageshow', event => {if (event.persisted) refreshPins(true);});
+document.addEventListener('visibilitychange', () => {if (!document.hidden) refreshPins(true);});
 
 function updateOpenControls(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-open-version]').forEach(updateOpenControl);
