@@ -86,7 +86,7 @@ export function compatibility(app: Publication): { label: string; tone: string; 
   }
   if (app.optional.some(name => availability(name).status === 'unavailable')) {
     return { label: 'Optional features unavailable', tone: 'warn',
-      detail: 'The shell reports support for the required capabilities. See Capabilities for optional features.', requirementsAvailable: true };
+      detail: 'The shell reports support for the required capabilities. See Access for optional features.', requirementsAvailable: true };
   }
   return { label: 'Requirements available', tone: 'ready',
     detail: 'The shell reports support for the required capabilities. It verifies the download and reviews access when you open it.',

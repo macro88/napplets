@@ -21,7 +21,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; outbox?: 'available' | 'unavailable' } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; outbox?: 'available' | 'unavailable' } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -100,8 +100,10 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
               more: after === 0, partial: after === 0, gap: false, bounded: false};
           },
         }} : {}),
+        ...(options.fullHost ? {recommendations: {version: 1, read: async () => ({status: 'ready', account: 'a'.repeat(64), revision: null, recommended: []}), recommend: async () => ({status:'cancelled'})}} : {}),
         publishedOpen: {
           version: 1,
+          ...(options.fullHost ? {pin: async () => ({status: 'pinned'})} : {}),
           open: (address: string, id: string) => {
             fixture.opens.push([address, id]);
             if (options.pending && fixture.opens.length === 1) {
@@ -150,11 +152,11 @@ test('browse, search signed metadata, inspect details and restore keyboard posit
   await page.screenshot({ path: info.outputPath('search-dark.png') });
   await second.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Napplet details' })).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'Publisher' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Capabilities' })).toBeVisible();
-  await expect(page.getByText('Optional features unavailable')).toBeVisible();
-  await expect(page.getByText('unknown-feature', { exact: true })).toBeVisible();
+  await expect(page.locator('#detail-heading')).toBeFocused();
+  await expect(page.locator('.detail-publisher')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Access', exact: true })).toBeVisible();
+  await expect(page.getByText('unknown-feature unavailable.', { exact: true })).toBeVisible();
+  await expect(page.locator('.access-details')).not.toHaveAttribute('open', '');
   await expect(page.getByRole('img', { name: 'Amber cells on a grid' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('details-dark.png') });
   await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#fdfdfd' } }));
@@ -163,7 +165,7 @@ test('browse, search signed metadata, inspect details and restore keyboard posit
   await page.getByText('Delta Studio', { exact: true }).click();
   await expect(page.getByText(npubEncode(grid.pubkey))).toBeVisible();
   await expect(page.getByText('<script>Publisher text</script>', { exact: true })).toBeVisible();
-  await page.getByText('View publication', { exact: true }).click();
+  await page.getByText('Publication details', { exact: true }).click();
   await expect(page.getByText(gridAddress)).toBeVisible();
   await page.screenshot({ path: info.outputPath('publication-light.png') });
 
@@ -189,7 +191,7 @@ test('Settings fallback shows selectable address and compatibility truthfully', 
   await page.getByRole('button', { name: 'Open via Settings' }).click();
   await expect(page.getByText('Publication address', { exact: true })).toBeVisible();
   await expect(page.getByText(/Settings looks up the latest eligible release/)).toBeVisible();
-  await expect(page.getByText('The publisher did not declare any capabilities.')).toBeVisible();
+  await expect(page.getByText('No required access declared.')).toBeVisible();
 });
 
 test('sends the exact canonical coordinate and version once while pending, and restores focus on cancel', async ({ page }) => {
@@ -472,16 +474,12 @@ for (const declaration of ['required', 'optional'] as const) {
         extra: [[declaration === 'required' ? 'R' : 'O', 'outbox']] });
       const external = await boot(page, { outbox: availability }, [app]);
       await page.getByRole('button', { name: 'Details for Independent Outbox', exact: true }).click();
-      const expected = availability === 'available' ? 'Requirements available'
-        : declaration === 'required' ? 'Missing required capabilities' : 'Optional features unavailable';
-      await expect(page.locator('.compat-state')).toHaveText(expected);
-      await expect(page.locator('.compat-detail')).not.toContainText('Outbox also needs relay access');
+      await expect(page.locator('.compat-state')).toHaveCount(0);
+      if (availability === 'unavailable') await expect(page.locator('.access-consequence')).toContainText('Nostr relays unavailable');
+      else await expect(page.locator('.access-consequence')).toHaveCount(0);
+      await page.getByText('Access details', {exact:true}).click();
       await expect(page.locator('.capabilities .cap-row')).toHaveCount(1);
-      if (availability === 'unavailable') {
-        await expect(page.getByText('Unavailable on this shell', { exact: true })).toBeVisible();
-      } else {
-        await expect(page.getByText('Unavailable on this shell', { exact: true })).toHaveCount(0);
-      }
+      if (availability === 'unavailable') await expect(page.getByText('Unavailable on this shell', {exact:true})).toBeVisible();
       await page.getByRole('button', { name: 'Open Napplet', exact: true }).click();
       const address = naddrEncode({ kind: KIND, identifier: 'independent-outbox', pubkey: app.pubkey });
       expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual([[address, app.id]]);
@@ -489,3 +487,65 @@ for (const declaration of ['required', 'optional'] as const) {
     });
   }
 }
+
+
+test('detail uses signed metadata and keeps opening reachable at narrow widths', async ({ page }) => {
+  await boot(page, { direct: true });
+  await page.getByRole('button', { name: 'Details for Grid Game', exact: true }).click();
+  await expect(page.locator('#detail-heading')).toHaveText('Grid Game');
+  await expect(page.locator('.publication-date')).toHaveAttribute('datetime', new Date(grid.created_at * 1000).toISOString());
+  await expect(page.locator('.access-summary')).toHaveText('Uses Nostr relays.');
+  await expect(page.getByRole('heading', { name: 'Required', exact: true })).toBeHidden();
+  await page.getByText('Access details', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Required', exact: true })).toBeVisible();
+  await page.getByText('Access details', { exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByText('Publication details', { exact: true }).click();
+  await expect(page.getByText(gridAddress, { exact: true })).toBeVisible();
+  await page.locator('#detail .publication').scrollIntoViewIfNeeded();
+  await expect(page.getByRole('button', { name: 'Open Napplet', exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('detail names absent publisher media without inventing artwork', async ({ page }) => {
+  await boot(page, { direct: true }, [tool]);
+  await page.getByRole('button', { name: 'Details for Relay Tool', exact: true }).click();
+  await expect(page.locator('#detail .detail-art')).toBeHidden();
+  await expect(page.locator('#detail .detail-art img')).toHaveCount(0);
+  await expect(page.locator('#publisher-name')).toContainText('npub');
+});
+
+test('access rows distinguish peer messages from external tools and explain unavailable optional access', async ({page}) => {
+  const app=manifest({title:'Access meanings',extra:[['R','inc'],['R','cvm'],['O','dm']]});
+  await boot(page,{},[app]);
+  await page.getByRole('button',{name:'Details for Access meanings',exact:true}).click();
+  await expect(page.locator('#detail')).toContainText('Messages between napplets');
+  await expect(page.locator('#detail')).toContainText('External tools');
+  await expect(page.locator('#detail')).toContainText('will not be granted');
+  await expect(page.locator('#detail')).toContainText('features that need it will not work');
+});
+
+
+test('full host detail keeps a compact access summary and adjacent Open and Pin controls', async ({ page }, info) => {
+  await boot(page, { direct: true, fullHost: true });
+  await page.getByRole('button', { name: 'Details for Grid Game', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Recommend publicly', exact: true })).toBeVisible();
+  await expect(page.locator('.access-details')).not.toHaveAttribute('open', '');
+  await expect(page.locator('#publication-reference')).not.toHaveAttribute('open', '');
+  await expect(page.getByText('unknown-feature unavailable.', { exact: true })).toBeVisible();
+  const open = page.getByRole('button', { name: 'Open Napplet', exact: true });
+  const pin = page.getByRole('button', { name: 'Pin to Home', exact: true });
+  await expect(open).toBeInViewport();
+  await expect(pin).toBeInViewport();
+  const a = await open.boundingBox(), b = await pin.boundingBox();
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+  expect(a!.y + a!.height).toBeGreaterThan(815);
+  await expect(pin.locator('svg')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Recommend publicly', exact: true }).locator('svg')).toHaveCount(1);
+  expect(await page.locator('#publication-reference').evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThan(844);
+  await page.screenshot({path: info.outputPath('full-host-detail-light.png')});
+  await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#0b141d' } }));
+  await page.screenshot({path: info.outputPath('full-host-detail-dark.png')});
+  await pin.click();
+  await expect(page.getByText('Pinned to Home.', {exact:true})).toBeVisible();
+});

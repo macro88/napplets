@@ -1,9 +1,13 @@
+import {accessCopy} from './access-copy.ts';
 import './compat.ts';
+import { publicationTimestamp } from './publication-date.ts';
+const sentence = new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' });
 import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
 import { artwork, button, find, glyph, node, screenshot } from './dom.ts';
 import { canPin, catalogPaging, availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
+import { recommendControl } from './recommendations.ts';
 
 const catalog = find('catalog');
 // This template is static. Signed strings and relay results are rendered through text nodes only.
@@ -332,21 +336,6 @@ function detailSection(title: string): HTMLElement {
   return section;
 }
 
-const capNames: Record<string, [string, string]> = {
-  relay: ['Relays', 'Read or publish Nostr events through the shell.'],
-  resource: ['Resources', 'Load resources through the shell.'],
-  theme: ['Theme', 'Follow the shell’s appearance.'],
-  storage: ['Storage', 'Save this Napplet’s data.'],
-  identity: ['Identity', 'Read public account information.'],
-  outbox: ['Outbox', 'Read or publish using the shell’s Outbox routing.'],
-  link: ['Links', 'Ask the shell to open a web link.'],
-  upload: ['Upload', 'Ask to send selected files to Blossom.'],
-  intent: ['Intents', 'Request an action from a compatible Napplet.'],
-  inc: ['Messages', 'Exchange messages with compatible Napplets.'],
-  notify: ['Notifications', 'Show notifications within the shell.'],
-  config: ['Configuration', 'Use settings maintained by the shell.'],
-};
-
 function capabilities(section: HTMLElement, label: string, names: string[]): void {
   if (!names.length) return;
   section.append(node('h3', 'cap-group', label));
@@ -354,14 +343,14 @@ function capabilities(section: HTMLElement, label: string, names: string[]): voi
   list.setAttribute('role', 'list');
   for (const name of names) {
     const supported = availability(name);
-    const [title, description] = capNames[name] ?? [name, 'Declared by the publisher.'];
+    const {name:title,description} = accessCopy(name,supported.status === 'unavailable');
     const row = node('li', 'cap-row');
     const icon = node('span', 'cap-icon');
     icon.append(glyph('domain'));
     const copy = node('div');
     copy.append(node('strong', '', title), node('p', 'muted', description));
     if (supported.status !== 'available') {
-      copy.append(node('p', 'cap-state', supported.status === 'unavailable' ? 'Unavailable on this shell' : 'Availability unknown'));
+      copy.append(node('p', 'cap-state', supported.status === 'unavailable' ? 'Unavailable on this shell' + (supported.detail ? ': ' + supported.detail : '') : 'Availability unknown'));
     }
     row.append(icon, copy);
     list.append(row);
@@ -379,7 +368,7 @@ function updatePublisher(): void {
   if (!selected) return;
   const profile = profiles.get(selected.publication.publisher);
   const publisher = find('publisher-name');
-  publisher.textContent = profile?.name || 'View publisher key';
+  publisher.textContent = profile?.name || `${selected.publication.npub.slice(0, 16)}…${selected.publication.npub.slice(-8)}`;
   const about = find('publisher-about');
   about.textContent = profile?.about || (profile?.name ? '' : 'No verified publisher profile is available.');
   about.hidden = !about.textContent;
@@ -431,15 +420,14 @@ function renderDetail(): void {
   const goBack = button(homeFilters ? 'Search results' : 'Discover', 'back', closeDetail);
   goBack.prepend(glyph('back'));
   goBack.setAttribute('aria-label', homeFilters ? 'Back to search results' : 'Back to Discover');
-  const title = node('h1', '', 'Napplet details');
+  const title = node('h1', 'app-name', app.title);
   title.id = 'detail-heading';
   title.tabIndex = -1;
-  header.append(goBack, node('p', 'eyebrow', 'Publication'), title);
+  header.append(goBack);
 
   const identity = node('div', 'identity');
   const names = node('div');
-  names.append(node('h2', 'app-name', app.title));
-  if (app.categories.length) names.append(node('p', 'muted', app.categories.join(' · ')));
+  names.append(title);
   identity.append(artwork(app, detailMedia, true), names);
 
   const actions = node('div', 'detail-actions');
@@ -475,14 +463,24 @@ function renderDetail(): void {
   manualInstructions.id = 'manual-open';
   manualInstructions.hidden = true;
   const stateText = node('p', `compat-state ${entry.conflict ? 'warn' : state.tone}`, label);
-  actions.append(announcement, stateText, node('p', 'compat-detail', explanation), manualInstructions);
+  actions.append(announcement, manualInstructions);
+  const compatibilityNote = node('div', 'detail-compatibility');
+  if (entry.conflict || stale || mode === 'blocked' || mode === 'unknown') compatibilityNote.append(stateText, node('p', 'compat-detail', explanation));
 
   const preview = node('div', 'detail-art');
   screenshot(preview, app.screenshots[0], detailMedia, false);
-  const about = detailSection('About');
+  const about = node('div', 'detail-intro');
   about.append(node('p', 'description', app.description || 'The publisher did not provide a description.'));
+  const timestamp = publicationTimestamp(app.signed.event.created_at);
+  if (timestamp) {
+    const updated = node('time', 'publication-date', `Updated ${timestamp.label}`);
+    updated.dateTime = timestamp.iso;
+    about.append(updated);
+  }
+  const recommendation = recommendControl(app);
+  if (recommendation) about.append(recommendation);
 
-  const publisher = detailSection('Publisher');
+  const publisher = node('div', 'detail-publisher');
   const profile = node('details', 'publisher');
   const summary = node('summary');
   const profileLabel = node('span');
@@ -492,18 +490,34 @@ function renderDetail(): void {
   profileAbout.id = 'publisher-about';
   profile.append(summary, profileAbout, reference('Signing key', app.npub));
   publisher.append(profile);
+  names.append(publisher);
 
-  const caps = detailSection('Capabilities');
-  capabilities(caps, 'Required', app.required);
-  capabilities(caps, 'Optional', app.optional);
-  if (!app.required.length && !app.optional.length) caps.append(node('p', 'muted', 'The publisher did not declare any capabilities.'));
+  const caps = detailSection('Access');
+  const accessName = (name: string) => name === 'outbox' ? 'Nostr relays' : accessCopy(name, false).name;
+  const requiredNames = [...new Set(app.required.map(accessName))];
+  caps.append(node('p', 'access-summary', requiredNames.length ? `Uses ${sentence.format(requiredNames)}.` : 'No required access declared.'));
+  for (const [kind, domains] of [['Required', app.required], ['Optional', app.optional]] as const) {
+    const missing = domains.filter(name => availability(name).status === 'unavailable');
+    const unknown = domains.filter(name => availability(name).status === 'unknown');
+    if (missing.length) caps.append(node('p', 'access-consequence', `${sentence.format([...new Set(missing.map(accessName))])} unavailable${kind === 'Required' ? '; related features will not work' : ''}.`));
+    if (unknown.length) caps.append(node('p', 'access-consequence', `${sentence.format([...new Set(unknown.map(accessName))])}: availability unknown.`));
+  }
+  const accessDetails = node('details', 'access-details');
+  const accessHeading = node('summary', '', 'Access details');
+  accessHeading.append(glyph('down'));
+  accessDetails.append(accessHeading);
+  capabilities(accessDetails, 'Required', app.required);
+  capabilities(accessDetails, 'Optional', app.optional);
+  if (app.optional.length) accessDetails.append(node('p', 'muted', 'Opening grants available optional access too.'));
+  if (app.required.length || app.optional.length) caps.append(accessDetails);
 
   const publication = node('details', 'publication');
   publication.id = 'publication-reference';
-  const referenceTitle = node('summary', '', 'View publication');
+  const referenceTitle = node('summary', '', 'Publication details');
   referenceTitle.append(glyph('down'));
-  publication.append(referenceTitle, reference('Publication address', app.address), reference('Signed event ID', app.signed.event.id));
-  detail.replaceChildren(header, identity, actions, preview, about, publisher, caps, publication);
+  publication.append(referenceTitle, reference('Publication address', app.address), reference('Signed event ID', app.signed.event.id), reference('Format', app.format), reference('Artifact hash', app.artifactHash));
+  if (app.categories.length) publication.append(reference('Categories', app.categories.join(' · ')));
+  detail.replaceChildren(header, identity, about, preview, caps, compatibilityNote, publication, actions);
   updatePublisher();
 }
 
@@ -525,7 +539,9 @@ function openButton(entry: CatalogEntry, placement: 'row' | 'detail', feedback: 
   control.dataset.pin = String(pin);
   const spinner = node('span', 'open-spinner');
   spinner.setAttribute('aria-hidden', 'true');
-  control.append(spinner, node('span', 'open-label'));
+  control.append(spinner);
+  if (pin) control.append(glyph('bookmark'));
+  control.append(node('span', 'open-label'));
   updateOpenControl(control);
   return control;
 }
@@ -541,7 +557,7 @@ function updateOpenControl(control: HTMLButtonElement): void {
   else control.removeAttribute('aria-disabled');
   const label = control.dataset.openLabel!;
   control.setAttribute('aria-label', pending ? `${progressLabel} ${title}…` : label === 'Pin' ? `Pin ${title} to Home` : label === 'Open' ? `Open ${title}` : label);
-  control.querySelector('.open-label')!.textContent = pending ? `${progressLabel}…` : label;
+  control.querySelector('.open-label')!.textContent = pending ? `${progressLabel}…` : pin ? 'Pin' : 'Open';
 }
 
 function updateOpenControls(): void {
