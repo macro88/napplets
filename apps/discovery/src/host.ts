@@ -2,10 +2,11 @@ import { relay, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
 import type { CatalogEntry, ManifestFormat, Publication } from './catalog.ts';
 import type { CatalogPageQuery } from './pager.ts';
 
-type OpenStatus = 'pinned' | 'opened' | 'busy' | 'cancelled' | 'rejected' | 'not-found' | 'unsupported' |
+export type PinStatus = 'pinned' | 'unpinned' | 'unavailable';
+type OpenStatus = 'unpinned' | 'pinned' | 'opened' | 'busy' | 'cancelled' | 'rejected' | 'not-found' | 'unsupported' |
   'conflict' | 'refresh-required' | 'failed' | 'unavailable';
 const openStatuses = new Set<OpenStatus>([
-  'pinned', 'opened', 'busy', 'cancelled', 'rejected', 'not-found', 'unsupported',
+  'unpinned', 'pinned', 'opened', 'busy', 'cancelled', 'rejected', 'not-found', 'unsupported',
   'conflict', 'refresh-required', 'failed', 'unavailable',
 ]);
 const openFailureReasons = ['lookup-unavailable', 'download-unavailable', 'hash-mismatch', 'invalid-html',
@@ -22,7 +23,8 @@ type SupportReport = {
   domains: Domain[];
   namedManifestFormats?: ManifestFormat[];
 };
-type OpenApi = { version: 1; pin?(address: string, expectedEventId: string): Promise<OpenResult>; open(address: string, expectedEventId: string): Promise<OpenResult> };
+type OpenApi = { version: 1; pinState?(address: string, expectedEventId: string): Promise<{status: PinStatus}>;
+  unpin?(address: string, expectedEventId: string): Promise<OpenResult>; pin?(address: string, expectedEventId: string): Promise<OpenResult>; open(address: string, expectedEventId: string): Promise<OpenResult> };
 const surface = window as Window & {
   napplet?: {
     shell?: { ready(): Promise<void> };
@@ -104,14 +106,26 @@ export function openMode(entry: CatalogEntry): 'direct' | 'settings' | 'blocked'
   return report() ? 'settings' : 'unknown';
 }
 
-export function canPin(): boolean { return typeof openingApi()?.pin === 'function'; }
+export function canPin(): boolean {
+  const api = openingApi();
+  return typeof api?.pin === 'function' && typeof api.unpin === 'function' && typeof api.pinState === 'function';
+}
 
-export async function openPublication(app: Publication, pin = false): Promise<OpenResult> {
+export async function readPinState(app: Publication): Promise<PinStatus> {
+  try {
+    const result = await openingApi()?.pinState?.(app.address, app.signed.event.id);
+    return result?.status === 'pinned' || result?.status === 'unpinned' ? result.status : 'unavailable';
+  } catch {return 'unavailable';}
+}
+
+export async function openPublication(app: Publication, operation: 'open' | 'pin' | 'unpin' = 'open'): Promise<OpenResult> {
   const api = openingApi();
   if (!api) return { status: 'unavailable' };
   try {
-    if (pin && !api.pin) return {status: 'unavailable'};
-    const { status, reason } = await (pin ? api.pin!(app.address, app.signed.event.id) : api.open(app.address, app.signed.event.id));
+    const invoke = api[operation];
+    if (typeof invoke !== 'function') return {status: 'unavailable'};
+    const {status, reason} = await invoke.call(api, app.address, app.signed.event.id);
+    if ((status === 'pinned' || status === 'unpinned') && status !== (operation === 'unpin' ? 'unpinned' : 'pinned')) return {status: 'unavailable'};
     if (!openStatuses.has(status)) return { status: 'unavailable' };
     if (reason && openFailureReasons.includes(reason) && status === (reason === 'workspace-full' ? 'unavailable' : 'failed')) {
       return { status, reason };

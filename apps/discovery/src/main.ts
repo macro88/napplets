@@ -1,9 +1,9 @@
 import {accessCopy} from './access-copy.ts';
 import './compat.ts';
 import { publicationTimestamp } from './publication-date.ts';
-import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
+import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile, type Publication } from './catalog.ts';
 import { accessGlyph, artwork, button, find, glyph, node, screenshot } from './dom.ts';
-import { canPin, catalogPaging, availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
+import { readPinState, type PinStatus, canPin, catalogPaging, availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
 import { recommendControl } from './recommendations.ts';
@@ -88,6 +88,19 @@ let listMedia = new ViewMedia(), detailMedia = new ViewMedia();
 let loading = true, relayAccess = false, readFailed = false, stale = false, profilePending = false;
 let openPending: string | undefined;
 let pinPending = false;
+let unpinPending = false;
+const pinStates = new Map<string, PinStatus>();
+const pinReads = new Map<string, Promise<PinStatus>>();
+const pinTargets = new WeakMap<Element, Publication>();
+const pinObserver = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    pinObserver.unobserve(entry.target);
+    const app = pinTargets.get(entry.target);
+    if (app) checkPin(app);
+  }
+});
+window.addEventListener('pagehide', event => {if (!event.persisted) pinObserver.disconnect();});
 let rowFeedbackContext = 0;
 let rowFeedbackVersion: string | undefined;
 let visibleEntries: CatalogEntry[] = [];
@@ -219,6 +232,7 @@ function renderList(): void {
     (filter.value === 'all' || compatibility(publication).requirementsAvailable) &&
     matchesSearch(publication, needle, profiles.get(publication.publisher)));
   listMedia.clearTargets();
+  for (const control of results.querySelectorAll('[data-pin="true"]')) pinObserver.unobserve(control);
   results.replaceChildren(...visibleEntries.map((entry, index) => listRow(entry, index < 2)));
   placeRowFeedback();
   if (prior && !listing.hidden) {
@@ -274,6 +288,7 @@ function renderList(): void {
 
 async function load(reset: boolean): Promise<void> {
   if (loading || !canRead()) return;
+  if (reset) refreshPins();
   const next = reset || !pager ? retryReset ?? new CatalogPager(query, undefined, history, catalogPaging()) : pager;
   loading = true;
   readFailed = false;
@@ -450,7 +465,7 @@ function renderDetail(): void {
     explanation = 'This publisher signed different releases at the same timestamp. Open is unavailable until the conflict is resolved.';
   } else if (mode === 'direct' && !stale && !blockedVersions.has(app.signed.event.id)) {
     actions.append(openButton(entry, 'detail', feedback));
-    if (canPin()) actions.append(openButton(entry, 'detail', feedback, true));
+    if (canPin()) {checkPin(app, true); actions.append(openButton(entry, 'detail', feedback, true));}
   } else if (mode === 'settings' && !stale) {
     const manual = button('Open via Settings', 'primary detail-open', () => {
       manualInstructions.hidden = false;
@@ -523,6 +538,7 @@ function renderDetail(): void {
   referenceTitle.append(glyph('down'));
   publication.append(referenceTitle, reference('Publication address', app.address), reference('Signed event ID', app.signed.event.id), reference('Format', app.format), reference('Artifact hash', app.artifactHash));
   if (app.categories.length) publication.append(reference('Categories', app.categories.join(' · ')));
+  for (const control of detail.querySelectorAll('[data-pin="true"]')) pinObserver.unobserve(control);
   detail.replaceChildren(header, identity, about, preview, caps, compatibilityNote, publication, actions);
   updatePublisher();
 }
@@ -549,6 +565,7 @@ function openButton(entry: CatalogEntry, placement: 'row' | 'detail', feedback: 
   if (pin) control.append(glyph('bookmark'));
   control.append(node('span', 'open-label'));
   updateOpenControl(control);
+  if (pin) {pinTargets.set(control, entry.publication); pinObserver.observe(control);}
   return control;
 }
 
@@ -556,17 +573,48 @@ function updateOpenControl(control: HTMLButtonElement): void {
   const version = control.dataset.openVersion!;
   const title = control.dataset.openTitle;
   const pin = control.dataset.pin === 'true';
+  const pinned = pinStates.get(version) === 'pinned';
+  const checking = pin && (pinReads.has(version) || !pinStates.has(version));
   const pending = openPending === version && pin === pinPending;
-  const progressLabel = pin ? 'Pinning' : 'Opening';
-  control.toggleAttribute('data-opening', pending);
-  if (pending) control.setAttribute('aria-busy', 'true');
+  const progressLabel = pin ? unpinPending ? 'Unpinning' : 'Pinning' : 'Opening';
+  control.toggleAttribute('data-opening', pending || checking);
+  control.toggleAttribute('data-pinned', pin && pinned);
+  if (pending || checking) control.setAttribute('aria-busy', 'true');
   else control.removeAttribute('aria-busy');
-  if (openPending || blockedVersions.has(version)) control.setAttribute('aria-disabled', 'true');
+  if (openPending || checking || blockedVersions.has(version)) control.setAttribute('aria-disabled', 'true');
   else control.removeAttribute('aria-disabled');
-  const label = control.dataset.openLabel!;
-  control.setAttribute('aria-label', pending ? `${progressLabel} ${title}…` : label === 'Pin' ? `Pin ${title} to Home` : label === 'Open' ? `Open ${title}` : label);
-  control.querySelector('.open-label')!.textContent = pin ? 'Pin' : pending ? `${progressLabel}…` : 'Open';
+  const label = pin ? pinned ? 'Unpin' : 'Pin' : control.dataset.openLabel!;
+  const unavailable = pin && pinStates.get(version) === 'unavailable';
+  const accessible = pin ? `${label} ${title}${pinned ? ' from' : ' to'} Home` : label === 'Open' ? `Open ${title}` : label;
+  control.setAttribute('aria-label', pending ? `${progressLabel} ${title}…` : checking ? `Checking pin for ${title}…` : unavailable ? `Check pin status for ${title}` : accessible);
+  if (pin && ['pinned', 'unpinned'].includes(pinStates.get(version) ?? '')) control.setAttribute('aria-pressed', String(pinned));
+  else control.removeAttribute('aria-pressed');
+  control.querySelector('.open-label')!.textContent = unavailable ? 'Check pin' : pin ? label : pending ? `${progressLabel}…` : 'Open';
 }
+
+function checkPin(app: Publication, refresh = false): void {
+  const version = app.signed.event.id;
+  if (!canPin() || openPending === version || pinReads.has(version) || !refresh && pinStates.has(version)) return;
+  const read = readPinState(app);
+  pinReads.set(version, read);
+  updateOpenControls();
+  void read.then(status => {
+    if (pinReads.get(version) !== read) return;
+    pinReads.delete(version);
+    pinStates.set(version, status);
+    updateOpenControls();
+  });
+}
+
+function refreshPins(): void {
+  pinStates.clear();
+  pinReads.clear();
+  for (const control of document.querySelectorAll('[data-pin="true"]')) pinObserver.observe(control);
+  updateOpenControls();
+}
+window.addEventListener('focus', refreshPins);
+window.addEventListener('pageshow', event => {if (event.persisted) refreshPins();});
+document.addEventListener('visibilitychange', () => {if (!document.hidden) refreshPins();});
 
 function updateOpenControls(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-open-version]').forEach(updateOpenControl);
@@ -575,8 +623,12 @@ function updateOpenControls(): void {
 async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement, pin = false): Promise<void> {
   const version = entry.publication.signed.event.id;
   if (openPending || blockedVersions.has(version) || stale || openMode(entry) !== 'direct') return;
+  if (pin && (!pinStates.has(version) || pinStates.get(version) === 'unavailable')) {checkPin(entry.publication, true); return;}
+  const removing = pin && pinStates.get(version) === 'pinned';
   openPending = version;
   pinPending = pin;
+  unpinPending = removing;
+  if (pin) pinReads.delete(version);
   const context = feedback === rowOpenStatus ? rowFeedbackContext : undefined;
   const currentFeedback = () => context === undefined || context === rowFeedbackContext;
   if (context !== undefined) {
@@ -587,22 +639,25 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
   feedback.replaceChildren();
   focus(control);
   updateOpenControls();
-  openingStatus.textContent = `${pin ? 'Pinning' : 'Opening'} ${entry.publication.title}…`;
-  const { status, reason } = await openPublication(entry.publication, pin).then(result => {
+  openingStatus.textContent = `${pin ? removing ? 'Unpinning' : 'Pinning' : 'Opening'} ${entry.publication.title}…`;
+  const { status, reason } = await openPublication(entry.publication, pin ? removing ? 'unpin' : 'pin' : 'open').then(result => {
+    if (pin) pinStates.set(version, result.status === 'pinned' || result.status === 'unpinned' ? result.status : 'unavailable');
     if (result.status === 'refresh-required' || result.status === 'conflict') blockedVersions.add(version);
     return result;
   }).finally(() => {
     openPending = undefined;
     openingStatus.textContent = '';
+    if (pin) checkPin(entry.publication, true);
     updateOpenControls();
   });
   if (!currentFeedback()) return;
   const messages = {
     pinned: 'Pinned to Home.',
+    unpinned: 'Unpinned from Home.',
     opened: 'Opened in Hypergolic.',
     busy: 'Hypergolic is handling another open request. Try again when it finishes.',
-    cancelled: pin ? 'Pinning cancelled.' : 'Opening cancelled.',
-    rejected: pin ? 'Pinning was declined in Hypergolic.' : 'Opening was declined in Hypergolic.',
+    cancelled: pin ? removing ? 'Unpinning cancelled.' : 'Pinning cancelled.' : 'Opening cancelled.',
+    rejected: pin ? removing ? 'Unpinning was declined in Hypergolic.' : 'Pinning was declined in Hypergolic.' : 'Opening was declined in Hypergolic.',
     'not-found': 'Hypergolic could not find this release on its configured relays. Refresh the directory and try again.',
     unsupported: 'Hypergolic could not open this publication with its current support profile.',
     conflict: 'Hypergolic found conflicting revisions. Refresh the directory or check the saved Napplet for an update.',

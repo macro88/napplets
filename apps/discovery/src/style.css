@@ -131,8 +131,10 @@ svg { display: block; width: 1.25em; height: 1.25em; stroke: currentColor; fill:
 .open-spinner { display: none; }
 .open-action[data-pin="true"] { display: inline-grid; grid-template-columns: auto auto; }
 .open-action[data-pin="true"] > svg { grid-area: 1 / 1; }
-.open-action[data-pin="true"] .open-label, .open-action[data-pin="true"] .open-spinner { grid-area: 1 / 2; }
-.open-action[data-pin="true"][data-opening] .open-label { visibility: hidden; }
+.open-action[data-pin="true"] .open-label { grid-area: 1 / 2; }
+.open-action[data-pin="true"] .open-spinner { grid-area: 1 / 1; }
+.open-action[data-pin="true"][data-opening] > svg { visibility: hidden; }
+.open-action[data-pinned] > svg { fill: currentColor; }
 .open-action[data-opening] .open-spinner {
   display: block;
   flex: 0 0 auto;
