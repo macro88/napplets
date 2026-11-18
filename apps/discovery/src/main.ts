@@ -1,13 +1,17 @@
 import {accessCopy} from './access-copy.ts';
 import './compat.ts';
 import { publicationTimestamp } from './publication-date.ts';
-const sentence = new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' });
 import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
 import { artwork, button, find, glyph, node, screenshot } from './dom.ts';
 import { canPin, catalogPaging, availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
 import { recommendControl } from './recommendations.ts';
+
+function accessList(names: string[]): string {
+  if (names.length < 2) return names.join('');
+  return names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
+}
 
 const catalog = find('catalog');
 // This template is static. Signed strings and relay results are rendered through text nodes only.
@@ -495,12 +499,12 @@ function renderDetail(): void {
   const caps = detailSection('Access');
   const accessName = (name: string) => name === 'outbox' ? 'Nostr relays' : accessCopy(name, false).name;
   const requiredNames = [...new Set(app.required.map(accessName))];
-  caps.append(node('p', 'access-summary', requiredNames.length ? `Uses ${sentence.format(requiredNames)}.` : 'No required access declared.'));
+  caps.append(node('p', 'access-summary', requiredNames.length ? `Uses ${accessList(requiredNames)}.` : 'No required access declared.'));
   for (const [kind, domains] of [['Required', app.required], ['Optional', app.optional]] as const) {
     const missing = domains.filter(name => availability(name).status === 'unavailable');
     const unknown = domains.filter(name => availability(name).status === 'unknown');
-    if (missing.length) caps.append(node('p', 'access-consequence', `${sentence.format([...new Set(missing.map(accessName))])} unavailable${kind === 'Required' ? '; related features will not work' : ''}.`));
-    if (unknown.length) caps.append(node('p', 'access-consequence', `${sentence.format([...new Set(unknown.map(accessName))])}: availability unknown.`));
+    if (missing.length) caps.append(node('p', 'access-consequence', `${accessList([...new Set(missing.map(accessName))])} unavailable${kind === 'Required' ? '; related features will not work' : ''}.`));
+    if (unknown.length) caps.append(node('p', 'access-consequence', `${accessList([...new Set(unknown.map(accessName))])}: availability unknown.`));
   }
   const accessDetails = node('details', 'access-details');
   const accessHeading = node('summary', '', 'Access details');
