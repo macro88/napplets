@@ -2,7 +2,7 @@ import {accessCopy} from './access-copy.ts';
 import './compat.ts';
 import { publicationTimestamp } from './publication-date.ts';
 import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
-import { artwork, button, find, glyph, node, screenshot } from './dom.ts';
+import { accessGlyph, artwork, button, find, glyph, node, screenshot } from './dom.ts';
 import { canPin, catalogPaging, availability, canRead, compatibility, connectTheme, openMode, openPublication, query, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
@@ -350,7 +350,7 @@ function capabilities(section: HTMLElement, label: string, names: string[]): voi
     const {name:title,description} = accessCopy(name,supported.status === 'unavailable');
     const row = node('li', 'cap-row');
     const icon = node('span', 'cap-icon');
-    icon.append(glyph('domain'));
+    icon.append(accessGlyph(name));
     const copy = node('div');
     copy.append(node('strong', '', title), node('p', 'muted', description));
     if (supported.status !== 'available') {

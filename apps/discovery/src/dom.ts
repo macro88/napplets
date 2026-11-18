@@ -1,3 +1,4 @@
+import { accessIconPath } from './access-icon.ts';
 import type { Media, Publication } from './catalog.ts';
 import type { ViewMedia } from './media.ts';
 
@@ -24,16 +25,23 @@ const paths = {
   down: 'm5 9 7 7 7-7',
   filter: 'M4 5h16l-6 7v6l-4 2v-8L4 5Z',
   profile: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-9 8a7 7 0 0 1 12 0',
-  domain: 'm12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5m8 4.5v9',
 };
 
 export function glyph(name: keyof typeof paths): SVGSVGElement {
+  return outline(paths[name]);
+}
+
+export function accessGlyph(domain: string): SVGSVGElement {
+  return outline(accessIconPath(domain));
+}
+
+function outline(pathData: string): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   const path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
-  path.setAttribute('d', paths[name]);
+  path.setAttribute('d', pathData);
   svg.append(path);
   return svg;
 }

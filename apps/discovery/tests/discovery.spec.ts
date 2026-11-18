@@ -549,3 +549,16 @@ test('full host detail keeps a compact access summary and adjacent Open and Pin 
   await pin.click();
   await expect(page.getByText('Pinned to Home.', {exact:true})).toBeVisible();
 });
+
+
+test('access details render distinct decorative icons for the declared domains', async ({ page }) => {
+  const app = manifest({ title: 'Access icons', d: 'access-icons',
+    extra: [['R', 'identity'], ['R', 'relay'], ['R', 'cvm'], ['O', 'dm'], ['O', 'future']] });
+  await boot(page, {}, [app]);
+  await page.getByRole('button', { name: 'Details for Access icons', exact: true }).click();
+  await page.getByText('Access details', { exact: true }).click();
+  const icons = page.locator('.cap-row svg[aria-hidden="true"] path');
+  await expect(icons).toHaveCount(5);
+  const paths = await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('d')));
+  expect(new Set(paths).size).toBe(5);
+});
