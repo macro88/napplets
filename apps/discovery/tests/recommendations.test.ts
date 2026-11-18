@@ -38,6 +38,10 @@ test('reads latest account state before passing exact coordinate and revision to
   await state.action.click();
   assert.deepEqual(state.requests, [{coordinate, account, revision: null}]);
   assert.equal(state.status.textContent, 'Recommended publicly.');
+  assert.equal(state.action.textContent, 'Recommended publicly');
+  assert.equal(state.action.disabled, true);
+  await state.action.click();
+  assert.equal(state.requests.length, 1);
 });
 test('existing recommendations, incomplete reads and read-only accounts never publish', async () => {
   for (const options of [{recommended: [coordinate]}, {readStatus: 'incomplete'}, {readStatus: 'read-only'}, {readStatus: 'unavailable'}]) {
@@ -66,10 +70,47 @@ test('rapid repeated activation cannot open duplicate native reviews', async () 
   let finish!: () => void;
   state.api.read = () => new Promise(resolve => {finish = () => resolve({status: 'ready', account, revision: null, recommended: []});});
   const pending = state.action.click();
+  assert.equal(state.action.textContent, 'Checking your list…');
   await state.action.click();
   finish();
   await pending;
   assert.equal(state.requests.length, 1);
+});
+test('an incomplete preparation stays known-unsent and can retry directly', async () => {
+  const state = setup({status: 'incomplete'});
+  await state.action.click();
+  assert.match(state.status.textContent, /Nothing published/);
+  assert.equal(state.action.textContent, 'Try recommendation again');
+  await state.action.click();
+  assert.equal(state.requests.length, 2);
+});
+test('a failed initial read does not suggest uncertain publication', async () => {
+  const state = setup();
+  state.api.read = async () => {throw Error('offline');};
+  await state.action.click();
+  assert.match(state.status.textContent, /Nothing published/);
+  assert.equal(state.requests.length, 0);
+  assert.equal(state.action.textContent, 'Try recommendation again');
+});
+test('incomplete reads identify failed relays and point to Network settings without publishing', async () => {
+  const state = setup();
+  state.api.read = async () => ({status:'incomplete',failedRelays:['wss://relay.example.org/']});
+  await state.action.click();
+  assert.match(state.status.textContent, /relay\.example\.org/);
+  assert.match(state.status.textContent, /check Network relays/);
+  assert.equal(state.requests.length,0);
+});
+test('the control names the pending native review and retains an existing recommendation', async () => {
+  const state = setup();
+  let finish!: () => void;
+  state.api.recommend = () => new Promise(resolve => {finish = () => resolve({status:'already-recommended'});});
+  const pending = state.action.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.action.textContent, 'Waiting for review…');
+  finish();
+  await pending;
+  assert.equal(state.action.textContent, 'Recommended publicly');
+  assert.equal(state.action.disabled, true);
 });
 test('stale, switched-account and unsupported host outcomes stay explicit', async () => {
   for (const status of ['stale', 'account-changed', 'read-only', 'unavailable', 'failed'] as const) {
