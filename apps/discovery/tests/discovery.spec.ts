@@ -21,7 +21,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; embedded?: boolean; initialPins?: string[]; outbox?: 'available' | 'unavailable' } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; embedded?: boolean; initialPins?: string[]; pinReadFailures?: number; outbox?: 'available' | 'unavailable' } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -45,6 +45,8 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
       pins: [...options.initialPins ?? []],
       pinCalls: [] as [string, string, string][],
       pinReads: [] as string[],
+      pinReadCounts: {} as Record<string, number>,
+      pinFailureLimit: options.pinReadFailures ?? 0,
       resourceUrls: [] as string[],
       catalogCalls: [] as [boolean, string, number][],
       status: 'cancelled',
@@ -110,7 +112,12 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
         publishedOpen: {
           version: 1,
           ...(options.fullHost ? {
-            pinState: async (address: string) => {fixture.pinReads.push(address); return {status: fixture.pins.includes(address) ? 'pinned' : 'unpinned'};},
+            pinState: async (address: string) => {
+              fixture.pinReads.push(address);
+              const count = fixture.pinReadCounts[address] = (fixture.pinReadCounts[address] ?? 0) + 1;
+              if (fixture.pinFailureLimit === -1 || count <= fixture.pinFailureLimit) return {status: 'unavailable'};
+              return {status: fixture.pins.includes(address) ? 'pinned' : 'unpinned'};
+            },
             pin: async (address: string, id: string) => {fixture.pinCalls.push(['pin', address, id]); fixture.pins.push(address); return {status: 'pinned'};},
             unpin: async (address: string, id: string) => {fixture.pinCalls.push(['unpin', address, id]); fixture.pins = fixture.pins.filter(value => value !== address); return {status: 'unpinned'};},
           } : {}),
@@ -754,4 +761,55 @@ test('embedded detail and Open controls act on their first click after host focu
   await page.getByRole('button', {name: 'Host focus'}).click();
   await frame.getByRole('button', {name: 'Open Napplet', exact: true}).click();
   expect(await frame.evaluate(() => (window as any).fixture.opens)).toEqual([[gridAddress, grid.id]]);
+});
+
+
+test('first detail open automatically recovers an unavailable saved pin with one read retry', async ({page}) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await boot(page, {fullHost: true, initialPins: [gridAddress], pinReadFailures: -1});
+  await page.getByRole('button', {name: 'Details for Grid Game', exact: true}).click();
+  const before = await page.evaluate(() => {const fixture = (window as any).fixture; fixture.pinFailureLimit = 0; return fixture.pinReads.length;});
+  await page.clock.runFor(301);
+  const unpin = page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true});
+  await expect(unpin).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => (window as any).fixture.pinReads.length)).toBeGreaterThan(before);
+  expect(await page.evaluate(() => (window as any).fixture.pinCalls)).toEqual([]);
+});
+
+test('persistently unavailable pin reads retry only once and leave the explicit Check path', async ({page}) => {
+  await boot(page, {fullHost: true, pinReadFailures: -1});
+  const check = page.getByRole('button', {name: 'Check pin status for Grid Game', exact: true});
+  await expect(check).toBeVisible();
+  await expect.poll(() => page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress)).toBe(2);
+  await page.waitForTimeout(650);
+  expect(await page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress)).toBe(2);
+  await expect(check).not.toHaveAttribute('aria-pressed');
+  expect(await page.evaluate(() => (window as any).fixture.pinCalls)).toEqual([]);
+});
+
+test('confirmed state survives a transient revalidation and mutation cancels its queued retry', async ({page}) => {
+  await boot(page, {fullHost: true, initialPins: [gridAddress]});
+  const unpin = page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true});
+  await expect(unpin).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(target => {
+    const shell = window as any, original = shell.hypergolic.publishedOpen.pinState;
+    shell.hypergolic.publishedOpen.pinState = async (address: string, id: string) => {
+      if (address !== target) return original(address, id);
+      shell.fixture.transientPinRead = true;
+      return {status: 'unavailable'};
+    };
+    shell.fixture.restorePinRead = () => {shell.hypergolic.publishedOpen.pinState = original;};
+    window.dispatchEvent(new Event('focus'));
+  }, gridAddress);
+  await expect.poll(() => page.evaluate(() => (window as any).fixture.transientPinRead)).toBe(true);
+  await expect(unpin).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(unpin).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => (window as any).fixture.restorePinRead());
+  await unpin.click();
+  await expect(page.getByRole('button', {name: 'Pin Grid Game to Home', exact: true})).toHaveAttribute('aria-pressed', 'false');
+  const reads = await page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress);
+  await page.waitForTimeout(650);
+  expect(await page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress)).toBe(reads);
+  expect(await page.evaluate(() => (window as any).fixture.pinCalls.map((row: string[]) => row[0]))).toEqual(['unpin']);
 });

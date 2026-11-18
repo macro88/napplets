@@ -91,6 +91,8 @@ let pinPending = false;
 let unpinPending = false;
 const pinStates = new Map<string, PinStatus>();
 const pinReads = new Map<string, Promise<PinStatus>>();
+const pinRetried = new Set<string>();
+const pinRetryTimers = new Map<string, number>();
 const pinTargets = new WeakMap<Element, Publication>();
 const pinRefreshTargets = new WeakSet<Element>();
 const pinObserver = new IntersectionObserver(entries => {
@@ -101,7 +103,12 @@ const pinObserver = new IntersectionObserver(entries => {
     if (app) checkPin(app, pinRefreshTargets.delete(entry.target));
   }
 });
-window.addEventListener('pagehide', event => {if (!event.persisted) pinObserver.disconnect();});
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  pinObserver.disconnect();
+  clearPinRetries();
+  pinReads.clear();
+});
 let rowFeedbackContext = 0;
 let rowFeedbackVersion: string | undefined;
 let visibleEntries: CatalogEntry[] = [];
@@ -603,14 +610,41 @@ function checkPin(app: Publication, refresh = false): void {
   updateOpenControls();
   void read.then(status => {
     if (pinReads.get(version) !== read) return;
+    if (status === 'unavailable' && retryVisiblePin(app, read)) {updateOpenControls(); return;}
     pinReads.delete(version);
     pinStates.set(version, status);
     updateOpenControls();
   });
 }
 
+function pinVisible(version: string): boolean {
+  return [...document.querySelectorAll(`[data-pin="true"][data-open-version="${version}"]`)].some(control => {
+    const rect = control.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+  });
+}
+
+function retryVisiblePin(app: Publication, read: Promise<PinStatus>): boolean {
+  const version = app.signed.event.id;
+  if (pinRetried.has(version) || document.hidden || !pinVisible(version)) return false;
+  pinRetried.add(version);
+  pinRetryTimers.set(version, window.setTimeout(() => {
+    pinRetryTimers.delete(version);
+    if (pinReads.get(version) !== read) return;
+    pinReads.delete(version);
+    if (!document.hidden && pinVisible(version)) checkPin(app, true);
+    else {pinStates.set(version, 'unavailable'); updateOpenControls();}
+  }, 300));
+  return true;
+}
+
+function clearPinRetries(): void {
+  for (const timer of pinRetryTimers.values()) clearTimeout(timer);
+  pinRetryTimers.clear();
+}
+
 function refreshPins(preserveConfirmed = false): void {
-  if (!preserveConfirmed) {pinStates.clear(); pinReads.clear();}
+  if (!preserveConfirmed) {pinStates.clear(); pinReads.clear(); clearPinRetries(); pinRetried.clear();}
   for (const control of document.querySelectorAll('[data-pin="true"]')) {
     pinRefreshTargets.add(control);
     pinObserver.observe(control);
@@ -635,7 +669,11 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
   openPending = version;
   pinPending = pin;
   unpinPending = removing;
-  if (pin) pinReads.delete(version);
+  if (pin) {
+    pinReads.delete(version);
+    clearTimeout(pinRetryTimers.get(version));
+    pinRetryTimers.delete(version);
+  }
   const context = feedback === rowOpenStatus ? rowFeedbackContext : undefined;
   const currentFeedback = () => context === undefined || context === rowFeedbackContext;
   if (context !== undefined) {
