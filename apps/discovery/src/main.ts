@@ -349,6 +349,8 @@ function capabilities(section: HTMLElement, label: string, names: string[]): voi
     const supported = availability(name);
     const {name:title,description} = accessCopy(name,supported.status === 'unavailable');
     const row = node('li', 'cap-row');
+    row.dataset.availability = supported.status;
+    row.dataset.requirement = label.toLowerCase();
     const icon = node('span', 'cap-icon');
     icon.append(accessGlyph(name));
     const copy = node('div');
@@ -557,11 +559,13 @@ function updateOpenControl(control: HTMLButtonElement): void {
   const pending = openPending === version && pin === pinPending;
   const progressLabel = pin ? 'Pinning' : 'Opening';
   control.toggleAttribute('data-opening', pending);
+  if (pending) control.setAttribute('aria-busy', 'true');
+  else control.removeAttribute('aria-busy');
   if (openPending || blockedVersions.has(version)) control.setAttribute('aria-disabled', 'true');
   else control.removeAttribute('aria-disabled');
   const label = control.dataset.openLabel!;
   control.setAttribute('aria-label', pending ? `${progressLabel} ${title}…` : label === 'Pin' ? `Pin ${title} to Home` : label === 'Open' ? `Open ${title}` : label);
-  control.querySelector('.open-label')!.textContent = pending ? `${progressLabel}…` : pin ? 'Pin' : 'Open';
+  control.querySelector('.open-label')!.textContent = pin ? 'Pin' : pending ? `${progressLabel}…` : 'Open';
 }
 
 function updateOpenControls(): void {

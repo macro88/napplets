@@ -21,7 +21,7 @@ const topicsByCategory: Record<Category, ReadonlySet<string>> = {
 const MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export type ImageMime = typeof MIMES[number];
 export const isImageMime = (mime: string): mime is ImageMime => MIMES.some(item => item === mime);
-export type Media = { hash: string; mime?: ImageMime; alt?: string };
+export type Media = { hash: string; mime?: ImageMime; alt?: string; servers?: string[] };
 
 export type VerifiedEvent = { event: Event; bytes: number };
 export type Publication = {
@@ -198,13 +198,16 @@ export function parsePublication(signed: VerifiedEvent): Publication | undefined
       if (screenshots.length === 4) break;
     }
   }
+  // Only validated origins from this signed publication accompany its artwork.
+  const servers = tags('server').map(tag => new URL(tag[1]!).origin);
+  const icon = iconTag(tags('icon'));
   return {
     signed, identifier, format, artifactHash, description, required, optional, topics: [...topics], categories,
     title: optionalText(tags('title'), 150) || displayText(identifier, 150) || 'Untitled Napplet',
     publisher: event.pubkey, npub: npubEncode(event.pubkey),
     address: naddrEncode({ kind: KIND, pubkey: event.pubkey, identifier }),
-    icon: iconTag(tags('icon')),
-    screenshots,
+    icon: icon && { ...icon, ...(servers.length && { servers }) },
+    screenshots: screenshots.map(media => ({ ...media, ...(servers.length && { servers }) })),
   };
 }
 

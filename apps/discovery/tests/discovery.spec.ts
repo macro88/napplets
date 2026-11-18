@@ -561,4 +561,41 @@ test('access details render distinct decorative icons for the declared domains',
   await expect(icons).toHaveCount(5);
   const paths = await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('d')));
   expect(new Set(paths).size).toBe(5);
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+    const ink = (row: string) => page.locator(row + ' .cap-icon').first().evaluate(icon => getComputedStyle(icon).color);
+    const supported = await ink('[data-availability="available"]');
+    const required = await ink('[data-availability="unavailable"][data-requirement="required"]');
+    const optional = await ink('[data-availability="unavailable"][data-requirement="optional"]');
+    expect(new Set([supported, required, optional]).size).toBe(3);
+  }
 });
+
+for (const placement of ['row', 'detail'] as const) {
+  test(`pending ${placement} pin preserves action geometry and announces progress`, async ({ page }) => {
+    await page.setViewportSize({width: 320, height: 844});
+    await boot(page, {fullHost: true});
+    await page.evaluate(() => {
+      const shell = window as any;
+      shell.hypergolic.publishedOpen.pin = () => new Promise(resolve => { shell.fixture.resolve = resolve; });
+    });
+    if (placement === 'detail') await page.getByRole('button', {name: 'Details for Grid Game', exact: true}).click();
+    const pin = page.getByRole('button', {name: placement === 'row' ? 'Pin Grid Game to Home' : 'Pin to Home', exact: true});
+    const open = page.getByRole('button', {name: placement === 'row' ? 'Open Grid Game' : 'Open Napplet', exact: true});
+    const beforePin = await pin.boundingBox(), beforeOpen = await open.boundingBox();
+    await pin.click();
+    const pending = page.getByRole('button', {name: 'Pinning Grid Game…', exact: true});
+    await expect(pending).toHaveAttribute('aria-busy', 'true');
+    await expect(pending).toHaveAttribute('aria-disabled', 'true');
+    await expect(pending.locator('svg')).toBeVisible();
+    await expect(pending.locator('.open-spinner')).toBeVisible();
+    await expect(pending.locator('.open-label')).toBeHidden();
+    expect(await pending.boundingBox()).toEqual(beforePin);
+    expect(await open.boundingBox()).toEqual(beforeOpen);
+    expect(await pending.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.evaluate(() => (window as any).fixture.resolve({status: 'cancelled'}));
+    await expect(pin).not.toHaveAttribute('aria-busy');
+    await expect(pin.locator('.open-label')).toBeVisible();
+    await expect(pin.locator('.open-spinner')).toBeHidden();
+  });
+}

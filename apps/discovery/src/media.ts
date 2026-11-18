@@ -1,18 +1,8 @@
 import { resource } from '@napplet/sdk';
-import { digest, type Media } from './catalog.ts';
-import { imageMime, MAX_DIMENSION } from './media-header.ts';
+import type { Media } from './catalog.ts';
+import { MAX_DIMENSION } from './media-header.ts';
+import { loadVerifiedImage } from './media-resource.ts';
 import { canReadResource } from './host.ts';
-
-const MAX_BLOB = 768 * 1024;
-async function loadImage(media: Media, signal: AbortSignal): Promise<Blob | undefined> {
-  if (signal.aborted) return;
-  const blob = await resource.bytes(`blossom:sha256:${media.hash}`, { signal });
-  if (signal.aborted || blob.size === 0 || blob.size > MAX_BLOB) return;
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const mime = imageMime(bytes);
-  if (!mime || (media.mime && mime !== media.mime) || digest(bytes) !== media.hash || signal.aborted) return;
-  return new Blob([bytes], { type: mime });
-}
 
 async function displayImage(blob: Blob, signal: AbortSignal, apply: (image: HTMLImageElement) => void): Promise<void> {
   const image = new Image();
@@ -49,13 +39,13 @@ export class ViewMedia {
     if (!canReadResource()) return;
     const start = () => {
       if (!target.isConnected) return;
-      const key = `${media.hash}:${media.mime ?? ''}`;
+      const key = JSON.stringify([media.hash, media.mime, media.servers]);
       let pending = this.blobs.get(key);
       if (!pending) {
         if (this.blobs.size >= 18) return;
         pending = new Promise(resolve => {
           this.queue.push(async () => {
-            const blob = await loadImage(media, this.controller.signal).catch(() => undefined);
+            const blob = await loadVerifiedImage(media, this.controller.signal, (url, options) => resource.bytes(url, options)).catch(() => undefined);
             resolve(this.controller.signal.aborted ? undefined : blob);
           });
         });

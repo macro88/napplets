@@ -10,6 +10,9 @@
   --focus: #a43e0a;
   --action-ink: #f7fafc;
   --ready: #326045;
+  --access-supported: #416b51;
+  --access-required-unavailable: #994c49;
+  --access-optional-unavailable: #895c32;
   --icon-edge: #293f53;
   --mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
   font: 100%/1.45 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -29,6 +32,9 @@
     --focus: #ffac61;
     --action-ink: #101b26;
     --ready: #a8dcb6;
+    --access-supported: #91b69d;
+    --access-required-unavailable: #e29b96;
+    --access-optional-unavailable: #d9ad80;
     --icon-edge: #43586d;
   }
 }
@@ -44,6 +50,9 @@
   --focus: #ffac61;
   --action-ink: #101b26;
   --ready: #a8dcb6;
+  --access-supported: #91b69d;
+  --access-required-unavailable: #e29b96;
+  --access-optional-unavailable: #d9ad80;
   --icon-edge: #43586d;
 }
 
@@ -120,6 +129,10 @@ svg { display: block; width: 1.25em; height: 1.25em; stroke: currentColor; fill:
 .open-action { display: inline-flex; align-items: center; justify-content: center; gap: .5em; }
 .open-action[data-opening] { opacity: 1; }
 .open-spinner { display: none; }
+.open-action[data-pin="true"] { display: inline-grid; grid-template-columns: auto auto; }
+.open-action[data-pin="true"] > svg { grid-area: 1 / 1; }
+.open-action[data-pin="true"] .open-label, .open-action[data-pin="true"] .open-spinner { grid-area: 1 / 2; }
+.open-action[data-pin="true"][data-opening] .open-label { visibility: hidden; }
 .open-action[data-opening] .open-spinner {
   display: block;
   flex: 0 0 auto;
@@ -174,6 +187,10 @@ details[open] summary svg:last-child { rotate: 90deg; }
 .cap-group { margin-top: .55rem; color: var(--muted); font-size: .83rem; font-weight: 660; }
 .cap-row { display: grid; align-items: start; grid-template-columns: auto minmax(0, 1fr); gap: .65rem; margin-top: .4rem; overflow-wrap: anywhere; }
 .cap-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; color: var(--muted); background: var(--well); border-radius: .55rem; }
+.cap-row[data-availability='available'] .cap-icon { color: var(--access-supported); }
+.cap-row[data-availability='unavailable'][data-requirement='required'] :is(.cap-icon, .cap-state) { color: var(--access-required-unavailable); }
+.cap-row[data-availability='unavailable'][data-requirement='optional'] :is(.cap-icon, .cap-state) { color: var(--access-optional-unavailable); }
+.cap-row[data-availability='unknown'] .cap-state { color: var(--muted); }
 .cap-row .cap-state { font-size: .81rem; }
 
 @media (min-width: 35rem) {
