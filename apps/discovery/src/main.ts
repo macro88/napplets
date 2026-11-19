@@ -205,8 +205,9 @@ function publisherLabel(app: Publication): string {
 }
 
 function updateRowPublishers(): void {
+  const byPublisher = new Map(visibleEntries.map(({publication}) => [publication.publisher, publication]));
   for (const label of results.querySelectorAll<HTMLElement>('[data-publisher]')) {
-    const app = visibleEntries.find(entry => entry.publication.publisher === label.dataset.publisher)?.publication;
+    const app = byPublisher.get(label.dataset.publisher!);
     if (!app) continue;
     const text = 'by ' + publisherLabel(app);
     if (label.textContent !== text) label.textContent = text;

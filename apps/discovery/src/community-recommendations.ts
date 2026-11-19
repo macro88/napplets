@@ -137,10 +137,11 @@ async function recommenderLabels(authors: readonly string[], query: Query, conte
     const response = await boundedQuery(query, filter, context.deadline, context.signal);
     const seen = new Set<string>();
     for (const signed of readVerifiedPage(response, filter, context.now).valid) {
-      if (seen.has(signed.event.pubkey)) continue;
-      seen.add(signed.event.pubkey);
+      const author = signed.event.pubkey;
+      if (seen.has(author)) continue;
+      seen.add(author);
       const name = parseProfile(signed)?.name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, '').replace(/\s+/gu, ' ').trim().slice(0, 80);
-      if (name) labels.set(signed.event.pubkey,name);
+      if (name) labels.set(author,name);
     }
   } catch {
     // Optional profile failure leaves the signed recommender key visible.
