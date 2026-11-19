@@ -131,15 +131,65 @@ test('unmatched apps can appear on a later page without refetching the lists',as
   assert.equal(q.calls.length,2);
 });
 
-test('query errors and oversized list batches stay partial and retry only with a new sampler',async()=>{
+test('thrown list reads retry once and rejected samples do not poison a later read',async()=>{
   let calls=0;
-  const failed:Query=async()=>{calls++;throw Error('unavailable');};
+  const failed:Query=async filters=>{
+    if(filters[0]!.kinds?.[0]===0)return [];
+    if(++calls<=2)throw Error('unavailable');
+    return rows(list(3,[['a',coordinate(app())]]));
+  };
   const sampler=createCommunityRecommendations(failed);
   assert.deepEqual(await sampler.read([app()]),{items:[],partial:true});
-  await sampler.read([app()]);assert.equal(calls,1);
-  await createCommunityRecommendations(failed).read([app()]);assert.equal(calls,2);
+  assert.equal(calls,2);
+  assert.equal((await sampler.read([app()])).items.length,1);assert.equal(calls,3);
+});
+
+test('successful empty samples and malformed successful responses never trigger automatic retries',async()=>{
+  let calls=0;
+  const empty=createCommunityRecommendations(async()=>{calls++;return [];});
+  await empty.read([app()]);await empty.read([app()]);assert.equal(calls,1);
   const event=list(3,[['a',coordinate(app())]]);
-  assert.deepEqual((await loadCommunityRecommendations([app()],queryWith(rows(...Array(33).fill(event))).query)).items,[]);
+  const malformed=queryWith(rows(...Array(33).fill(event))),sampler=createCommunityRecommendations(malformed.query);
+  assert.deepEqual((await sampler.read([app()])).items,[]);
+  await sampler.read([app()]);assert.equal(malformed.calls.length,1);
+});
+
+test('concurrent readers share a transient failure and the same single successful retry',async()=>{
+  let calls=0,finish!:(value:unknown)=>void;
+  const query:Query=async filters=>{
+    if(filters[0]!.kinds?.[0]===0)return [];
+    if(++calls===1)throw Error('temporary read failure');
+    return new Promise(resolve=>{finish=resolve;});
+  };
+  const sampler=createCommunityRecommendations(query);
+  const first=sampler.read([app()]),second=sampler.read([app()]);
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,2);
+  finish(rows(list(3,[['a',coordinate(app())]])));
+  assert.equal((await first).items.length,1);assert.equal((await second).items.length,1);assert.equal(calls,2);
+});
+
+test('a guest deadline never dispatches a retry while the original SDK transport remains in flight',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let calls=0,finish!:(value:unknown)=>void;
+  const query:Query=async filters=>{
+    if(filters[0]!.kinds?.[0]===0)return [];
+    calls++;return new Promise(resolve=>{finish=resolve;});
+  };
+  const sampler=createCommunityRecommendations(query),first=sampler.read([app()]);
+  t.mock.timers.tick(18_000);assert.deepEqual((await first).items,[]);assert.equal(calls,1);
+  const second=sampler.read([app()]);
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
+  finish(rows(list(3,[['a',coordinate(app())]])));
+  assert.equal((await second).items.length,1);assert.equal(calls,1);
+});
+
+test('an SDK timeout or navigation abort never automatically retries',async()=>{
+  let calls=0;
+  const timeout:Query=async()=>{calls++;throw Error('relay.query timed out');};
+  assert.deepEqual((await createCommunityRecommendations(timeout).read([app()])).items,[]);assert.equal(calls,1);
+  const controller=new AbortController();calls=0;
+  const cancelled:Query=async()=>{calls++;controller.abort();throw Error('navigation');};
+  assert.deepEqual((await createCommunityRecommendations(cancelled,controller.signal).read([app()])).items,[]);assert.equal(calls,1);
 });
 
 test('abort fences a pending sample and its late reply without starting profile reads',async()=>{

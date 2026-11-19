@@ -12,12 +12,13 @@ export type CommunityRecommendations = Readonly<{ items: readonly CommunityRecom
 const LIST_BUDGET_MS = 18_000;
 const PROFILE_BUDGET_MS = 18_000;
 const LIST_FILTER = { kinds: [30267], '#d': ['napplets'], limit: 32 };
-type Sample = {now: number; lists?: Promise<readonly VerifiedEvent[]>; labels: Map<string, Promise<string | undefined>>;
+type Sample = {now: number; lists?: Promise<readonly VerifiedEvent[]>; transport?: Promise<unknown>; labels: Map<string, Promise<string | undefined>>;
   names: Map<string,string>; apps: Map<string, Publication | undefined>; onLabels?: () => void};
 type ReadContext = {now: number; deadline: number; signal?: AbortSignal};
+class CommunitySampleTimeout extends Error {}
 
 /** Optional public sample, never a follow graph or a complete recommendation index.
- * One request samples at most 32 lists from the shell's Network relays, then at
+ * One sample reads at most 32 lists from the shell's Network relays, then at
  * most 32 kind-0 revisions for up to eight matching authors. Up to eight unique
  * app/author pairs follow newest-list ordering, then the signed reference order.
  * Only the newest observed signed list per author contributes; an empty or malformed replacement withdraws
@@ -30,10 +31,14 @@ type ReadContext = {now: number; deadline: number; signal?: AbortSignal};
  * the host's fifteen-second read. Factory reads expose short keys immediately,
  * then notify once a background profile batch supplies verified names (also
  * bounded to eighteen seconds). These budgets fence late replies; they cannot
- * cancel an already-dispatched host read. No identity, follows, signing or write is used. */
+ * cancel an already-dispatched host read. A settled non-timeout SDK rejection
+ * gets one retry within the same budget. Empty successes remain cached; rejected
+ * samples clear, while an in-flight transport is reused after a guest deadline.
+ * No identity, follows, signing or write is used. */
 export async function loadCommunityRecommendations(publications: readonly Publication[], query: Query, signal?: AbortSignal): Promise<CommunityRecommendations> {
   const sample = newSample();
-  await readRecommendations(publications, query, sample, signal);
+  const initial = await readRecommendations(publications, query, sample, signal);
+  if (!initial.items.length) return initial;
   await Promise.all(sample.labels.values());
   return readRecommendations(publications, query, sample, signal);
 }
@@ -50,7 +55,11 @@ async function readRecommendations(publications: readonly Publication[], query: 
   const empty = () => Object.freeze({ items: Object.freeze([]), partial: true });
   if (signal?.aborted || !publications.length) return empty();
   try {
-    sample.lists ??= readListSample(query, {now, deadline, signal});
+    if (!sample.lists) {
+      const pending = readListSample(query, sample, {now, deadline, signal});
+      sample.lists = pending;
+      void pending.catch(() => {if (sample.lists === pending) sample.lists = undefined;});
+    }
     const lists = await sample.lists;
     const candidates = matchedRecommendations(lists, publications, sample);
     if (!candidates.length || signal?.aborted) return empty();
@@ -66,9 +75,25 @@ async function readRecommendations(publications: readonly Publication[], query: 
   }
 }
 
-async function readListSample(query: Query, context: ReadContext): Promise<readonly VerifiedEvent[]> {
+async function readListSample(query: Query, sample: Sample, context: ReadContext): Promise<readonly VerifiedEvent[]> {
   const filter = {...LIST_FILTER, until: context.now};
-  const response = await boundedQuery(query, filter, context.deadline, context.signal);
+  const shared: Query = filters => {
+    if (!sample.transport) {
+      const pending = query(filters);
+      sample.transport = pending;
+      void pending.catch(() => {if (sample.transport === pending) sample.transport = undefined;});
+    }
+    return sample.transport;
+  };
+  let response: unknown;
+  try {response = await boundedQuery(shared, filter, context.deadline, context.signal);}
+  catch (error) {
+    // A guest timer does not cancel the dispatched SDK operation. Keep that
+    // promise and reuse it; only a settled non-timeout SDK rejection can retry.
+    if (context.signal?.aborted || error instanceof CommunitySampleTimeout ||
+        error instanceof Error && /timed? out|timeout/iu.test(error.message)) throw error;
+    response = await boundedQuery(shared, filter, context.deadline, context.signal);
+  }
   return newestLists(readVerifiedPage(response, filter, context.now).valid);
 }
 
@@ -156,7 +181,7 @@ async function boundedQuery(query: Query, filter: NostrFilter, deadline: number,
   const stopped = new Promise<never>((_, reject) => {
     abort = () => reject(Error('Community sample cancelled'));
     signal?.addEventListener('abort', abort, { once: true });
-    timer = setTimeout(() => reject(Error('Community sample timed out')), remaining);
+    timer = setTimeout(() => reject(new CommunitySampleTimeout('Community sample timed out')), remaining);
   });
   try {
     const result = await Promise.race([query([filter]), stopped]);
