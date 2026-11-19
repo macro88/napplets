@@ -27,7 +27,7 @@ export class CommunityFeed {
     private select: (publication: Publication, control: HTMLElement) => void, private canPresent: () => boolean) {
     this.reader = this.makeReader();
     const header = node('div', 'community-header'), navigation = node('div', 'community-navigation');
-    header.append(node('h2', '', 'Community recommendations'));
+    header.append(node('h2', '', 'Recommended'));
     this.previous.setAttribute('aria-label', 'Previous recommendation');
     this.next.setAttribute('aria-label', 'Next recommendation');
     this.previous.append(glyph('back')); this.next.append(glyph('chevron'));

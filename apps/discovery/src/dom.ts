@@ -53,16 +53,38 @@ export function button(label: string, className: string, action: (event: MouseEv
   return result;
 }
 
-export function artwork(app: Publication, media: ViewMedia, large = false): HTMLElement {
-  const frame = node('span', large ? 'app-icon app-icon-large' : 'app-icon');
-  frame.setAttribute('aria-hidden', 'true');
+const initialColours = [
+  ['#dfb679', '#39280e'], ['#8db9ad', '#173b35'], ['#91b0cc', '#1c324d'], ['#aca1cc', '#35294e'],
+  ['#d3a1a8', '#47232b'], ['#b0bf88', '#2b3916'], ['#c8b79c', '#3f3120'], ['#b7a7bf', '#3d2c44'],
+] as const;
+
+function titleInitials(app: Publication): HTMLElement {
+  const words = app.title.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
+  const initials = words.slice(0, 2).map(word => [...word][0]).join('').toUpperCase() || '?';
+  const tile = node('span', 'app-initials', initials);
+  const identity = `${app.publisher}:${app.identifier}`;
+  let hash = 2166136261;
+  for (let index = 0; index < identity.length; index++) hash = Math.imul(hash ^ identity.charCodeAt(index), 16777619);
+  const [background, ink] = initialColours[(hash >>> 0) % initialColours.length]!;
+  tile.style.setProperty('--initials-background', background);
+  tile.style.setProperty('--initials-ink', ink);
+  return tile;
+}
+
+function detailPattern(publisher: string): HTMLElement {
   const tile = node('span', 'tile-pattern');
-  const seed = app.publisher.slice(0, 6);
+  const seed = publisher.slice(0, 6);
   for (let index = 0; index < 9; index++) {
     const bit = (parseInt(seed[index % seed.length]!, 16) >> (index % 4)) & 1;
     tile.append(node('i', bit ? 'lit' : ''));
   }
-  frame.append(tile);
+  return tile;
+}
+
+export function artwork(app: Publication, media: ViewMedia, large = false): HTMLElement {
+  const frame = node('span', large ? 'app-icon app-icon-large' : 'app-icon');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.append(large ? detailPattern(app.publisher) : titleInitials(app));
   if (app.icon) media.show(frame, app.icon, img => frame.replaceChildren(labelImage(img, '', 72, 72)));
   return frame;
 }

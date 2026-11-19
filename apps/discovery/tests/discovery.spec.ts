@@ -25,7 +25,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; embedded?: boolean; initialPins?: string[]; pinReadFailures?: number; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; outbox?: 'available' | 'unavailable' } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; embedded?: boolean; initialPins?: string[]; pinReadFailures?: number; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; holdArtwork?: boolean; failArtwork?: boolean; outbox?: 'available' | 'unavailable' } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -55,6 +55,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
       releaseCommunity: undefined as (() => void) | undefined,
       releaseRecommenderProfile: undefined as (() => void) | undefined,
       resourceUrls: [] as string[],
+      releaseArtwork: undefined as (() => void) | undefined,
       catalogCalls: [] as [boolean, string, number][],
       status: 'cancelled',
       reason: undefined as string | undefined,
@@ -109,7 +110,10 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
         bytes: async (url: string) => {
           fixture.resourceUrls.push(url);
           if (url !== `blossom:sha256:${imageHash}`) throw new Error('Unavailable');
-          return new Blob([Uint8Array.from(atob(png), char => char.charCodeAt(0))], { type: 'image/png' });
+          if (options.failArtwork) throw Error('Owned unavailable artwork');
+          const blob = new Blob([Uint8Array.from(atob(png), char => char.charCodeAt(0))], {type: 'image/png'});
+          if (options.holdArtwork) return new Promise(resolve => {fixture.releaseArtwork = () => resolve(blob);});
+          return blob;
         },
       },
     };
@@ -939,4 +943,57 @@ test('recommendations arriving during detail preserve the active view and the re
   await expect(row).toBeFocused();
   expect(await row.boundingBox()).toEqual(before);
   await expect(page.locator('#community-recommendation')).toBeHidden();
+});
+
+
+test('same-publisher apps have legible title initials and stable distinct colours in both themes', async ({page}, info) => {
+  const faultline = manifest({d: 'faultline', title: 'Faultline'});
+  const duck = manifest({d: 'duck-duck-duel', title: 'Duck Duck Duel', timestamp: clock - 11});
+  await boot(page, {}, [faultline, duck]);
+  const first = page.locator('.row').filter({has: page.getByRole('button', {name: 'Details for Faultline', exact: true})}).locator('.app-initials');
+  const second = page.locator('.row').filter({has: page.getByRole('button', {name: 'Details for Duck Duck Duel', exact: true})}).locator('.app-initials');
+  await expect(first).toHaveText('F'); await expect(second).toHaveText('DD');
+  const colours = async () => Promise.all([first, second].map(locator => locator.evaluate(el => {
+    const style = getComputedStyle(el); return {background: style.backgroundColor, ink: style.color};
+  })));
+  const initial = await colours();
+  expect(initial[0]!.background).not.toBe(initial[1]!.background);
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+    expect(await colours()).toEqual(initial);
+    await page.screenshot({path: info.outputPath(`initials-${theme}.png`)});
+    for (const colour of initial) {
+      const luminance = (rgb: string) => rgb.match(/\d+/g)!.slice(0, 3).map(Number).map(value => {
+        const channel = value / 255; return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+      }).reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index]!, 0);
+      expect((luminance(colour.background) + .05) / (luminance(colour.ink) + .05)).toBeGreaterThan(4.5);
+    }
+  }
+  await page.getByRole('button', {name: 'Details for Faultline', exact: true}).click();
+  await expect(page.locator('.app-icon-large .tile-pattern i')).toHaveCount(9);
+});
+
+test('title initials remain during artwork loading and verified art replaces them cleanly', async ({page}) => {
+  await boot(page, {holdArtwork: true});
+  const icon = page.locator('.row').filter({has: page.getByRole('button', {name: 'Details for Grid Game', exact: true})}).locator('.app-icon');
+  await expect(icon.locator('.app-initials')).toHaveText('GG');
+  await expect(icon.locator('img')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => typeof (window as any).fixture.releaseArtwork)).toBe('function');
+  await page.evaluate(() => (window as any).fixture.releaseArtwork());
+  await expect(icon.locator('img')).toHaveJSProperty('naturalWidth', 150);
+  await expect(icon.locator('.app-initials')).toHaveCount(0);
+});
+
+test('failed signed artwork leaves the same readable fallback in a row and its recommendation', async ({page}) => {
+  await boot(page, {community: 'populated', failArtwork: true});
+  const card = page.locator('#community-recommendation');
+  await expect(card.getByRole('heading', {name: 'Recommended', exact: true})).toBeVisible();
+  await expect(card.locator('.app-initials')).toHaveText('GG');
+  const row = page.locator('.row').filter({has: page.getByRole('button', {name: 'Details for Grid Game', exact: true})});
+  await expect(row.locator('.app-initials')).toHaveText('GG');
+  expect(await card.locator('.app-initials').evaluate(el => getComputedStyle(el).backgroundColor))
+    .toBe(await row.locator('.app-initials').evaluate(el => getComputedStyle(el).backgroundColor));
+  await expect(card.locator('img')).toHaveCount(0);
+  await expect(row.locator('img')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).fixture.resourceUrls.length)).toBeGreaterThan(0);
 });
