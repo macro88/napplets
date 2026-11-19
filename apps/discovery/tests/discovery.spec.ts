@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import {finalizeEvent} from 'nostr-tools/pure';
 import { naddrEncode, npubEncode } from 'nostr-tools/nip19';
 import { digest, KIND } from '../src/catalog.ts';
 import { clock, manifest, profile } from './fixtures.ts';
@@ -16,12 +17,15 @@ const tool = manifest({ publisher: 2, d: 'tools', format: 'legacy', title: 'Rela
   timestamp: clock - 5, extra: [['t', 'tool']] });
 const newest = manifest({ title: 'Grid Game v2', timestamp: clock - 1, extra: [['R', 'relay']] });
 const spoof = { ...manifest({ title: 'Fake signature' }), sig: '1'.repeat(128) };
+const communityList = finalizeEvent({kind: 30267, created_at: clock, content: '', tags: [['d', 'napplets'],
+  ['a', `35129:${grid.pubkey}:shared`], ['a', `35129:${tool.pubkey}:tools`]]}, new Uint8Array(32).fill(3));
 const profiles = [
+  profile(3, clock - 1, '{"display_name":"River Studio"}'),
   profile(1, clock - 2, '{"display_name":"Delta Studio","about":"<script>Publisher text</script>"}'),
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; embedded?: boolean; initialPins?: string[]; pinReadFailures?: number; outbox?: 'available' | 'unavailable' } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; embedded?: boolean; initialPins?: string[]; pinReadFailures?: number; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; outbox?: 'available' | 'unavailable' } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -31,7 +35,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
     external.push(route.request().url());
     return route.abort();
   });
-  await page.addInitScript(({ input, profiles, options, png, imageHash, paginated }) => {
+  await page.addInitScript(({ input, profiles, options, png, imageHash, paginated, communityList }) => {
     if (options.embedded && window === window.top) return;
     if (options.legacyBrowser) Reflect.deleteProperty(Object, 'hasOwn');
     const shell = window as Window & Record<string, unknown>;
@@ -47,6 +51,9 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
       pinReads: [] as string[],
       pinReadCounts: {} as Record<string, number>,
       pinFailureLimit: options.pinReadFailures ?? 0,
+      communityProfileReads: 0,
+      releaseCommunity: undefined as (() => void) | undefined,
+      releaseRecommenderProfile: undefined as (() => void) | undefined,
       resourceUrls: [] as string[],
       catalogCalls: [] as [boolean, string, number][],
       status: 'cancelled',
@@ -64,9 +71,18 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
     shell.napplet = {
       shell: { ready: async () => {} },
       relay: options.relay === false ? undefined : { query: async (filters: { kinds: number[]; authors?: string[]; until?: number; limit?: number }[]) => {
+        if (filters[0]?.kinds[0] === 30267) {
+          const records = options.community ? [{event: options.community === 'invalid' ? {...communityList, sig: '0'.repeat(128)} : communityList}] : [];
+          if (options.community === 'held') return new Promise(resolve => {fixture.releaseCommunity = () => resolve(records);});
+          return records;
+        }
         if (filters[0]?.kinds[0] === 0) {
           const authors = new Set(filters.flatMap(filter => filter.authors ?? []));
           const result = profiles.filter(event => authors.has(event.pubkey)).map(event => ({ event }));
+          if (authors.has(communityList.pubkey)) {
+            fixture.communityProfileReads++;
+            if (options.holdRecommenderProfile) return new Promise(resolve => {fixture.releaseRecommenderProfile = () => resolve(result);});
+          }
           if (options.pendingProfiles) return new Promise<typeof result>(resolve => {
             fixture.releaseProfiles = () => resolve(result);
           });
@@ -131,14 +147,14 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
         },
       };
     }
-  }, { input: feed ?? [grid, tool, spoof], profiles, options, png, imageHash, paginated: Boolean(feed) });
+  }, { input: feed ?? [grid, tool, spoof], profiles, options, png, imageHash, paginated: Boolean(feed), communityList });
   await page.goto(options.embedded ? 'https://parent.fixture.test/' : 'https://fixture.test/');
   return external;
 }
 
 test('browse, search signed metadata, inspect details and restore keyboard position in both themes', async ({ page }, info) => {
   const external = await boot(page);
-  await expect(page.getByRole('heading', { name: 'Find a Napplet to try' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible();
   const first = page.getByRole('button', { name: 'Details for Relay Tool' });
   const second = page.getByRole('button', { name: 'Details for Grid Game' });
   await expect(first).toBeVisible();
@@ -376,7 +392,7 @@ test('retries a lost first page in the same round and shows a recovered signed p
   await page.getByRole('button', {name: 'Retry', exact: true}).click();
   await expect(page.getByRole('button', {name: 'Details for Relay Tool'})).toBeVisible();
   await expect(page.getByText(/1 page checked/)).toBeVisible();
-  await expect(page.getByText('Some Network relays could not be read. Loading more retries their missing pages.')).toBeVisible();
+  await expect(page.getByText('Some relays unavailable. Load more to retry their pages.')).toBeVisible();
   await page.getByRole('searchbox').fill('Grid Game');
   await expect(page.getByText('No matches in the loaded results.')).toBeVisible();
   await page.getByRole('button', {name: 'Load more', exact: true}).click();
@@ -654,6 +670,9 @@ test('pin state comes from the host and one tap toggles confirmed row and detail
   await pin.click();
   const unpin = page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true});
   await expect(unpin).toHaveAttribute('aria-pressed', 'true');
+  await expect(unpin.locator('.open-label')).toHaveText('Unpin');
+  await expect(unpin.locator('.open-label')).toHaveCSS('position', 'static');
+  await expect(unpin.locator('.open-label')).toHaveCSS('clip-path', 'none');
   await expect(unpin.locator('svg')).toHaveCSS('fill', await unpin.evaluate(button => getComputedStyle(button).color));
   await page.getByRole('button', {name: 'Details for Grid Game'}).click();
   await expect(page.locator('#detail').getByRole('button', {name: 'Unpin Grid Game from Home', exact: true})).toBeVisible();
@@ -812,4 +831,112 @@ test('confirmed state survives a transient revalidation and mutation cancels its
   await page.waitForTimeout(650);
   expect(await page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress)).toBe(reads);
   expect(await page.evaluate(() => (window as any).fixture.pinCalls.map((row: string[]) => row[0]))).toEqual(['unpin']);
+});
+
+
+test('compact phone feed keeps search, publisher, age and touch actions visible in both themes', async ({page}, info) => {
+  await boot(page, {fullHost: true, community: 'populated', initialPins: [gridAddress]});
+  const card = page.locator('#community-recommendation');
+  await expect(card.locator('.community-attribution')).toHaveText('Recommended by River Studio');
+  await expect(card.locator('img')).toHaveCount(1);
+  await expect(card.locator('img')).toHaveJSProperty('naturalWidth', 150);
+  const first = page.locator('#results .row').first();
+  await expect(first.locator('.row-publisher')).toContainText('by ');
+  await expect(first.locator('time')).toHaveAttribute('datetime', /T/);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 844});
+    await expect(page.getByRole('heading', {name: 'Discover', exact: true})).toBeInViewport();
+    await expect(page.getByRole('searchbox', {name: 'Search Napplets'})).toBeInViewport();
+    expect(await page.locator('#browse-controls').evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(65);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      await page.screenshot({path: info.outputPath(`feed-community-${width}-${theme}.png`)});
+    }
+  }
+});
+
+test('community navigation below the page top opens direct details and keeps selection on Back', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 500});
+  await boot(page, {fullHost: true, community: 'populated'});
+  const card = page.locator('#community-recommendation');
+  await expect(card.locator('.community-attribution')).toHaveText('Recommended by River Studio');
+  await expect(card.locator('.community-position')).toHaveText('1 / 2');
+  await expect(page.getByRole('button', {name: 'Previous recommendation'})).toBeDisabled();
+  await page.evaluate(() => window.scrollTo(0, 80));
+  await page.getByRole('button', {name: 'Next recommendation'}).click();
+  await expect(card.locator('.community-position')).toHaveText('2 / 2');
+  await expect(page.getByRole('button', {name: 'Next recommendation'})).toBeDisabled();
+  const target = card.getByRole('button', {name: 'Details for Relay Tool recommended by River Studio'});
+  await target.click();
+  await expect(page.locator('#detail-heading')).toHaveText('Relay Tool');
+  await page.getByRole('button', {name: 'Back to Discover', exact: true}).click();
+  await expect(card.locator('.community-position')).toHaveText('2 / 2');
+  await expect(target).toBeFocused();
+  await page.getByRole('button', {name: 'Previous recommendation'}).click();
+  await expect(card.locator('.community-title')).toHaveText('Grid Game');
+  expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual([]);
+});
+
+test('a late recommendation stays deferred during search and returns without stealing focus', async ({page}) => {
+  await boot(page, {community: 'held'});
+  const search = page.getByRole('searchbox', {name: 'Search Napplets'});
+  await search.fill('Grid');
+  await page.evaluate(() => (window as any).fixture.releaseCommunity());
+  await expect.poll(() => page.evaluate(() => (window as any).fixture.communityProfileReads)).toBe(1);
+  await expect(page.locator('#community-recommendation')).toBeHidden();
+  await expect(search).toBeFocused();
+  await page.getByRole('button', {name: 'Discover', exact: true}).click();
+  await expect(page.locator('#community-recommendation')).toBeVisible();
+  await expect(search).toBeFocused();
+});
+
+test('late recommendations leave scrolled rows in place until the user returns to the top', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 500});
+  const feed = [grid, tool, ...Array.from({length: 6}, (_, index) => manifest({d: `more-${index}`, title: `More app ${index}`, timestamp: clock - 20 - index}))];
+  await boot(page, {community: 'held'}, feed);
+  await page.getByRole('button', {name: 'Details for More app 3', exact: true}).scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  await page.evaluate(() => (window as any).fixture.releaseCommunity());
+  await expect.poll(() => page.evaluate(() => (window as any).fixture.communityProfileReads)).toBe(1);
+  await expect(page.locator('#community-recommendation')).toBeHidden();
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(page.locator('#community-recommendation')).toBeVisible();
+});
+
+test('zero or invalid recommendations add no empty feed section', async ({page}) => {
+  await boot(page, {community: 'invalid'});
+  await expect(page.locator('#results .row')).toHaveCount(2);
+  await expect(page.locator('#community-recommendation')).toBeHidden();
+  await expect(page.locator('.community-app')).toHaveCount(0);
+});
+
+test('late verified recommendation names upgrade quietly while preserving the selected app', async ({page}) => {
+  await boot(page, {community: 'populated', holdRecommenderProfile: true});
+  const card = page.locator('#community-recommendation');
+  await expect(card).toBeVisible();
+  const before = await card.locator('.community-app').getAttribute('data-community-app');
+  await expect(card.locator('.community-attribution')).not.toHaveText('Recommended by River Studio');
+  await page.evaluate(() => (window as any).fixture.releaseRecommenderProfile());
+  await expect(card.locator('.community-attribution')).toHaveText('Recommended by River Studio');
+  expect(await card.locator('.community-app').getAttribute('data-community-app')).toBe(before);
+  await expect(card.locator('.community-position')).toHaveText('1 / 2');
+});
+
+
+test('recommendations arriving during detail preserve the active view and the returning row position', async ({page}) => {
+  await boot(page, {community: 'held'});
+  const row = page.getByRole('button', {name: 'Details for Grid Game', exact: true});
+  const before = await row.boundingBox();
+  await row.click();
+  await expect(page.locator('#detail-heading')).toBeFocused();
+  await page.evaluate(() => (window as any).fixture.releaseCommunity());
+  await expect.poll(() => page.evaluate(() => (window as any).fixture.communityProfileReads)).toBe(1);
+  await expect(page.locator('.community-app')).toHaveCount(0);
+  await expect(page.locator('#detail-heading')).toBeFocused();
+  await page.getByRole('button', {name: 'Back to Discover', exact: true}).click();
+  await expect(row).toBeFocused();
+  expect(await row.boundingBox()).toEqual(before);
+  await expect(page.locator('#community-recommendation')).toBeHidden();
 });

@@ -1,5 +1,6 @@
-import {accessCopy} from './access-copy.ts';
 import './compat.ts';
+import {CommunityFeed} from './community-feed.ts';
+import {accessCopy} from './access-copy.ts';
 import { publicationTimestamp } from './publication-date.ts';
 import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile, type Publication } from './catalog.ts';
 import { accessGlyph, artwork, button, find, glyph, node, screenshot } from './dom.ts';
@@ -17,10 +18,10 @@ const catalog = find('catalog');
 // This template is static. Signed strings and relay results are rendered through text nodes only.
 catalog.innerHTML = `
   <section id="listing">
-    <header>
+    <header class="directory-heading">
       <button type="button" id="search-back" class="back" hidden>Discover</button>
-      <p id="eyebrow" class="eyebrow">Explore Napplets</p>
-      <h1 id="heading" tabindex="-1">Find a Napplet to try<span class="accent" aria-hidden="true">.</span></h1>
+      <p id="eyebrow" class="sr-only">Napplet directory</p>
+      <h1 id="heading" tabindex="-1">Discover</h1>
     </header>
     <div id="browse-controls" class="browse-controls">
       <form id="search-form" class="search" role="search">
@@ -29,7 +30,8 @@ catalog.innerHTML = `
         <input type="search" id="query" placeholder="Search Napplets" maxlength="200" enterkeyhint="search">
         <button type="button" id="clear" class="clear" aria-label="Clear search" hidden></button>
       </form>
-      <div class="browse-filters">
+    </div>
+    <div class="browse-filters">
         <div id="categories" class="categories" role="group" aria-label="Categories"></div>
         <label class="filter">
           <span class="sr-only">Compatibility</span>
@@ -39,8 +41,8 @@ catalog.innerHTML = `
           </select>
           <span id="filter-icon"></span>
         </label>
-      </div>
     </div>
+    <section id="community-recommendation" class="community-card" aria-label="Community recommendations" hidden></section>
     <section class="feed" aria-labelledby="feed-heading">
       <div class="feed-heading-row">
         <h2 id="feed-heading" tabindex="-1">Recently published</h2>
@@ -112,6 +114,13 @@ window.addEventListener('pagehide', event => {
 let rowFeedbackContext = 0;
 let rowFeedbackVersion: string | undefined;
 let visibleEntries: CatalogEntry[] = [];
+let restoringFeed = false;
+const community = new CommunityFeed(find('community-recommendation'), query, (publication, control) => {
+  const entry = pager?.entries.find(item => item.publication.address === publication.address);
+  if (entry) showDetail(entry, control);
+}, () => !restoringFeed && !selected && !homeFilters && window.scrollY < 8 &&
+  !results.contains(document.activeElement) && !find('community-recommendation').contains(document.activeElement));
+window.addEventListener('pagehide', event => {if (!event.persisted) community.close();});
 
 back.prepend(glyph('back'));
 clear.append(glyph('close'));
@@ -130,8 +139,7 @@ function focus(element: HTMLElement): void {
 function enterSearch(): void {
   if (homeFilters) return;
   homeFilters = { category: selectedCategory, filter: filter.value, scroll: window.scrollY };
-  heading.replaceChildren(document.createTextNode('Search results'), node('span', 'accent', '.'));
-  heading.lastElementChild?.setAttribute('aria-hidden', 'true');
+  heading.textContent = 'Search results';
   find('eyebrow').textContent = 'Search results';
   back.hidden = false;
   listing.classList.add('search-mode');
@@ -145,14 +153,16 @@ function leaveSearch(): void {
   selectedCategory = previous.category;
   filter.value = previous.filter;
   search.value = '';
-  heading.replaceChildren(document.createTextNode('Find a Napplet to try'), node('span', 'accent', '.'));
-  heading.lastElementChild?.setAttribute('aria-hidden', 'true');
-  find('eyebrow').textContent = 'Explore Napplets';
+  heading.textContent = 'Discover';
+  find('eyebrow').textContent = 'Napplet directory';
   back.hidden = true;
   listing.classList.remove('search-mode');
+  restoringFeed = true;
   renderList();
   window.scrollTo(0, previous.scroll);
   focus(search);
+  restoringFeed = false;
+  community.present();
 }
 
 function clearRowFeedback(): void {
@@ -190,7 +200,31 @@ find('search-form').addEventListener('submit', event => {
 more.addEventListener('click', () => { clearRowFeedback(); void load(false); });
 refresh.addEventListener('click', () => { clearRowFeedback(); void load(true); });
 
-function listRow(entry: CatalogEntry, showPreview: boolean): HTMLLIElement {
+function publisherLabel(app: Publication): string {
+  return profiles.get(app.publisher)?.name || `${app.npub.slice(0, 12)}…${app.npub.slice(-4)}`;
+}
+
+function updateRowPublishers(): void {
+  for (const label of results.querySelectorAll<HTMLElement>('[data-publisher]')) {
+    const app = visibleEntries.find(entry => entry.publication.publisher === label.dataset.publisher)?.publication;
+    if (!app) continue;
+    const text = 'by ' + publisherLabel(app);
+    if (label.textContent !== text) label.textContent = text;
+  }
+}
+
+function publicationAge(timestamp: number): string {
+  const seconds = Math.max(0, Math.floor(Date.now() / 1000) - timestamp);
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  const days = Math.floor(seconds / 86400);
+  if (days < 30) return `${days}d ago`;
+  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
+  return `${Math.floor(days / 365)}y ago`;
+}
+
+function listRow(entry: CatalogEntry): HTMLLIElement {
   const app = entry.publication;
   const row = node('li', 'row');
   const cell = node('div', 'row-cell');
@@ -199,23 +233,27 @@ function listRow(entry: CatalogEntry, showPreview: boolean): HTMLLIElement {
   info.dataset.row = app.address;
   const summary = node('span', 'row-summary');
   summary.append(node('strong', 'row-title', app.title));
+  const metadata = node('span', 'row-metadata');
+  const publisher = node('span', 'row-publisher', 'by ' + publisherLabel(app));
+  publisher.dataset.publisher = app.publisher;
+  publisher.title = app.npub;
+  const date = publicationTimestamp(app.signed.event.created_at);
+  const age = node('time', 'row-age', publicationAge(app.signed.event.created_at));
+  if (date) {age.dateTime = date.iso; age.setAttribute('aria-label', 'Updated ' + date.label);}
+  metadata.append(publisher, age);
+  summary.append(metadata);
   if (app.description) summary.append(node('span', 'row-description', app.description));
   else summary.append(node('span', 'row-description', 'No description provided'));
   info.append(artwork(app, listMedia), summary);
-  if (showPreview) {
-    const preview = node('div', 'row-art');
-    screenshot(preview, app.screenshots[0], listMedia, true);
-    row.append(preview);
-  }
   cell.append(info);
   if (openMode(entry) === 'direct' && !stale) {
     const open = openButton(entry, 'row', rowOpenStatus);
     open.dataset.open = app.address;
-    cell.append(open);
     if (canPin() && !blockedVersions.has(app.signed.event.id)) {
       const pin = openButton(entry, 'row', rowOpenStatus, true);
       pin.dataset.open = app.address; cell.append(pin);
     }
+    cell.append(open);
   }
   row.append(cell);
   return row;
@@ -241,7 +279,7 @@ function renderList(): void {
     matchesSearch(publication, needle, profiles.get(publication.publisher)));
   listMedia.clearTargets();
   for (const control of results.querySelectorAll('[data-pin="true"]')) pinObserver.unobserve(control);
-  results.replaceChildren(...visibleEntries.map((entry, index) => listRow(entry, index < 2)));
+  results.replaceChildren(...visibleEntries.map(entry => listRow(entry)));
   placeRowFeedback();
   if (prior && !listing.hidden) {
     const controls = results.querySelectorAll<HTMLButtonElement>(wasOpen ? '[data-open]' : '[data-row]');
@@ -261,7 +299,7 @@ function renderList(): void {
     : pager?.gap ? 'Some publications share a timestamp. Relay limits left a gap in the results.'
       : pager?.partial ? pager.done
       ? 'Some Network relay pages remain unavailable. Refresh to try again.'
-      : 'Some Network relays could not be read. Loading more retries their missing pages.'
+      : 'Some relays unavailable. Load more to retry their pages.'
       : pager?.withheld ? 'Some relays returned older versions of releases seen in this session.'
         : pager?.skipped || pager?.reduced ? 'Relay limits or validation may have left out some publications.' : '';
   notice.hidden = !notice.textContent;
@@ -291,12 +329,13 @@ function renderList(): void {
   coverage.textContent = pager
     ? `${pager.entries.length} verified publication${pager.entries.length === 1 ? '' : 's'} · Reachable Network relays · ${pager.pagesChecked} page${pager.pagesChecked === 1 ? '' : 's'} checked${pager.bounded ? ' · Directory limit reached' : ''}`
     : '';
+  community.setVisible(!homeFilters && selectedCategory === 'All' && filter.value === 'all');
   void enrich();
 }
 
 async function load(reset: boolean): Promise<void> {
   if (loading || !canRead()) return;
-  if (reset) refreshPins();
+  if (reset) {refreshPins(); community.reset();}
   const next = reset || !pager ? retryReset ?? new CatalogPager(query, undefined, history, catalogPaging()) : pager;
   loading = true;
   readFailed = false;
@@ -313,6 +352,7 @@ async function load(reset: boolean): Promise<void> {
   } finally {
     loading = false;
     renderList();
+    if (!readFailed && pager) void community.update(pager.entries.map(entry => entry.publication));
   }
 }
 
@@ -347,6 +387,7 @@ async function enrich(): Promise<void> {
     }
     if (changed) {
       updatePublisher();
+      updateRowPublishers();
       if (homeFilters && search.value.trim()) renderList();
     }
   } catch {
@@ -434,10 +475,13 @@ function closeDetail(): void {
   detail.hidden = true;
   listing.hidden = false;
   const returnKey = previous.focus.dataset.row;
+  const returnCommunity = previous.focus.dataset.communityApp;
+  restoringFeed = true;
   renderList();
   window.scrollTo(0, previous.scroll);
   const restored = [...results.querySelectorAll<HTMLElement>('[data-row]')].find(control => control.dataset.row === returnKey);
-  focus(restored ?? heading);
+  focus((returnCommunity ? community.returnTarget(returnCommunity) : restored) ?? heading);
+  restoringFeed = false;
 }
 
 function renderDetail(): void {
