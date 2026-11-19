@@ -1,0 +1,168 @@
+import type { NostrFilter } from '@napplet/sdk';
+import { KIND, parseProfile, parsePublication, revisionOrder, verifySignedEvent, type Publication, type VerifiedEvent } from './catalog.ts';
+import { readVerifiedPage, type Query } from './pager.ts';
+
+export type CommunityRecommendation = Readonly<{
+  publication: Publication;
+  recommender: Readonly<{ pubkey: string; label: string }>;
+  eventId: string;
+  createdAt: number;
+}>;
+export type CommunityRecommendations = Readonly<{ items: readonly CommunityRecommendation[]; partial: boolean }>;
+const LIST_BUDGET_MS = 18_000;
+const PROFILE_BUDGET_MS = 18_000;
+const LIST_FILTER = { kinds: [30267], '#d': ['napplets'], limit: 32 };
+type Sample = {now: number; lists?: Promise<readonly VerifiedEvent[]>; labels: Map<string, Promise<string | undefined>>;
+  names: Map<string,string>; apps: Map<string, Publication | undefined>; onLabels?: () => void};
+type ReadContext = {now: number; deadline: number; signal?: AbortSignal};
+
+/** Optional public sample, never a follow graph or a complete recommendation index.
+ * One request samples at most 32 lists from the shell's Network relays, then at
+ * most 32 kind-0 revisions for up to eight matching authors. Up to eight unique
+ * app/author pairs follow newest-list ordering, then the signed reference order.
+ * Only the newest observed signed list per author contributes; an empty or malformed replacement withdraws
+ * that author's older entries. Exact named references must match loaded verified
+ * catalog listings. Unloaded apps, NIP-09 deletions, unseen newer lists and writes
+ * on other relays are outside this sample. SDK relay.query has no completeness
+ * receipt, so partial stays true, including empty results. Create a new sampler
+ * on explicit refresh; paging rematches the same sample and reads profiles only
+ * for newly matched authors. Lists have an eighteen-second budget to accommodate
+ * the host's fifteen-second read. Factory reads expose short keys immediately,
+ * then notify once a background profile batch supplies verified names (also
+ * bounded to eighteen seconds). These budgets fence late replies; they cannot
+ * cancel an already-dispatched host read. No identity, follows, signing or write is used. */
+export async function loadCommunityRecommendations(publications: readonly Publication[], query: Query, signal?: AbortSignal): Promise<CommunityRecommendations> {
+  const sample = newSample();
+  await readRecommendations(publications, query, sample, signal);
+  await Promise.all(sample.labels.values());
+  return readRecommendations(publications, query, sample, signal);
+}
+
+const newSample = (): Sample => ({now: Math.floor(Date.now() / 1000), labels: new Map(), names: new Map(), apps: new Map()});
+export function createCommunityRecommendations(query: Query, signal?: AbortSignal, onLabels?: () => void) {
+  const sample = newSample();
+  sample.onLabels = onLabels;
+  return Object.freeze({read: (publications: readonly Publication[]) => readRecommendations(publications, query, sample, signal)});
+}
+
+async function readRecommendations(publications: readonly Publication[], query: Query, sample: Sample, signal?: AbortSignal): Promise<CommunityRecommendations> {
+  const {now} = sample, deadline = performance.now() + LIST_BUDGET_MS;
+  const empty = () => Object.freeze({ items: Object.freeze([]), partial: true });
+  if (signal?.aborted || !publications.length) return empty();
+  try {
+    sample.lists ??= readListSample(query, {now, deadline, signal});
+    const lists = await sample.lists;
+    const candidates = matchedRecommendations(lists, publications, sample);
+    if (!candidates.length || signal?.aborted) return empty();
+    startLabels([...new Set(candidates.map(candidate => candidate.author))], query, sample,
+      { now, deadline: performance.now() + PROFILE_BUDGET_MS, signal });
+    if (signal?.aborted) return empty();
+    const items = candidates.map(candidate => Object.freeze({ publication: candidate.publication,
+      recommender: Object.freeze({ pubkey: candidate.author, label: sample.names.get(candidate.author) ?? shortKey(candidate.author) }),
+      eventId: candidate.signed.event.id, createdAt: candidate.signed.event.created_at }));
+    return Object.freeze({ items: Object.freeze(items), partial: true });
+  } catch {
+    return empty();
+  }
+}
+
+async function readListSample(query: Query, context: ReadContext): Promise<readonly VerifiedEvent[]> {
+  const filter = {...LIST_FILTER, until: context.now};
+  const response = await boundedQuery(query, filter, context.deadline, context.signal);
+  return newestLists(readVerifiedPage(response, filter, context.now).valid);
+}
+
+function newestLists(events: readonly VerifiedEvent[]): readonly VerifiedEvent[] {
+  const latest = new Map<string, VerifiedEvent>();
+  for (const signed of events) {
+    // A malformed latest list containing this identifier must not revive an
+    // older endorsement by being discarded before revision selection.
+    if (!signed.event.tags.some(tag => tag[0] === 'd' && tag[1] === 'napplets')) continue;
+    const prior = latest.get(signed.event.pubkey);
+    if (!prior || revisionOrder(signed.event, prior.event) < 0) latest.set(signed.event.pubkey, signed);
+  }
+  return [...latest.values()].sort((a, b) => revisionOrder(a.event, b.event));
+}
+
+function matchedRecommendations(lists: readonly VerifiedEvent[], publications: readonly Publication[], sample: Sample) {
+  const matches: {signed: VerifiedEvent; publication: Publication; author: string}[] = [];
+  const loaded = new Map(publications.slice(0,250).map(app => [`${KIND}:${app.publisher}:${app.identifier}`,app]));
+  const checked = new Map<string, Publication | undefined>();
+  for (const signed of lists) {
+    const identifiers = signed.event.tags.filter(tag => tag[0] === 'd');
+    if (identifiers.length !== 1 || identifiers[0]!.length !== 2) continue;
+    const seen = new Set<string>();
+    for (const tag of signed.event.tags) {
+      if (tag[0] !== 'a' || !tag[1] || seen.has(tag[1])) continue;
+      seen.add(tag[1]);
+      const source = loaded.get(tag[1]);
+      if (!source) continue;
+      if (!checked.has(tag[1]) && checked.size < 16) {
+        const eventId = source.signed.event.id;
+        if (!sample.apps.has(eventId) && sample.apps.size < 250) {
+          const signed = verifySignedEvent(source.signed.event, {kinds:[KIND],until:sample.now}, sample.now);
+          sample.apps.set(eventId, signed && parsePublication(signed));
+        }
+        const verified = sample.apps.get(eventId);
+        checked.set(tag[1], verified && verified.address === source.address && verified.publisher === source.publisher && verified.identifier === source.identifier ? verified : undefined);
+      }
+      const publication = checked.get(tag[1]);
+      if (publication) matches.push({ signed, publication, author: signed.event.pubkey });
+      if (matches.length === 8) return matches;
+    }
+  }
+  return matches;
+}
+
+const shortKey = (pubkey: string) => `${pubkey.slice(0, 8)}…${pubkey.slice(-4)}`;
+function startLabels(authors: readonly string[], query: Query, sample: Sample, context: ReadContext): void {
+  const missing = authors.filter(author => !sample.labels.has(author));
+  if (missing.length) {
+    const pending = recommenderLabels(missing, query, context).then(labels => {
+      if (context.signal?.aborted) return new Map<string,string>();
+      let changed = false;
+      for (const [author,label] of labels) {
+        if (sample.names.get(author) !== label) {sample.names.set(author,label); changed = true;}
+      }
+      if (changed) sample.onLabels?.();
+      return labels;
+    }).catch(() => new Map<string,string>());
+    for (const author of missing) sample.labels.set(author, pending.then(labels => labels.get(author)));
+  }
+}
+async function recommenderLabels(authors: readonly string[], query: Query, context: ReadContext): Promise<ReadonlyMap<string,string>> {
+  const labels = new Map<string,string>();
+  try {
+    const filter = { kinds: [0], authors: [...authors], until: context.now, limit: 32 };
+    const response = await boundedQuery(query, filter, context.deadline, context.signal);
+    const seen = new Set<string>();
+    for (const signed of readVerifiedPage(response, filter, context.now).valid) {
+      if (seen.has(signed.event.pubkey)) continue;
+      seen.add(signed.event.pubkey);
+      const name = parseProfile(signed)?.name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, '').replace(/\s+/gu, ' ').trim().slice(0, 80);
+      if (name) labels.set(signed.event.pubkey,name);
+    }
+  } catch {
+    // Optional profile failure leaves the signed recommender key visible.
+  }
+  return labels;
+}
+
+async function boundedQuery(query: Query, filter: NostrFilter, deadline: number, signal?: AbortSignal): Promise<unknown> {
+  const remaining = Math.floor(deadline - performance.now());
+  if (signal?.aborted || remaining < 1) throw Error('Community sample cancelled');
+  let timer: ReturnType<typeof setTimeout> | undefined, abort: (() => void) | undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    abort = () => reject(Error('Community sample cancelled'));
+    signal?.addEventListener('abort', abort, { once: true });
+    timer = setTimeout(() => reject(Error('Community sample timed out')), remaining);
+  });
+  try {
+    const result = await Promise.race([query([filter]), stopped]);
+    if (signal?.aborted) throw Error('Community sample cancelled');
+    return result;
+  } finally {
+    clearTimeout(timer);
+    if (abort) signal?.removeEventListener('abort', abort);
+  }
+}
