@@ -11,8 +11,8 @@ export type CommunityRecommendation = Readonly<{
 export type CommunityRecommendations = Readonly<{ items: readonly CommunityRecommendation[]; partial: boolean }>;
 const LIST_BUDGET_MS = 18_000;
 const PROFILE_BUDGET_MS = 18_000;
-const MAX_LOOKUPS = 8;
 const FILTERS_PER_QUERY = 4;
+const MAX_LOOKUPS = 2 * FILTERS_PER_QUERY;
 const LIST_FILTER = { kinds: [30267], '#d': ['napplets'], limit: 32 };
 type Sample = {now: number; lists?: Promise<readonly VerifiedEvent[]>; transport?: Promise<unknown>; labels: Map<string, Promise<string | undefined>>;
   names: Map<string,string>; apps: Map<string, Publication | undefined>; resolved: Map<string, Publication>;
@@ -68,9 +68,7 @@ async function readRecommendations(publications: readonly Publication[], query: 
     const missing = new Map<string, NostrFilter>();
     let candidates = matchedRecommendations(lists, publications, sample, missing);
     if (!sample.lookup && missing.size && !signal?.aborted) {
-      sample.lookup = resolveMissing(missing, query, sample, signal).then(() => {
-        if (sample.resolved.size && !signal?.aborted) sample.onChange?.();
-      });
+      sample.lookup = resolveMissing(missing, query, sample, signal);
     }
     if (sample.lookup && (!candidates.length || !sample.onChange)) {
       await sample.lookup;
@@ -175,8 +173,7 @@ function exactFilter(coordinate: string, until: number): NostrFilter | undefined
 async function resolveMissing(missing: Map<string, NostrFilter>, query: Query, sample: Sample, signal?: AbortSignal): Promise<void> {
   const entries = [...missing];
   const deadline = performance.now() + LIST_BUDGET_MS;
-  for (let i = 0; i < entries.length && !signal?.aborted; i += FILTERS_PER_QUERY) {
-    const batch = new Map(entries.slice(i, i + FILTERS_PER_QUERY));
+  async function readBatch(batch: Map<string, NostrFilter>): Promise<void> {
     try {
       const rows = await boundedQuery(query, [...batch.values()], deadline, signal);
       if (signal?.aborted) return;
@@ -190,9 +187,16 @@ async function resolveMissing(missing: Map<string, NostrFilter>, query: Query, s
         if (revision === 'current') sample.resolved.set(coordinate, app);
         if (revision === 'conflict') sample.resolved.delete(coordinate);
       }
+      if (sample.resolved.size) sample.onChange?.();
     } catch {
       // An unavailable batch must not remove a verified recommendation.
     }
+  }
+  // Keep a host read slot free for foreground paging. Deliver the first picks
+  // before spending the remaining deadline on a second batch.
+  await readBatch(new Map(entries.slice(0, FILTERS_PER_QUERY)));
+  if (entries.length > FILTERS_PER_QUERY && !signal?.aborted && performance.now() < deadline) {
+    await readBatch(new Map(entries.slice(FILTERS_PER_QUERY)));
   }
 }
 
