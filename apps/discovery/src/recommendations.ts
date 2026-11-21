@@ -2,6 +2,7 @@ import { lists, type ListSupport } from '@napplet/sdk';
 import type { Publication } from './catalog.ts';
 import { glyph, node } from './dom.ts';
 
+const unconfirmed = 'Could not confirm the public recommendation. Check your list before trying again.';
 const list = {kind: 30267, identifier: 'napplets'};
 
 export function supportsRecommendations(support: ListSupport[]): boolean {
@@ -32,11 +33,15 @@ export function recommendControl(publication: Publication): HTMLElement | null {
         status.textContent = result.skipped === 1 ? 'Already in your public recommendations.' : 'Added to your public recommendations.';
         return;
       }
+      if (result.error === 'publication-result-unknown') {
+        status.textContent = unconfirmed;
+        return;
+      }
+      action.disabled = false;
       status.textContent = result.error === 'user-denied' ? 'Recommendation cancelled.' : 'Your shell could not complete the recommendation.';
     } catch {
-      status.textContent = 'Could not confirm the public recommendation.';
+      status.textContent = unconfirmed;
     }
-    action.disabled = false;
   });
   return control;
 }

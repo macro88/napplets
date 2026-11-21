@@ -662,3 +662,24 @@ test('an unavailable optional Outbox query preserves browsing over the granted R
   await expect(page.getByRole('button', {name: 'Details for Grid Game'})).toBeVisible();
   expect(await page.evaluate(() => (window as any).fixture.outboxCalls.length)).toBe(1);
 });
+
+for (const outcome of ['publication-result-unknown', 'disconnected'] as const) {
+  test(`an unconfirmed recommendation stays disabled after ${outcome}`, async ({page}) => {
+    await boot(page, {fullHost: true});
+    await page.evaluate(outcome => {
+      const host = window as any;
+      host.napplet.lists.add = async () => {
+        host.fixture.listCalls.push(true);
+        if (outcome === 'disconnected') throw Error('Transport disconnected');
+        return {ok: false, error: outcome};
+      };
+    }, outcome);
+    await page.getByRole('button', {name: 'Details for Grid Game'}).click();
+    const control = page.getByRole('button', {name: 'Recommend publicly'});
+    await control.click();
+    await expect(page.getByText('Could not confirm the public recommendation. Check your list before trying again.')).toBeVisible();
+    await expect(control).toBeDisabled();
+    await control.evaluate((button: HTMLButtonElement) => button.click());
+    expect(await page.evaluate(() => (window as any).fixture.listCalls.length)).toBe(1);
+  });
+}
