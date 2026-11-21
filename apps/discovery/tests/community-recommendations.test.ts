@@ -16,6 +16,7 @@ function queryWith(lists: unknown, profiles: unknown = [], failProfiles = false)
   const calls: Parameters<Query>[0][] = [];
   const query: Query = async filters => {
     calls.push(filters);
+    if (filters.every(filter => filter.kinds?.[0] === 35129)) return [];
     assert.equal(filters.length,1);
     if(filters[0]!.kinds?.[0]===30267) return lists;
     assert.deepEqual(filters[0]!.kinds,[0]);
@@ -119,8 +120,9 @@ test('pagination reuses the list sample and names, reading only newly matched au
   assert.equal((await sampler.read([first])).items.length,1);
   assert.equal((await sampler.read([first,second])).items.length,2);
   await sampler.read([first,second]);
-  assert.equal(q.calls.length,3);
-  assert.deepEqual(q.calls[1]![0]!.authors,[pubkey(3)]);assert.deepEqual(q.calls[2]![0]!.authors,[pubkey(4)]);
+  assert.equal(q.calls.length,4);
+  assert.deepEqual(q.calls[1]![0]!['#d'], ['second']);
+  assert.deepEqual(q.calls[2]![0]!.authors,[pubkey(3)]);assert.deepEqual(q.calls[3]![0]!.authors,[pubkey(4)]);
 });
 
 test('unmatched apps can appear on a later page without refetching the lists',async()=>{
@@ -128,7 +130,8 @@ test('unmatched apps can appear on a later page without refetching the lists',as
   const sampler=createCommunityRecommendations(q.query);
   assert.equal((await sampler.read([app(2)])).items.length,0);
   assert.equal((await sampler.read([target])).items.length,1);
-  assert.equal(q.calls.length,2);
+  assert.equal(q.calls.length,3);
+  assert.deepEqual(q.calls[1]![0]!['#d'],[target.identifier]);
 });
 
 test('thrown list reads retry once and rejected samples do not poison a later read',async()=>{
@@ -246,4 +249,82 @@ test('abort fences a pending label upgrade and suppresses its notification',asyn
   controller.abort();finish(rows(profile(3,clock,'{"name":"Too late"}')));
   await new Promise(resolve=>setImmediate(resolve));assert.equal(updates,0);
   assert.deepEqual((await sampler.read([app()])).items,[]);
+});
+
+test('exact reads verify the referenced author, identifier, signature and newest eligible revision', async () => {
+  const target = app(2, '工具:one');
+  const reference = coordinate(target);
+  const signedList = list(3, [
+    ['a', reference, 'wss://unused.invalid'],
+    ['a', '35129:' + target.publisher + ': bad'],
+    ['a', '35129:' + target.publisher + ':' + 'é'.repeat(128)],
+    ['a', '35129:' + target.publisher + ':\udfff'],
+    ['a', '15129:' + target.publisher + ':wrong-kind'],
+  ]);
+  const newest = manifest({publisher:2, d:target.identifier, timestamp:clock, title:'Current release'});
+  const lookup: Query = async filters => {
+    if (filters[0]?.kinds?.[0] === 30267) return rows(signedList);
+    if (filters[0]?.kinds?.[0] === 0) return [];
+    assert.deepEqual(filters, [{kinds:[35129], authors:[target.publisher], '#d':[target.identifier],
+      until:filters[0]?.until, limit:2}]);
+    return rows(manifest({publisher:1,d:target.identifier}), manifest({publisher:2,d:'wrong'}),
+      {...newest,content:'forged'}, target.signed.event, newest);
+  };
+  const result = await loadCommunityRecommendations([], lookup);
+  assert.deepEqual(result.items.map(item => [item.publication.signed.event.id, item.recommender.pubkey]), [[newest.id,pubkey(3)]]);
+});
+
+test('two different latest revisions at the same timestamp withhold the exact recommendation', async () => {
+  const target = app();
+  const a = target.signed.event, b = manifest({d:target.identifier,title:'Second revision',timestamp:a.created_at});
+  const signedList = list(5,[['a',coordinate(target)]]);
+  for (const revisions of [[a,b],[b,a]]) {
+    const q: Query = async filters => filters[0]?.kinds?.[0] === 30267 ? rows(signedList) : rows(...revisions);
+    assert.deepEqual((await loadCommunityRecommendations([],q)).items,[]);
+  }
+});
+
+test('missing coordinates share two bounded batches across readers and duplicates', async () => {
+  const apps = Array.from({length:10},(_,i)=>app(1,'item-'+i));
+  const refs = apps.flatMap(item=>[['a',coordinate(item)],['a',coordinate(item)]]);
+  const endorsement = list(3,refs);
+  const calls: Parameters<Query>[0][] = [];
+  const sample = createCommunityRecommendations(async filters=>{
+    if (filters[0]?.kinds?.[0] === 30267) return rows(endorsement);
+    calls.push(filters);
+    return [];
+  });
+  await Promise.all([sample.read([]),sample.read([])]);
+  await sample.read([]);
+  assert.deepEqual(calls.map(batch => batch.map(f=>f['#d']?.[0])),
+    [apps.slice(0,4),apps.slice(4,8)].map(batch=>batch.map(item=>item.identifier)));
+});
+
+test('loaded cards stay available during a lookup and a refresh ignores its late result', async () => {
+  const known = app(), missing = app(2,'off-page');
+  const signedList = list(3,[['a',coordinate(known)],['a',coordinate(missing)]]);
+  const controller = new AbortController();
+  let complete!: (value:unknown)=>void, notifications=0;
+  const sample = createCommunityRecommendations(async filters=>{
+    if (filters[0]?.kinds?.[0] === 30267) return rows(signedList);
+    if (filters[0]?.kinds?.[0] === 0) return [];
+    return new Promise(resolve=>{complete=resolve;});
+  },controller.signal,()=>{notifications++;});
+  assert.deepEqual((await sample.read([known])).items.map(x=>x.publication.address),[known.address]);
+  controller.abort();
+  complete(rows(missing.signed.event));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(notifications,0);
+});
+
+test('a later page carrying an older revision cannot replace the newer exact result', async () => {
+  const old = app(), fresh = manifest({d:old.identifier,title:'New',timestamp:clock});
+  const signedList = list(3,[['a',coordinate(old)]]);
+  const sample = createCommunityRecommendations(async filters=>{
+    if (filters[0]?.kinds?.[0] === 30267) return rows(signedList);
+    if (filters[0]?.kinds?.[0] === 35129) return rows(fresh);
+    return [];
+  });
+  assert.equal((await sample.read([])).items[0]?.publication.signed.event.id, fresh.id);
+  assert.equal((await sample.read([old])).items[0]?.publication.signed.event.id, fresh.id);
 });

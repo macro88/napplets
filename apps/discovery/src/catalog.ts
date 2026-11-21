@@ -143,16 +143,19 @@ function validServerHints(tags: string[][]): boolean {
   return true;
 }
 
+export function validIdentifier(value: string): boolean {
+  return value.length > 0 && value.length <= 255 && value.trim() === value &&
+    !/[\u0000-\u001f\u007f]/.test(value) && encoder.encode(value).length <= 255 &&
+    new TextDecoder().decode(encoder.encode(value)) === value;
+}
+
 export function parsePublication(signed: VerifiedEvent): Publication | undefined {
   const { event } = signed;
   if (event.kind !== KIND) return;
   const tags = (name: string) => event.tags.filter(tag => tag[0] === name);
   const identifier = tags('d')[0]?.[1];
-  if (!identifier || identifier.trim() !== identifier || /[\u0000-\u001f\u007f]/.test(identifier) ||
-    encoder.encode(identifier).length > 255 || tags('d').length !== 1 || tags('d')[0]!.length !== 2 ||
-    !validServerHints(tags('server'))) return;
-  // NIP-19 encodes UTF-8. Reject an unpaired surrogate that would alter the exact coordinate.
-  if (new TextDecoder().decode(encoder.encode(identifier)) !== identifier) return;
+  if (!identifier || !validIdentifier(identifier) || tags('d').length !== 1 ||
+    tags('d')[0]!.length !== 2 || !validServerHints(tags('server'))) return;
   const path = tags('path');
   const hashes = tags('x');
   let format: ManifestFormat;

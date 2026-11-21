@@ -2,7 +2,7 @@ import type {Publication} from './catalog.ts';
 import {createCommunityRecommendations, type CommunityRecommendation} from './community-recommendations.ts';
 import {artwork, button, glyph, node} from './dom.ts';
 import {ViewMedia} from './media.ts';
-import type {Query} from './pager.ts';
+import type {Query, RevisionHistory} from './pager.ts';
 
 /** Optional signed public samples stay quiet until they can appear without moving an active feed. */
 export class CommunityFeed {
@@ -24,7 +24,7 @@ export class CommunityFeed {
   private resume = () => {if (window.scrollY < 8) this.render();};
 
   constructor(private element: HTMLElement, private query: Query,
-    private select: (publication: Publication, control: HTMLElement) => void, private canPresent: () => boolean) {
+    private select: (publication: Publication, control: HTMLElement) => void, private canPresent: () => boolean, private history: RevisionHistory) {
     this.reader = this.makeReader();
     const header = node('div', 'community-header'), navigation = node('div', 'community-navigation');
     header.append(node('h2', '', 'Recommended'));
@@ -96,7 +96,7 @@ export class CommunityFeed {
     const controller = this.controller;
     return createCommunityRecommendations(this.query, controller.signal, () => {
       if (this.controller === controller && !controller.signal.aborted) void this.update(this.publications);
-    });
+    }, this.history);
   }
 
   private render(explicit = false): void {

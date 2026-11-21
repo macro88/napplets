@@ -30,16 +30,32 @@ const MAX_KNOWN_COORDINATES = 1000;
 export class RevisionHistory {
   private latest = new Map<string, { timestamp: number; id: string; conflict: boolean }>();
 
-  observe({ address, signed: { event } }: Publication): 'current' | 'conflict' | 'superseded' | 'bounded' {
+  private readonly onChange?: () => void;
+
+  constructor(onChange?: () => void) { this.onChange = onChange; }
+
+  status({address, signed: {event}}: Publication): 'current' | 'conflict' | 'superseded' {
+    const last = this.latest.get(address);
+    if (!last || event.created_at > last.timestamp) return 'current';
+    if (event.created_at < last.timestamp) return 'superseded';
+    return last.conflict || event.id !== last.id ? 'conflict' : 'current';
+  }
+
+  observe(publication: Publication): 'current' | 'conflict' | 'superseded' | 'bounded' {
+    const {address, signed: {event}} = publication;
     const last = this.latest.get(address);
     if (!last && this.latest.size >= MAX_KNOWN_COORDINATES) return 'bounded';
     if (!last || event.created_at > last.timestamp) {
       this.latest.set(address, { timestamp: event.created_at, id: event.id, conflict: false });
+      if (last) this.onChange?.();
       return 'current';
     }
-    if (event.created_at < last.timestamp) return 'superseded';
-    last.conflict ||= last.id !== event.id;
-    return last.conflict ? 'conflict' : 'current';
+    const status = this.status(publication);
+    if (status === 'conflict' && !last.conflict) {
+      last.conflict = true;
+      this.onChange?.();
+    }
+    return status;
   }
 }
 
@@ -78,7 +94,11 @@ export class CatalogPager {
   }
 
   get entries(): CatalogEntry[] {
-    return [...this.indexed.values()].sort((a, b) => revisionOrder(a.publication.signed.event, b.publication.signed.event));
+    return [...this.indexed.values()].flatMap(entry => {
+      const status = this.history.status(entry.publication);
+      if (status === 'superseded') return [];
+      return [{publication: entry.publication, conflict: status === 'conflict'}];
+    }).sort((a, b) => revisionOrder(a.publication.signed.event, b.publication.signed.event));
   }
 
   async more(): Promise<void> {

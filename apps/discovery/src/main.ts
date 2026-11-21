@@ -70,7 +70,16 @@ const openingStatus = find('opening-status');
 const categories: ('All' | Category)[] = ['All', 'Games', 'Tools', 'Creative'];
 const profiles = new Map<string, Profile>();
 const attemptedProfiles = new Set<string>();
-const history = new RevisionHistory();
+let revisionUpdatePending = false;
+const history = new RevisionHistory(() => {
+  if (revisionUpdatePending) return;
+  revisionUpdatePending = true;
+  queueMicrotask(() => {
+    revisionUpdatePending = false;
+    if (selected && history.status(selected.publication) !== 'current') renderDetail();
+    if (visibleEntries.some(entry => !entry.conflict && history.status(entry.publication) !== 'current')) renderList();
+  });
+});
 let selectedCategory: (typeof categories)[number] = 'All';
 let homeFilters: { category: 'All' | Category; scroll: number } | undefined;
 let selected: CatalogEntry | undefined;
@@ -86,9 +95,11 @@ let visibleEntries: CatalogEntry[] = [];
 let restoringFeed = false;
 const community = new CommunityFeed(find('community-recommendation'), query, (publication, control) => {
   const entry = pager?.entries.find(item => item.publication.address === publication.address);
-  if (entry) showDetail(entry, control);
+  const revision = history.status(publication);
+  if (revision === 'superseded' && entry) showDetail(entry, control);
+  if (revision === 'current' || revision === 'conflict') showDetail({publication, conflict: revision === 'conflict'}, control);
 }, () => !restoringFeed && !selected && !homeFilters && window.scrollY < 8 &&
-  !results.contains(document.activeElement) && !find('community-recommendation').contains(document.activeElement));
+  !results.contains(document.activeElement) && !find('community-recommendation').contains(document.activeElement), history);
 window.addEventListener('pagehide', event => {if (!event.persisted) community.close();});
 
 back.prepend(glyph('back'));
@@ -457,8 +468,11 @@ function renderDetail(): void {
   feedback.hidden = true;
   announcement.append(feedback);
   const explanation = node('p', 'compat-detail');
-  if (entry.conflict) {
+  const revision = history.status(app);
+  if (entry.conflict || revision === 'conflict') {
     explanation.textContent = 'This publisher signed different releases at the same timestamp. Opening is unavailable until the conflict is resolved.';
+  } else if (revision === 'superseded') {
+    explanation.textContent = 'A newer signed release is available. Return to Discover to view it.';
   } else if (stale) {
     explanation.textContent = 'Refresh the directory before opening a saved release.';
   } else if (canOpen()) {
@@ -545,7 +559,7 @@ function updateOpenControls(): void {
 }
 
 async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement): Promise<void> {
-  if (openPending || entry.conflict || stale || !canOpen()) return;
+  if (openPending || entry.conflict || history.status(entry.publication) !== 'current' || stale || !canOpen()) return;
   openPending = entry.publication.signed.event.id;
   const context = feedback === rowOpenStatus ? rowFeedbackContext : undefined;
   if (context !== undefined) {

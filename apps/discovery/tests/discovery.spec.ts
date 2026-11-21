@@ -25,7 +25,7 @@ const profiles = [
 ];
 
 async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pending?: boolean; legacyBrowser?: boolean; pendingProfiles?: boolean; fullHost?: boolean; partialOutbox?: boolean; rejectOutbox?: boolean; embedded?: boolean; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; holdArtwork?: boolean; failArtwork?: boolean } = {},
-  feed?: ReturnType<typeof manifest>[]) {
+  feed?: ReturnType<typeof manifest>[], exactOnly: ReturnType<typeof manifest>[] = []) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
     if (route.request().url() === 'https://parent.fixture.test/') return route.fulfill({contentType: 'text/html',
@@ -34,7 +34,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pe
     external.push(route.request().url());
     return route.abort();
   });
-  await page.addInitScript(({ input, profiles, options, png, imageHash, paginated, communityList }) => {
+  await page.addInitScript(({ input, exactOnly, profiles, options, png, imageHash, paginated, communityList }) => {
     if (options.embedded && window === window.top) return;
     if (options.legacyBrowser) Reflect.deleteProperty(Object, 'hasOwn');
     const shell = window as Window & Record<string, unknown>;
@@ -47,6 +47,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pe
       opens: [] as string[],
       listCalls: [] as unknown[],
       outboxCalls: [] as unknown[],
+      publicationLookups: [] as unknown[],
       privateReads: [] as string[],
       listResult: {ok: true, added: 1},
       communityProfileReads: 0,
@@ -65,7 +66,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pe
     }
     shell.napplet = {
       shell: { ready: async () => {} },
-      relay: options.relay === false ? undefined : { query: async (filters: { kinds: number[]; authors?: string[]; until?: number; limit?: number }[]) => {
+      relay: options.relay === false ? undefined : { query: async (filters: { kinds: number[]; authors?: string[]; '#d'?: string[]; until?: number; limit?: number }[]) => {
         if (filters[0]?.kinds[0] === 30267) {
           const records = options.community ? [{event: options.community === 'invalid' ? {...communityList, sig: '0'.repeat(128)} : communityList}] : [];
           if (options.community === 'held') return new Promise(resolve => {fixture.releaseCommunity = () => resolve(records);});
@@ -87,6 +88,16 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pe
           fixture.releaseRefresh = () => { fixture.holdRefresh = false; resolve(); };
         });
         if (fixture.fail) throw new Error('Network unavailable');
+        if (filters.some(filter => filter.authors || filter['#d'])) {
+          fixture.publicationLookups.push(filters);
+          const available = [...fixture.manifests, ...exactOnly];
+          const matches = filters.flatMap(filter => available.filter(event =>
+            filter.kinds.includes(event.kind) && filter.authors?.includes(event.pubkey) &&
+            event.tags.some(tag => tag[0] === 'd' && filter['#d']?.includes(tag[1]!)) &&
+            event.created_at <= (filter.until ?? Infinity)
+          ).slice(0, filter.limit));
+          return matches.map(event => ({event}));
+        }
         const filter = filters[0];
         const manifests = paginated && filter
           ? fixture.manifests.filter(event => event.created_at <= (filter.until ?? Infinity)).slice(0, filter.limit)
@@ -129,7 +140,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pe
         },
       },
     };
-  }, { input: feed ?? [grid, tool, spoof], profiles, options, png, imageHash, paginated: Boolean(feed), communityList });
+  }, { input: feed ?? [grid, tool, spoof], exactOnly, profiles, options, png, imageHash, paginated: Boolean(feed), communityList });
   await page.goto(options.embedded ? 'https://parent.fixture.test/' : 'https://fixture.test/');
   return external;
 }
@@ -501,6 +512,33 @@ test('compact phone feed keeps search, publisher, age and touch actions visible 
     }
   }
 });
+
+for (const emptyRecent of [false, true]) {
+  test(`off-page recommendation opens from ${emptyRecent ? 'empty' : 'populated'} Recent and returns to its card`, async ({page}) => {
+    const recent = emptyRecent ? [] : [manifest({d: 'recent', title: 'Recent publication'})];
+    const external = await boot(page, {community: 'populated'}, recent, [grid]);
+    const rows = page.locator('#results .row');
+    const card = page.locator('#community-recommendation .community-app');
+    await expect(card).toHaveText(/Grid Game/);
+    await expect(rows).toHaveCount(recent.length);
+    await expect(rows.filter({hasText: 'Grid Game'})).toHaveCount(0);
+
+    const filters = await page.evaluate(() => (window as any).fixture.publicationLookups.flat());
+    expect(filters).toContainEqual(expect.objectContaining({kinds: [KIND], authors: [grid.pubkey], '#d': ['shared']}));
+    await card.click();
+    await expect(page.getByRole('heading', {name: 'Grid Game', exact: true})).toBeVisible();
+    await page.evaluate(() => { (window as any).fixture.status = 'opened'; });
+    await page.getByRole('button', {name: 'Open Napplet', exact: true}).click();
+    await expect(page.getByText('Link accepted by your shell.')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual(['nostr:' + gridAddress]);
+
+    await page.getByRole('button', {name: 'Back to Discover', exact: true}).click();
+    await expect(card).toBeFocused();
+    await expect(rows).toHaveCount(recent.length);
+    if (!emptyRecent) await expect(rows.first()).toContainText('Recent publication');
+    expect(external).toEqual([]);
+  });
+}
 
 test('community navigation below the page top opens direct details and keeps selection on Back', async ({page}) => {
   await page.setViewportSize({width: 390, height: 500});
