@@ -683,3 +683,35 @@ for (const outcome of ['publication-result-unknown', 'disconnected'] as const) {
     expect(await page.evaluate(() => (window as any).fixture.listCalls.length)).toBe(1);
   });
 }
+
+for (const [theme, width] of [['light', 320], ['dark', 390]] as const) {
+  test(`listed app keeps its ${theme} Open target and centered spinner at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width, height: 620});
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    await boot(page, {pending: true});
+    await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
+    const open = page.getByRole('button', {name: 'Open Grid Game', exact: true});
+    await expect(open).toBeVisible();
+    await expect(open.locator('.open-label')).toBeVisible();
+    await expect(open.locator('.open-spinner')).toBeHidden();
+    const before = (await open.boundingBox())!;
+    expect([before.width, before.height]).toEqual([64, 44]);
+    await open.click();
+    const busy = page.getByRole('button', {name: 'Opening Grid Game…', exact: true});
+    await expect(busy).toHaveAttribute('aria-busy', 'true');
+    await expect(busy.locator('.open-label')).toBeHidden();
+    const spinner = busy.locator('.open-spinner');
+    await expect(spinner).toBeVisible();
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+    const target = (await busy.boundingBox())!;
+    expect(target).toEqual(before);
+    const ring = (await spinner.boundingBox())!;
+    expect([ring.width, ring.height]).toEqual([16, 16]);
+    expect(Math.abs(ring.x + ring.width / 2 - target.x - target.width / 2)).toBeLessThan(1);
+    expect(Math.abs(ring.y + ring.height / 2 - target.y - target.height / 2)).toBeLessThan(1);
+    await page.evaluate(() => (window as any).fixture.resolve({status: 'opened'}));
+    await expect(open.locator('.open-label')).toBeVisible();
+    await expect(open.locator('.open-spinner')).toBeHidden();
+    await expect(open).toBeFocused();
+  });
+}
