@@ -29,9 +29,14 @@ export async function ready(): Promise<boolean> {
 
 export const query = relay.query.bind(relay);
 // Outbox can report partial coverage when some of the shell's relays fail.
-export function queryCatalog(filters: NostrFilter[]): Promise<unknown> {
+export async function queryCatalog(filters: NostrFilter[]): Promise<unknown> {
   if (typeof surface.napplet?.outbox?.query === 'function') {
-    return outboxQuery(filters, {limit: filters[0]?.limit});
+    try {
+      const result = await outboxQuery(filters, {limit: filters[0]?.limit});
+      if (!result.error && Array.isArray(result.events)) return result;
+    } catch {
+      // A shell can expose Outbox while declining authorless queries.
+    }
   }
   return query(filters);
 }

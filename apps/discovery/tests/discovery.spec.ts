@@ -24,7 +24,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pending?: boolean; legacyBrowser?: boolean; pendingProfiles?: boolean; fullHost?: boolean; partialOutbox?: boolean; embedded?: boolean; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; holdArtwork?: boolean; failArtwork?: boolean } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pending?: boolean; legacyBrowser?: boolean; pendingProfiles?: boolean; fullHost?: boolean; partialOutbox?: boolean; rejectOutbox?: boolean; embedded?: boolean; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; holdArtwork?: boolean; failArtwork?: boolean } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -93,8 +93,9 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pe
           : fixture.manifests;
         return manifests.map(event => ({ event }));
       } },
-      outbox: options.partialOutbox ? {query: async (filters: unknown, options: unknown) => {
-        fixture.outboxCalls.push([filters, options]);
+      outbox: options.partialOutbox || options.rejectOutbox ? {query: async (filters: unknown, queryOptions: unknown) => {
+        fixture.outboxCalls.push([filters, queryOptions]);
+        if (options.rejectOutbox) throw Error('Authorless queries unavailable');
         const incomplete = fixture.outboxCalls.length === 1;
         const records = incomplete ? input.slice(0, 1) : input;
         return {events: records.map(event => ({event})), incomplete};
@@ -654,4 +655,10 @@ test('standard Outbox can recover partial pages on a shell with no vendor interf
   expect(result.outboxCalls[0]).toEqual(result.outboxCalls[1]);
   expect(result.privateReads).toEqual([]);
   expect(result.opens).toEqual(['nostr:' + gridAddress]);
+});
+
+test('an unavailable optional Outbox query preserves browsing over the granted Relay domain', async ({page}) => {
+  await boot(page, {rejectOutbox: true}, [tool, grid]);
+  await expect(page.getByRole('button', {name: 'Details for Grid Game'})).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fixture.outboxCalls.length)).toBe(1);
 });
