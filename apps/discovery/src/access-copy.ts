@@ -1,29 +1,28 @@
 const capabilityCopy = new Map<string, readonly [string, string]>([
-  ['shell', ['Shell connection', 'Connect to Hypergolic and check which capabilities are available.']],
-  ['identity', ['Public profile', 'Read your public account information. Some public lists need separate approval.']],
+  ['shell', ['Shell connection', 'Connect to the shell and check which capabilities are available.']],
+  ['identity', ['Public profile', 'Read public information about the selected account.']],
   ['storage', ['App storage', 'Save data for this napplet under your selected identity.']],
-  ['theme', ['Appearance', 'Follow Hypergolic’s light or dark theme.']],
+  ['theme', ['Appearance', 'Follow the shell’s light or dark theme.']],
   ['relay', ['Nostr relays', 'Read events and ask to publish through your configured relays.']],
-  ['resource', ['Resources', 'Download bounded public resources through Hypergolic. Files stay in memory while this napplet is open.']],
-  ['upload', ['File uploads', 'Ask to upload files you choose to Blossom. Each upload needs your approval.']],
-  ['link', ['Web links', 'Ask to open public web links using your device.']],
-  ['intent', ['Actions in other napplets', 'Ask an installed napplet to perform an action. Each dispatch needs your approval.']],
-  ['inc', ['Messages between napplets', 'Exchange messages with approved peers while Hypergolic is in the foreground.']],
-  ['notify', ['Notifications', 'Show notifications inside Hypergolic.']],
-  ['config', ['Settings', 'Use and request changes to this napplet’s settings in Hypergolic.']],
+  ['resource', ['Resources', 'Request resources through the shell.']],
+  ['upload', ['File uploads', 'Ask the shell to upload files you select.']],
+  ['link', ['Links', 'Ask the shell to open a link.']],
+  ['intent', ['Actions in other napplets', 'Ask another napplet to perform an action.']],
+  ['inc', ['Messages between napplets', 'Exchange messages with other napplets.']],
+  ['notify', ['Notifications', 'Request notifications from the shell.']],
+  ['config', ['Settings', 'Use and request changes to settings for this napplet.']],
   ['outbox', ['Outbox routing', 'Read Nostr events or ask to publish using the relays associated with the accounts involved.']],
   ['keys', ['Keyboard shortcuts', 'Use hardware shortcuts while this napplet has focus.']],
-  ['media', ['Media playback', 'Offer public HTTPS videos and MP3 radio after a separate Play review. Video downloads are limited to 256 MiB; foreground radio is limited to 15 minutes and 32 MiB. Sources may redirect to other public HTTPS sites. Live radio needs a fresh Media review.']],
-  ['cvm', ['External tools', 'Ask to send encrypted requests to free tools. Hypergolic asks you to review the provider and what is sent.']],
+  ['media', ['Media playback', 'Request media playback through the shell.']],
+  ['cvm', ['External tools', 'Send requests to external tools through the shell.']],
   ['dm', ['Direct messages', 'Exchange private messages with other accounts.']],
+  ['lists', ['Public and private lists', 'Request changes to lists supported by the shell.']],
   ['common', ['Nostr utilities', 'Use common Nostr tools. Profile lookup, public lists and social actions may need additional access.']],
 ]);
 
 
 /** Publisher declarations are requests, never grants or proof of safety. */
-export function accessCopy(domain: string, unavailable: boolean) {
+export function accessCopy(domain: string) {
   const known = capabilityCopy.get(domain);
-  return { name: known?.[0] ?? domain, description: unavailable
-    ? 'Unavailable in Hypergolic. This access will not be granted; features that need it will not work.'
-    : known?.[1] ?? 'Unrecognized capability declared by the publisher. Availability and behavior are not confirmed.' };
+  return {name: known?.[0] ?? domain, description: known?.[1] ?? 'Unrecognized capability declared by the publisher.'};
 }

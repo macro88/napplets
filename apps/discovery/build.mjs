@@ -29,7 +29,7 @@ ${notices.trimEnd()}
 -->`)
   .replace('/* JS */', () => bundle.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'));
 const bytes = Buffer.from(artifact);
-if (bytes.length > 2 * 1024 * 1024) throw new Error('Catalog exceeds the Hypergolic HTML limit.');
+if (bytes.length > 2 * 1024 * 1024) throw new Error('Catalog exceeds the 2 MiB artifact limit.');
 await mkdir(new URL('dist/', base), { recursive: true });
 await writeFile(new URL('dist/index.html', base), bytes);
 console.log(`dist/index.html  ${bytes.length} bytes  SHA256 ${createHash('sha256').update(bytes).digest('hex')}`);

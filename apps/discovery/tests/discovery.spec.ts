@@ -15,7 +15,6 @@ const grid = manifest({ title: 'Grid Game', extra: [
 const gridAddress = naddrEncode({ kind: KIND, identifier: 'shared', pubkey: grid.pubkey });
 const tool = manifest({ publisher: 2, d: 'tools', format: 'legacy', title: 'Relay Tool', description: 'Inspect public events',
   timestamp: clock - 5, extra: [['t', 'tool']] });
-const newest = manifest({ title: 'Grid Game v2', timestamp: clock - 1, extra: [['R', 'relay']] });
 const spoof = { ...manifest({ title: 'Fake signature' }), sig: '1'.repeat(128) };
 const communityList = finalizeEvent({kind: 30267, created_at: clock, content: '', tags: [['d', 'napplets'],
   ['a', `35129:${grid.pubkey}:shared`], ['a', `35129:${tool.pubkey}:tools`]]}, new Uint8Array(32).fill(3));
@@ -25,7 +24,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; legacyOnly?: boolean; pending?: boolean; legacyBrowser?: boolean; reliable?: boolean; pendingProfiles?: boolean; fullHost?: boolean; embedded?: boolean; initialPins?: string[]; pinReadFailures?: number; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; holdArtwork?: boolean; failArtwork?: boolean; outbox?: 'available' | 'unavailable' } = {},
+async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pending?: boolean; legacyBrowser?: boolean; pendingProfiles?: boolean; fullHost?: boolean; partialOutbox?: boolean; embedded?: boolean; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; holdArtwork?: boolean; failArtwork?: boolean } = {},
   feed?: ReturnType<typeof manifest>[]) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -45,30 +44,25 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
       holdRefresh: false,
       releaseRefresh: undefined as (() => void) | undefined,
       releaseProfiles: undefined as (() => void) | undefined,
-      opens: [] as [string, string][],
-      pins: [...options.initialPins ?? []],
-      pinCalls: [] as [string, string, string][],
-      pinReads: [] as string[],
-      pinReadCounts: {} as Record<string, number>,
-      pinFailureLimit: options.pinReadFailures ?? 0,
+      opens: [] as string[],
+      listCalls: [] as unknown[],
+      outboxCalls: [] as unknown[],
+      privateReads: [] as string[],
+      listResult: {ok: true, added: 1},
       communityProfileReads: 0,
       releaseCommunity: undefined as (() => void) | undefined,
       releaseRecommenderProfile: undefined as (() => void) | undefined,
       resourceUrls: [] as string[],
       releaseArtwork: undefined as (() => void) | undefined,
-      catalogCalls: [] as [boolean, string, number][],
-      status: 'cancelled',
-      reason: undefined as string | undefined,
+      status: 'denied',
+      error: 'user-denied' as string | undefined,
       resolve: undefined as ((result: { status: string }) => void) | undefined,
       theme: undefined as ((value: unknown) => void) | undefined,
     };
     shell.fixture = fixture;
-    shell.hypergolicSupportReport = {
-      schemaVersion: 2, scope: 'published-napplets', shell: 'Hypergolic', profile: 'hypergolic-native-test',
-      namedManifestFormats: options.legacyOnly ? ['legacy'] : ['legacy', 'nip-5d'],
-      domains: [{ domain: 'relay', status: 'available' },
-        ...(options.outbox ? [{ domain: 'outbox', status: options.outbox }] : [])],
-    };
+    for (const key of ['hypergolic', 'hypergolicSupportReport']) {
+      Object.defineProperty(shell, key, {get() {fixture.privateReads.push(key); throw Error('Private API accessed');}});
+    }
     shell.napplet = {
       shell: { ready: async () => {} },
       relay: options.relay === false ? undefined : { query: async (filters: { kinds: number[]; authors?: string[]; until?: number; limit?: number }[]) => {
@@ -99,6 +93,23 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
           : fixture.manifests;
         return manifests.map(event => ({ event }));
       } },
+      outbox: options.partialOutbox ? {query: async (filters: unknown, options: unknown) => {
+        fixture.outboxCalls.push([filters, options]);
+        const incomplete = fixture.outboxCalls.length === 1;
+        const records = incomplete ? input.slice(0, 1) : input;
+        return {events: records.map(event => ({event})), incomplete};
+      }} : undefined,
+      link: options.direct === false ? undefined : {
+        open: (url: string) => {
+          fixture.opens.push(url);
+          if (options.pending && fixture.opens.length === 1) return new Promise(resolve => {fixture.resolve = resolve;});
+          return Promise.resolve({status: fixture.status, error: fixture.error});
+        },
+      },
+      lists: options.fullHost ? {
+        supported: async () => [{kind: 30267, type: 'app collections', addressable: true, supportedItemTypes: ['address']}],
+        add: async (...args: unknown[]) => {fixture.listCalls.push(args); return fixture.listResult;},
+      } : undefined,
       theme: {
         get: async () => ({ colors: { background: '#ffffff' } }),
         onChanged: (listener: (theme: unknown) => void) => {
@@ -117,40 +128,6 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; le
         },
       },
     };
-    if (options.direct !== false) {
-      shell.hypergolic = {
-        ...(options.reliable ? {catalogPage: {
-          version: 1,
-          read: async (reset: boolean, round: string, after: number) => {
-            fixture.catalogCalls.push([reset, round, after]);
-            if (fixture.catalogCalls.length === 1) throw new Error('First page reply was lost');
-            return {page: after + 1, until: 1_790_000_000, events: [{event: input[after]}],
-              more: after === 0, partial: after === 0, gap: false, bounded: false};
-          },
-        }} : {}),
-        ...(options.fullHost ? {recommendations: {version: 1, read: async () => ({status: 'ready', account: 'a'.repeat(64), revision: null, recommended: []}), recommend: async () => ({status:'cancelled'})}} : {}),
-        publishedOpen: {
-          version: 1,
-          ...(options.fullHost ? {
-            pinState: async (address: string) => {
-              fixture.pinReads.push(address);
-              const count = fixture.pinReadCounts[address] = (fixture.pinReadCounts[address] ?? 0) + 1;
-              if (fixture.pinFailureLimit === -1 || count <= fixture.pinFailureLimit) return {status: 'unavailable'};
-              return {status: fixture.pins.includes(address) ? 'pinned' : 'unpinned'};
-            },
-            pin: async (address: string, id: string) => {fixture.pinCalls.push(['pin', address, id]); fixture.pins.push(address); return {status: 'pinned'};},
-            unpin: async (address: string, id: string) => {fixture.pinCalls.push(['unpin', address, id]); fixture.pins = fixture.pins.filter(value => value !== address); return {status: 'unpinned'};},
-          } : {}),
-          open: (address: string, id: string) => {
-            fixture.opens.push([address, id]);
-            if (options.pending && fixture.opens.length === 1) {
-              return new Promise(resolve => { fixture.resolve = resolve; });
-            }
-            return Promise.resolve({ status: fixture.status, ...(fixture.reason ? { reason: fixture.reason } : {}) });
-          },
-        },
-      };
-    }
   }, { input: feed ?? [grid, tool, spoof], profiles, options, png, imageHash, paginated: Boolean(feed), communityList });
   await page.goto(options.embedded ? 'https://parent.fixture.test/' : 'https://fixture.test/');
   return external;
@@ -192,7 +169,6 @@ test('browse, search signed metadata, inspect details and restore keyboard posit
   await expect(page.locator('#detail-heading')).toBeFocused();
   await expect(page.locator('.detail-publisher')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Access', exact: true })).toBeVisible();
-  await expect(page.getByText('unknown-feature unavailable.', { exact: true })).toBeVisible();
   await expect(page.locator('.access-details')).not.toHaveAttribute('open', '');
   await expect(page.getByRole('img', { name: 'Amber cells on a grid' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('details-dark.png') });
@@ -218,20 +194,16 @@ test('browse, search signed metadata, inspect details and restore keyboard posit
   expect(external).toEqual([]);
 });
 
-test('Settings fallback shows selectable address and compatibility truthfully', async ({ page }) => {
-  await boot(page, { direct: false, legacyOnly: true });
-  await page.getByRole('button', { name: 'Details for Grid Game' }).click();
-  await expect(page.getByText('Manifest format unavailable on this shell')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open via Settings' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to Discover' }).click();
-  await page.getByRole('button', { name: 'Details for Relay Tool' }).click();
-  await page.getByRole('button', { name: 'Open via Settings' }).click();
-  await expect(page.getByText('Publication address', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Settings looks up the latest eligible release/)).toBeVisible();
-  await expect(page.getByText('No required access declared.')).toBeVisible();
+test('a shell without Link still exposes the signed publication address', async ({page}) => {
+  await boot(page, {direct: false});
+  await page.getByRole('button', {name: 'Details for Grid Game'}).click();
+  await expect(page.getByRole('button', {name: 'Open Napplet'})).toHaveCount(0);
+  await expect(page.getByText(/does not offer link opening/)).toBeVisible();
+  await page.getByText('Publication details', {exact: true}).click();
+  await expect(page.getByText(gridAddress, {exact: true})).toBeVisible();
 });
 
-test('sends the exact canonical coordinate and version once while pending, and restores focus on cancel', async ({ page }) => {
+test('sends the canonical publication link once while pending, and restores focus on cancel', async ({ page }) => {
   await boot(page, { pending: true });
   const open = page.getByRole('button', { name: 'Open Grid Game' });
   await open.click();
@@ -241,27 +213,20 @@ test('sends the exact canonical coordinate and version once while pending, and r
   await expect(opening.locator('.open-spinner')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Relay Tool' })).toBeDisabled();
   await opening.evaluate((button: HTMLButtonElement) => button.click());
-  expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual([[gridAddress, grid.id]]);
-  await page.evaluate(() => (window as any).fixture.resolve({ status: 'cancelled' }));
+  expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual(['nostr:' + gridAddress]);
+  await page.evaluate(() => (window as any).fixture.resolve({ status: 'denied', error: 'user-denied' }));
   await expect(page.locator('.row').filter({has: open}).getByText('Opening cancelled.')).toBeVisible();
   await expect(open).toBeEnabled();
   await expect(open).toBeFocused();
 
   await page.getByRole('button', { name: 'Details for Grid Game' }).click();
-  await page.evaluate(() => { (window as any).fixture.status = 'refresh-required'; });
-  await page.getByRole('button', { name: 'Open Napplet' }).click();
-  await expect(page.getByText(/The release changed/)).toBeVisible();
-  await page.evaluate(event => { (window as any).fixture.manifests = [event]; }, newest);
-  await page.getByRole('button', { name: 'Refresh directory' }).click();
-  await expect(page.getByRole('heading', { name: 'Grid Game v2' })).toBeVisible();
-  expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(2);
   await page.evaluate(() => { (window as any).fixture.status = 'opened'; });
   await page.getByRole('button', { name: 'Open Napplet' }).click();
-  await expect(page.getByText('Opened in Hypergolic.')).toBeVisible();
-  expect(await page.evaluate(() => (window as any).fixture.opens.at(-1))).toEqual([gridAddress, newest.id]);
+  await expect(page.getByText('Link accepted by your shell.')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fixture.opens.at(-1))).toEqual('nostr:' + gridAddress);
 });
 
-test('keeps the search spinner through a redraw and clears it when a download fails', async ({ page }) => {
+test('keeps the search spinner through a redraw and clears it when the shell declines the link', async ({ page }) => {
   await boot(page, { pending: true, pendingProfiles: true });
   const search = page.getByRole('searchbox');
   await search.fill('Grid');
@@ -273,35 +238,24 @@ test('keeps the search spinner through a redraw and clears it when a download fa
   await expect.poll(() => original!.evaluate(element => element.isConnected)).toBe(false);
   await expect(opening.locator('.open-spinner')).toBeVisible();
   await expect(opening).toBeFocused();
-  await page.evaluate(() => (window as any).fixture.resolve({status: 'failed', reason: 'download-unavailable'}));
-  await expect(page.locator('.row').filter({has: open}).getByText(/could not download/)).toBeVisible();
+  await page.evaluate(() => (window as any).fixture.resolve({status: 'denied'}));
+  await expect(page.locator('.row').filter({has: open}).getByText(/declined this link/)).toBeVisible();
   await expect(open).toBeEnabled();
   await expect(search).toHaveValue('Grid');
   await expect(open).toBeFocused();
 });
 
-test('uses bounded failure reasons and keeps the older base-status fallback', async ({ page }) => {
+test('handles unsupported links, policy denial and legacy bare denial without promising launch', async ({page}) => {
   await boot(page);
-  await page.getByRole('button', { name: 'Details for Grid Game' }).click();
-  const open = page.getByRole('button', { name: 'Open Napplet' });
-  for (const [status, reason, message] of [
-    ['failed', 'lookup-unavailable', 'Hypergolic could not complete its relay lookup. Try again.'],
-    ['failed', 'download-unavailable', 'Hypergolic could not download this release from its published servers. Try again.'],
-    ['failed', 'hash-mismatch', 'The downloaded file did not match the signed release.'],
-    ['failed', 'invalid-html', 'The signed release did not meet Hypergolic’s napplet HTML requirements.'],
-    ['failed', 'stage-unavailable', 'Hypergolic could not prepare this verified release. Try again.'],
-    ['unavailable', 'workspace-full', 'Your workspace is full. Close a napplet and try again.'],
-    ['failed', 'unknown failure', 'Hypergolic could not verify or load this release. Try again.'],
-    ['failed', 'workspace-full', 'Hypergolic could not verify or load this release. Try again.'],
-    ['failed', undefined, 'Hypergolic could not verify or load this release. Try again.'],
+  await page.getByRole('button', {name: 'Details for Grid Game'}).click();
+  for (const [error, text] of [
+    ['unsupported-scheme', 'does not handle napplet links'],
+    ['blocked-by-policy', 'declined this link'],
+    [undefined, 'declined this link'],
   ] as const) {
-    await page.evaluate(values => {
-      const root = window as Window & {fixture?: {status: string; reason?: string}};
-      Object.assign(root.fixture!, values);
-    }, {status, reason});
-    await open.click();
-    await expect(page.getByText(message, {exact: true})).toBeVisible();
-    await expect(open).toBeFocused();
+    await page.evaluate(error => {(window as any).fixture.error = error;}, error);
+    await page.getByRole('button', {name: 'Open Napplet'}).click();
+    await expect(page.getByText(text, {exact: false})).toBeVisible();
   }
 });
 
@@ -381,30 +335,7 @@ test('search and filters stay reachable after seven pages on a phone', async ({ 
   await expect(heading).toBeFocused();
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const compatibility = page.getByLabel('Compatibility');
-  await compatibility.focus();
-  await compatibility.selectOption('available');
-  await expect(compatibility).toBeFocused();
-  await expect(rows).toHaveCount(25);
-  await expect(heading).toBeInViewport();
   expect(external).toEqual([]);
-});
-
-
-test('retries a lost first page in the same round and shows a recovered signed publication', async ({page}) => {
-  await boot(page, {reliable: true}, [tool, grid]);
-  await page.getByRole('button', {name: 'Retry', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Details for Relay Tool'})).toBeVisible();
-  await expect(page.getByText(/1 page checked/)).toBeVisible();
-  await expect(page.getByText('Some relays unavailable. Load more to retry their pages.')).toBeVisible();
-  await page.getByRole('searchbox').fill('Grid Game');
-  await expect(page.getByText('No matches in the loaded results.')).toBeVisible();
-  await page.getByRole('button', {name: 'Load more', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Details for Grid Game'})).toBeVisible();
-  await expect(page.getByText(/2 pages checked/)).toBeVisible();
-  const calls = await page.evaluate(() => (window as Window & {fixture?: {catalogCalls: unknown[][]}}).fixture!.catalogCalls);
-  expect(calls.map(([reset, , after]) => [reset, after])).toEqual([[true, 0], [true, 0], [false, 1]]);
-  expect(new Set(calls.map(([, round]) => round)).size).toBe(1);
 });
 
 
@@ -414,7 +345,7 @@ test('clears completed row feedback when the user changes the list context', asy
   const feedback = page.locator('#row-open-status');
   const search = page.getByRole('searchbox', {name: 'Search Napplets'});
   const open = page.getByRole('button', {name: 'Open Grid Game', exact: true});
-  const opened = async () => { await open.click(); await expect(feedback).toHaveText('Opened in Hypergolic.'); };
+  const opened = async () => { await open.click(); await expect(feedback).toHaveText('Link accepted by your shell.'); };
   const cleared = async () => { await expect(feedback).toBeHidden(); await expect(feedback).toBeEmpty(); };
 
   await opened();
@@ -427,8 +358,6 @@ test('clears completed row feedback when the user changes the list context', asy
   await cleared();
   await page.getByRole('button', {name: 'All', exact: true}).click();
   await opened();
-  await page.getByLabel('Compatibility').selectOption('available');
-  await cleared();
   await search.fill('Grid');
   await opened();
   await page.getByRole('button', {name: 'Discover', exact: true}).click();
@@ -445,15 +374,15 @@ test('keeps row feedback through publisher enrichment of the same search', async
   await page.evaluate(() => { (window as any).fixture.status = 'opened'; });
   await page.getByRole('button', {name: 'Open Grid Game', exact: true}).click();
   const feedback = page.locator('#row-open-status');
-  await expect(feedback).toHaveText('Opened in Hypergolic.');
+  await expect(feedback).toHaveText('Link accepted by your shell.');
   const originalRow = await page.getByRole('button', {name: 'Details for Grid Game'}).elementHandle();
   await page.evaluate(() => (window as any).fixture.releaseProfiles());
   await expect.poll(() => originalRow!.evaluate(element => element.isConnected)).toBe(false);
   await expect(feedback).toBeVisible();
-  await expect(feedback).toHaveText('Opened in Hypergolic.');
+  await expect(feedback).toHaveText('Link accepted by your shell.');
 });
 
-for (const status of ['opened', 'cancelled', 'refresh-required', 'conflict'] as const) {
+for (const status of ['opened', 'denied'] as const) {
   test(`keeps row feedback scoped after a late ${status} response`, async ({ page }) => {
     await boot(page, {pending: true});
     await page.getByRole('button', {name: 'Open Grid Game', exact: true}).click();
@@ -469,62 +398,12 @@ for (const status of ['opened', 'cancelled', 'refresh-required', 'conflict'] as 
     await expect(page.locator('#row-open-status')).toBeEmpty();
     await expect(search).toBeFocused();
 
-    if (status === 'refresh-required' || status === 'conflict') {
-      await page.getByRole('button', {name: 'Clear search'}).click();
-      const blocked = page.getByRole('button', {name: 'Open Grid Game', exact: true});
-      await expect(blocked).toHaveAttribute('aria-disabled', 'true');
-      await blocked.evaluate((button: HTMLButtonElement) => button.click());
-      expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(1);
-      await page.evaluate(event => { (window as any).fixture.manifests = [event]; }, newest);
-      await page.getByRole('button', {name: 'Refresh', exact: true}).click();
-      await expect(page.getByRole('button', {name: 'Open Grid Game v2', exact: true})).toBeVisible();
-    } else {
-      await expect(toolOpen).toBeEnabled();
-      await toolOpen.click();
-      await expect(page.locator('#row-open-status')).toHaveText('Opening cancelled.');
-      await expect(toolOpen).toBeFocused();
-      expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(2);
-    }
+    await expect(toolOpen).toBeEnabled();
+    await toolOpen.click();
+    await expect(page.locator('#row-open-status')).toHaveText('Opening cancelled.');
+    expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(2);
   });
 }
-
-test('a late row refresh does not restore feedback or move focus to an old context', async ({ page }) => {
-  await boot(page);
-  await page.evaluate(() => { (window as any).fixture.status = 'refresh-required'; });
-  await page.getByRole('button', {name: 'Open Grid Game', exact: true}).click();
-  await page.evaluate(() => { (window as any).fixture.holdRefresh = true; });
-  await page.getByRole('button', {name: 'Refresh directory', exact: true}).click();
-  const search = page.getByRole('searchbox');
-  await search.fill('Relay Tool');
-  await page.evaluate(() => (window as any).fixture.releaseRefresh());
-  await expect(page.getByRole('button', {name: 'Refresh', exact: true})).toHaveAttribute('aria-disabled', 'false');
-  await expect(page.locator('#row-open-status')).toBeHidden();
-  await expect(page.locator('#row-open-status')).toBeEmpty();
-  await expect(search).toBeFocused();
-  await expect(page.getByRole('button', {name: 'Details for Relay Tool'})).toBeVisible();
-});
-
-for (const declaration of ['required', 'optional'] as const) {
-  for (const availability of ['available', 'unavailable'] as const) {
-    test(`uses reported ${availability} Outbox for ${declaration} Outbox without Relay`, async ({ page }) => {
-      const app = manifest({ title: 'Independent Outbox', d: 'independent-outbox',
-        extra: [[declaration === 'required' ? 'R' : 'O', 'outbox']] });
-      const external = await boot(page, { outbox: availability }, [app]);
-      await page.getByRole('button', { name: 'Details for Independent Outbox', exact: true }).click();
-      await expect(page.locator('.compat-state')).toHaveCount(0);
-      if (availability === 'unavailable') await expect(page.locator('.access-consequence')).toContainText('Nostr relays unavailable');
-      else await expect(page.locator('.access-consequence')).toHaveCount(0);
-      await page.getByText('Access details', {exact:true}).click();
-      await expect(page.locator('.capabilities .cap-row')).toHaveCount(1);
-      if (availability === 'unavailable') await expect(page.getByText('Unavailable on this shell', {exact:true})).toBeVisible();
-      await page.getByRole('button', { name: 'Open Napplet', exact: true }).click();
-      const address = naddrEncode({ kind: KIND, identifier: 'independent-outbox', pubkey: app.pubkey });
-      expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual([[address, app.id]]);
-      expect(external).toEqual([]);
-    });
-  }
-}
-
 
 test('detail uses signed metadata and keeps opening reachable at narrow widths', async ({ page }) => {
   await boot(page, { direct: true });
@@ -552,41 +431,28 @@ test('detail names absent publisher media without inventing artwork', async ({ p
   await expect(page.locator('#publisher-name')).toContainText('npub');
 });
 
-test('access rows distinguish peer messages from external tools and explain unavailable optional access', async ({page}) => {
+test('access rows describe publisher declarations without assuming a host policy', async ({page}) => {
   const app=manifest({title:'Access meanings',extra:[['R','inc'],['R','cvm'],['O','dm']]});
   await boot(page,{},[app]);
   await page.getByRole('button',{name:'Details for Access meanings',exact:true}).click();
   await expect(page.locator('#detail')).toContainText('Messages between napplets');
   await expect(page.locator('#detail')).toContainText('External tools');
-  await expect(page.locator('#detail')).toContainText('will not be granted');
-  await expect(page.locator('#detail')).toContainText('features that need it will not work');
+  await expect(page.locator('#detail')).toContainText('Your shell decides which access is available.');
 });
 
 
-test('full host detail keeps a compact access summary and adjacent Open and Pin controls', async ({ page }, info) => {
-  await boot(page, { direct: true, fullHost: true });
-  await page.getByRole('button', { name: 'Details for Grid Game', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Recommend publicly', exact: true })).toBeVisible();
-  await expect(page.locator('.access-details')).not.toHaveAttribute('open', '');
-  await expect(page.locator('#publication-reference')).not.toHaveAttribute('open', '');
-  await expect(page.getByText('unknown-feature unavailable.', { exact: true })).toBeVisible();
-  const open = page.getByRole('button', { name: 'Open Napplet', exact: true });
-  const pin = page.getByRole('button', { name: 'Pin Grid Game to Home', exact: true });
-  await expect(open).toBeInViewport();
-  await expect(pin).toBeInViewport();
-  const a = await open.boundingBox(), b = await pin.boundingBox();
-  expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
-  expect(a!.y + a!.height).toBeGreaterThan(815);
-  await expect(pin.locator('svg')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Recommend publicly', exact: true }).locator('svg')).toHaveCount(1);
-  expect(await page.locator('#publication-reference').evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThan(844);
-  await page.screenshot({path: info.outputPath('full-host-detail-light.png')});
-  await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#0b141d' } }));
-  await page.screenshot({path: info.outputPath('full-host-detail-dark.png')});
-  await pin.click();
-  await expect(page.getByText('Pinned to Home.', {exact:true})).toBeVisible();
+test('the public recommendation uses a standard list mutation only after a click', async ({page}) => {
+  await boot(page, {fullHost: true});
+  await page.getByRole('button', {name: 'Details for Grid Game'}).click();
+  const recommend = page.getByRole('button', {name: 'Recommend publicly'});
+  await expect(recommend).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fixture.listCalls)).toEqual([]);
+  await recommend.click();
+  await expect(page.getByText('Added to your public recommendations.')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fixture.listCalls)).toEqual([[
+    {kind: 30267, identifier: 'napplets'}, [{itemType: 'address', value: `35129:${grid.pubkey}:shared`, visibility: 'public'}], {create: true},
+  ]]);
 });
-
 
 test('access details render distinct decorative icons for the declared domains', async ({ page }) => {
   const app = manifest({ title: 'Access icons', d: 'access-icons',
@@ -598,180 +464,6 @@ test('access details render distinct decorative icons for the declared domains',
   await expect(icons).toHaveCount(5);
   const paths = await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('d')));
   expect(new Set(paths).size).toBe(5);
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
-    const ink = (row: string) => page.locator(row + ' .cap-icon').first().evaluate(icon => getComputedStyle(icon).color);
-    const supported = await ink('[data-availability="available"]');
-    const required = await ink('[data-availability="unavailable"][data-requirement="required"]');
-    const optional = await ink('[data-availability="unavailable"][data-requirement="optional"]');
-    expect(new Set([supported, required, optional]).size).toBe(3);
-  }
-});
-
-for (const placement of ['row', 'detail'] as const) {
-  test(`pending ${placement} pin preserves action geometry and announces progress`, async ({ page }) => {
-    await page.setViewportSize({width: 320, height: 844});
-    await boot(page, {fullHost: true});
-    await page.evaluate(() => {
-      const shell = window as any;
-      shell.hypergolic.publishedOpen.pin = () => new Promise(resolve => { shell.fixture.resolve = resolve; });
-    });
-    if (placement === 'detail') await page.getByRole('button', {name: 'Details for Grid Game', exact: true}).click();
-    const pin = page.getByRole('button', {name: 'Pin Grid Game to Home', exact: true});
-    const open = page.getByRole('button', {name: placement === 'row' ? 'Open Grid Game' : 'Open Napplet', exact: true});
-    const beforePin = await pin.boundingBox(), beforeOpen = await open.boundingBox();
-    await pin.click();
-    const pending = page.getByRole('button', {name: 'Pinning Grid Game…', exact: true});
-    await expect(pending).toHaveAttribute('aria-busy', 'true');
-    await expect(pending).toHaveAttribute('aria-disabled', 'true');
-    await expect(pending.locator('svg')).toBeHidden();
-    await expect(pending.locator('.open-spinner')).toBeVisible();
-    await expect(pending.locator('.open-label')).toBeVisible();
-    expect(await pending.boundingBox()).toEqual(beforePin);
-    expect(await open.boundingBox()).toEqual(beforeOpen);
-    expect(await pending.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.evaluate(() => (window as any).fixture.resolve({status: 'cancelled'}));
-    await expect(pin).not.toHaveAttribute('aria-busy');
-    await expect(pin.locator('.open-label')).toBeVisible();
-    await expect(pin.locator('.open-spinner')).toBeHidden();
-  });
-}
-
-
-test('reachable recommendation is an explicit keyboard action with an accessible warning and retry-all route', async ({page}) => {
-  await boot(page, {fullHost: true});
-  await page.evaluate(() => {
-    const target = window as Window & {hypergolic: {recommendations: unknown}; reachableFixture: {requests: unknown[]}};
-    const state = target.reachableFixture = {requests: []};
-    target.hypergolic.recommendations = {
-      version: 1,
-      read: async () => ({status: 'incomplete', failedRelays: ['wss://relay.example.org'],
-        offer: {account: 'a'.repeat(64), revision: null, token: 'c'.repeat(32)}}),
-      recommend: async (request: unknown) => {state.requests.push(request); return {status: 'cancelled'};},
-    };
-  });
-  await page.getByRole('button', {name: 'Details for Grid Game'}).click();
-  const reachable = page.getByRole('button', {name: 'Use reachable relays this time', exact: true});
-  await expect(reachable).toBeHidden();
-  await page.getByRole('button', {name: 'Recommend publicly', exact: true}).click();
-  await expect(page.getByRole('status').filter({hasText: 'A newer list may exist'})).toContainText('relay.example.org');
-  await expect(page.getByRole('button', {name: 'Retry all relays', exact: true})).toBeEnabled();
-  await expect(reachable).toBeVisible();
-  expect(await page.evaluate(() => (window as any).reachableFixture.requests)).toEqual([]);
-  await reachable.focus(); await page.keyboard.press('Enter');
-  await expect(page.getByRole('status').filter({hasText: 'Recommendation cancelled.'})).toBeVisible();
-  await expect(reachable).toBeHidden();
-  expect(await page.evaluate(() => (window as any).reachableFixture.requests)).toEqual([{
-    coordinate: `35129:${grid.pubkey}:shared`, account: 'a'.repeat(64), revision: null, reachableToken: 'c'.repeat(32),
-  }]);
-});
-
-
-test('pin state comes from the host and one tap toggles confirmed row and detail state', async ({page}) => {
-  await boot(page, {fullHost: true});
-  const pin = page.getByRole('button', {name: 'Pin Grid Game to Home', exact: true});
-  await expect(pin).toBeEnabled();
-  await pin.click();
-  const unpin = page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true});
-  await expect(unpin).toHaveAttribute('aria-pressed', 'true');
-  await expect(unpin.locator('.open-label')).toHaveText('Unpin');
-  await expect(unpin.locator('.open-label')).toHaveCSS('position', 'static');
-  await expect(unpin.locator('.open-label')).toHaveCSS('clip-path', 'none');
-  await expect(unpin.locator('svg')).toHaveCSS('fill', await unpin.evaluate(button => getComputedStyle(button).color));
-  await page.getByRole('button', {name: 'Details for Grid Game'}).click();
-  await expect(page.locator('#detail').getByRole('button', {name: 'Unpin Grid Game from Home', exact: true})).toBeVisible();
-  await page.locator('#detail').getByRole('button', {name: 'Unpin Grid Game from Home', exact: true}).click();
-  await expect(page.locator('#detail').getByRole('button', {name: 'Pin Grid Game to Home', exact: true})).toHaveAttribute('aria-pressed', 'false');
-  expect(await page.evaluate(() => (window as any).fixture.pinCalls.map((row: string[]) => row[0]))).toEqual(['pin', 'unpin']);
-  expect(await page.evaluate(() => (window as any).fixture.opens)).toEqual([]);
-});
-
-test('initial and refreshed pin state follows the host', async ({page}) => {
-  await boot(page, {fullHost: true, initialPins: [gridAddress]});
-  await expect(page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true})).toBeVisible();
-  await page.evaluate(() => {(window as any).fixture.pins = [];});
-  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Pin Grid Game to Home', exact: true})).toHaveAttribute('aria-pressed', 'false');
-});
-
-
-test('pending unpin replaces the solid bookmark with a spinner and blocks repeated activation', async ({page}) => {
-  await boot(page, {fullHost: true, initialPins: [gridAddress]});
-  await page.evaluate(() => {
-    const shell = window as any;
-    shell.hypergolic.publishedOpen.unpin = () => {shell.fixture.unpins = (shell.fixture.unpins ?? 0) + 1; return new Promise(resolve => {shell.fixture.resolve = resolve;});};
-  });
-  const unpin = page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true});
-  await unpin.click();
-  const pending = page.getByRole('button', {name: 'Unpinning Grid Game…', exact: true});
-  await expect(pending.locator('svg')).toBeHidden();
-  await expect(pending.locator('.open-spinner')).toBeVisible();
-  // Dispatch past the browser's aria-disabled click guard to exercise the owner guard too.
-  await pending.dispatchEvent('click');
-  expect(await page.evaluate(() => (window as any).fixture.unpins)).toBe(1);
-  await page.evaluate(() => {const shell = window as any; shell.fixture.pins = []; shell.fixture.resolve({status: 'unpinned'});});
-  await expect(page.getByRole('button', {name: 'Pin Grid Game to Home', exact: true})).toHaveAttribute('aria-pressed', 'false');
-});
-
-test('unavailable pin state requires a fresh check and late reads cannot overwrite confirmed mutations', async ({page}) => {
-  await boot(page, {fullHost: true});
-  await page.evaluate(() => {
-    const shell = window as any, original = shell.hypergolic.publishedOpen.pinState;
-    shell.hypergolic.publishedOpen.pinState = () => Promise.resolve({status: 'unavailable'});
-    shell.fixture.restorePinState = () => {shell.hypergolic.publishedOpen.pinState = original;};
-    window.dispatchEvent(new Event('focus'));
-  });
-  const check = page.getByRole('button', {name: 'Check pin status for Grid Game', exact: true});
-  await expect(check).toBeVisible();
-  await expect(check).not.toHaveAttribute('aria-pressed');
-  await page.evaluate(() => (window as any).fixture.restorePinState());
-  await check.click();
-  await expect(page.getByRole('button', {name: 'Pin Grid Game to Home', exact: true})).toBeVisible();
-  expect(await page.evaluate(() => (window as any).fixture.pinCalls)).toEqual([]);
-  await page.evaluate(target => {
-    const shell = window as any, original = shell.hypergolic.publishedOpen.pinState;
-    shell.hypergolic.publishedOpen.pinState = (address: string, id: string) => address === target
-      ? new Promise(resolve => {shell.fixture.releaseOldPinState = resolve;}) : original(address, id);
-    window.dispatchEvent(new Event('focus'));
-    shell.fixture.restoreHeldPinState = () => {shell.hypergolic.publishedOpen.pinState = original;};
-  }, gridAddress);
-  await expect.poll(() => page.evaluate(() => typeof (window as any).fixture.releaseOldPinState)).toBe('function');
-  await page.evaluate(() => (window as any).fixture.restoreHeldPinState());
-  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
-  await page.getByRole('button', {name: 'Pin Grid Game to Home', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true})).toBeVisible();
-  await page.evaluate(() => (window as any).fixture.releaseOldPinState({status: 'unpinned'}));
-  await expect(page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true})).toHaveAttribute('aria-pressed', 'true');
-});
-
-
-test('offscreen rows defer pin-state reads until their control enters the viewport', async ({page}) => {
-  await page.setViewportSize({width: 390, height: 500});
-  const feed = Array.from({length: 8}, (_, index) => manifest({d: `pin-${index}`, title: `Pin listing ${index}`, timestamp: clock - index}));
-  await boot(page, {fullHost: true}, feed);
-  await expect(page.getByText(/8 verified publications/)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => (window as any).fixture.pinReads.length)).toBeGreaterThan(0);
-  const last = naddrEncode({kind: KIND, identifier: 'pin-7', pubkey: feed[7]!.pubkey});
-  expect(await page.evaluate(() => (window as any).fixture.pinReads.length)).toBeLessThan(8);
-  expect(await page.evaluate(address => (window as any).fixture.pinReads.includes(address), last)).toBe(false);
-  await page.getByRole('button', {name: 'Details for Pin listing 7', exact: true}).scrollIntoViewIfNeeded();
-  await expect.poll(() => page.evaluate(address => (window as any).fixture.pinReads.includes(address), last)).toBe(true);
-});
-
-
-test('first Pin click entering an embedded guest survives a held focus revalidation', async ({page}) => {
-  await boot(page, {fullHost: true, embedded: true});
-  const frame = page.frames().find(frame => frame.parentFrame() === page.mainFrame());
-  if (!frame) throw Error('Missing embedded Discover');
-  const pin = frame.getByRole('button', {name: 'Pin Grid Game to Home', exact: true});
-  await expect(pin).not.toHaveAttribute('aria-disabled', 'true');
-  await page.getByRole('button', {name: 'Host focus'}).click();
-  await frame.evaluate(() => {
-    const shell = window as any;
-    shell.hypergolic.publishedOpen.pinState = () => new Promise(resolve => {shell.fixture.releaseFocusPinRead = resolve;});
-  });
-  await pin.click();
-  expect(await frame.evaluate(() => (window as any).fixture.pinCalls.map((row: string[]) => row[0]))).toEqual(['pin']);
 });
 
 test('embedded detail and Open controls act on their first click after host focus', async ({page}) => {
@@ -783,63 +475,12 @@ test('embedded detail and Open controls act on their first click after host focu
   await expect(frame.getByRole('heading', {name: 'Grid Game', exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Host focus'}).click();
   await frame.getByRole('button', {name: 'Open Napplet', exact: true}).click();
-  expect(await frame.evaluate(() => (window as any).fixture.opens)).toEqual([[gridAddress, grid.id]]);
-});
-
-
-test('first detail open automatically recovers an unavailable saved pin with one read retry', async ({page}) => {
-  await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 1000));
-  await boot(page, {fullHost: true, initialPins: [gridAddress], pinReadFailures: -1});
-  await page.getByRole('button', {name: 'Details for Grid Game', exact: true}).click();
-  const before = await page.evaluate(() => {const fixture = (window as any).fixture; fixture.pinFailureLimit = 0; return fixture.pinReads.length;});
-  await page.clock.runFor(301);
-  const unpin = page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true});
-  await expect(unpin).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.evaluate(() => (window as any).fixture.pinReads.length)).toBeGreaterThan(before);
-  expect(await page.evaluate(() => (window as any).fixture.pinCalls)).toEqual([]);
-});
-
-test('persistently unavailable pin reads retry only once and leave the explicit Check path', async ({page}) => {
-  await boot(page, {fullHost: true, pinReadFailures: -1});
-  const check = page.getByRole('button', {name: 'Check pin status for Grid Game', exact: true});
-  await expect(check).toBeVisible();
-  await expect.poll(() => page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress)).toBe(2);
-  await page.waitForTimeout(650);
-  expect(await page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress)).toBe(2);
-  await expect(check).not.toHaveAttribute('aria-pressed');
-  expect(await page.evaluate(() => (window as any).fixture.pinCalls)).toEqual([]);
-});
-
-test('confirmed state survives a transient revalidation and mutation cancels its queued retry', async ({page}) => {
-  await boot(page, {fullHost: true, initialPins: [gridAddress]});
-  const unpin = page.getByRole('button', {name: 'Unpin Grid Game from Home', exact: true});
-  await expect(unpin).toHaveAttribute('aria-pressed', 'true');
-  await page.evaluate(target => {
-    const shell = window as any, original = shell.hypergolic.publishedOpen.pinState;
-    shell.hypergolic.publishedOpen.pinState = async (address: string, id: string) => {
-      if (address !== target) return original(address, id);
-      shell.fixture.transientPinRead = true;
-      return {status: 'unavailable'};
-    };
-    shell.fixture.restorePinRead = () => {shell.hypergolic.publishedOpen.pinState = original;};
-    window.dispatchEvent(new Event('focus'));
-  }, gridAddress);
-  await expect.poll(() => page.evaluate(() => (window as any).fixture.transientPinRead)).toBe(true);
-  await expect(unpin).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(unpin).toHaveAttribute('aria-pressed', 'true');
-  await page.evaluate(() => (window as any).fixture.restorePinRead());
-  await unpin.click();
-  await expect(page.getByRole('button', {name: 'Pin Grid Game to Home', exact: true})).toHaveAttribute('aria-pressed', 'false');
-  const reads = await page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress);
-  await page.waitForTimeout(650);
-  expect(await page.evaluate(address => (window as any).fixture.pinReadCounts[address], gridAddress)).toBe(reads);
-  expect(await page.evaluate(() => (window as any).fixture.pinCalls.map((row: string[]) => row[0]))).toEqual(['unpin']);
+  expect(await frame.evaluate(() => (window as any).fixture.opens)).toEqual(['nostr:' + gridAddress]);
 });
 
 
 test('compact phone feed keeps search, publisher, age and touch actions visible in both themes', async ({page}, info) => {
-  await boot(page, {fullHost: true, community: 'populated', initialPins: [gridAddress]});
+  await boot(page, {fullHost: true, community: 'populated'});
   const card = page.locator('#community-recommendation');
   await expect(card.locator('.community-attribution')).toHaveText('Recommended by River Studio');
   await expect(card.locator('img')).toHaveCount(1);
@@ -996,4 +637,21 @@ test('failed signed artwork leaves the same readable fallback in a row and its r
   await expect(card.locator('img')).toHaveCount(0);
   await expect(row.locator('img')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => (window as any).fixture.resourceUrls.length)).toBeGreaterThan(0);
+});
+
+test('standard Outbox can recover partial pages on a shell with no vendor interfaces', async ({page}) => {
+  await boot(page, {partialOutbox: true}, [tool, grid]);
+  await expect(page.getByRole('button', {name: 'Details for Relay Tool'})).toBeVisible();
+  await expect(page.getByText(/Some relay results were unavailable/)).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Details for Grid Game'})).toHaveCount(0);
+  await page.getByRole('button', {name: 'Load more', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Details for Grid Game'})).toBeVisible();
+  const open = page.getByRole('button', {name: 'Open Grid Game', exact: true});
+  await open.click();
+  await expect(page.getByText('Opening cancelled.')).toBeVisible();
+  const result = await page.evaluate(() => (window as any).fixture);
+  expect(result.outboxCalls).toHaveLength(2);
+  expect(result.outboxCalls[0]).toEqual(result.outboxCalls[1]);
+  expect(result.privateReads).toEqual([]);
+  expect(result.opens).toEqual(['nostr:' + gridAddress]);
 });

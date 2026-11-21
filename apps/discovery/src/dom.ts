@@ -17,13 +17,11 @@ export function find<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const paths = {
   heart: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z',
-  bookmark: 'M6 3h12v18l-6-4-6 4V3Z',
   search: 'M21 21l-4.4-4.4m1.4-5.1a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z',
   back: 'M15 5l-7 7 7 7',
   close: 'm6 6 12 12M18 6 6 18',
   chevron: 'm9 5 7 7-7 7',
   down: 'm5 9 7 7 7-7',
-  filter: 'M4 5h16l-6 7v6l-4 2v-8L4 5Z',
   profile: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-9 8a7 7 0 0 1 12 0',
 };
 

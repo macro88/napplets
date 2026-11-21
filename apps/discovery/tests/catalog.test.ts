@@ -174,34 +174,30 @@ test('backs off bounded reads, retains entries when older history fails and dist
   assert.equal(empty.done, true);
 });
 
-test('reliable catalog pages index recovered signed rows without acknowledging an invalid reply', async () => {
-  const healthy = manifest({d: 'healthy', timestamp: clock - 20});
-  const exclusive = manifest({d: 'exclusive', title: 'Stick Brawl', timestamp: clock - 10});
-  const calls: Readonly<{reset: boolean; round: string; after: number}>[] = [];
-  let invalid = true;
-  const pager = new CatalogPager(async () => {throw Error('Standard relay fallback was used');}, () => clock,
-    new RevisionHistory(), async (reset, round, after) => {
-      calls.push({reset, round, after});
-      const events = invalid && after === 1
-        ? asResults({...exclusive, sig: '0'.repeat(128)})
-        : asResults(after < 2 ? healthy : exclusive);
-      return {page: after + 1, until: clock, events, more: after < 2, partial: after < 2, gap: false, bounded: false};
-    });
+test('retries partial Outbox coverage at the same cursor without losing verified rows', async () => {
+  const first = manifest({d: 'first', timestamp: clock - 20});
+  const recovered = manifest({d: 'recovered', timestamp: clock - 10});
+  const windows: unknown[] = [];
+  const pager = new CatalogPager(async filters => {
+    windows.push(filters);
+    return windows.length === 1
+      ? {events: asResults(first), incomplete: true}
+      : {events: asResults(recovered, first)};
+  }, () => clock);
   await pager.more();
   assert.equal(pager.partial, true);
-  assert.equal(pager.pagesChecked, 1);
-  await assert.rejects(pager.more());
-  assert.equal(pager.pagesChecked, 1);
-  assert.equal(pager.entries.length, 1);
-  invalid = false;
+  assert.equal(pager.done, false);
   await pager.more();
-  assert.equal(pager.entries.length, 1);
-  assert.equal(pager.pagesChecked, 2);
-  await pager.more();
-  assert.equal(pager.done, true);
+  assert.deepEqual(windows[0], windows[1]);
   assert.equal(pager.partial, false);
-  assert.equal(pager.pagesChecked, 3);
-  assert.deepEqual(pager.entries.map(entry => entry.publication.signed.event.id), [exclusive.id, healthy.id]);
-  assert.deepEqual(calls.map(({reset, after}) => [reset, after]), [[true, 0], [false, 1], [false, 1], [false, 2]]);
-  assert.equal(new Set(calls.map(call => call.round)).size, 1);
+  assert.equal(pager.done, true);
+  assert.deepEqual(pager.entries.map(entry => entry.publication.identifier), ['recovered', 'first']);
+});
+
+test('repeated partial reads end with visible partial coverage instead of retrying forever', async () => {
+  const pager = new CatalogPager(async () => ({events: [], incomplete: true}), () => clock);
+  await pager.more();
+  await pager.more();
+  assert.equal(pager.partial, true);
+  assert.equal(pager.done, true);
 });

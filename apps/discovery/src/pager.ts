@@ -2,7 +2,6 @@ import type { NostrFilter } from '@napplet/sdk';
 import { KIND, parsePublication, revisionOrder, verifySignedEvent, type CatalogEntry, type Publication, type VerifiedEvent } from './catalog.ts';
 
 export type Query = (filters: NostrFilter[]) => Promise<unknown>;
-export type CatalogPageQuery = (reset: boolean, round: string, after: number) => Promise<unknown>;
 const PAGE_SIZE = 8;
 const MAX_EVENTS = 250;
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -56,31 +55,25 @@ export class CatalogPager {
   private query: Query;
   private now: () => number;
   private history: RevisionHistory;
-  private reliable?: Readonly<{query: CatalogPageQuery; round: string}>;
-  private acknowledged = 0;
-  private anchor: number | undefined;
-  partial = false;
   pagesChecked = 0;
   done = false;
   bounded = false;
   gap = false;
   skipped = false;
   reduced = false;
+  private retryPage?: string;
+  private missedPage = false;
+  get partial(): boolean { return this.missedPage || this.retryPage !== undefined; }
   withheld = false;
 
   constructor(
     query: Query,
     now: () => number = () => Math.floor(Date.now() / 1000),
     history = new RevisionHistory(),
-    reliableQuery?: CatalogPageQuery,
   ) {
     this.query = query;
     this.now = now;
     this.history = history;
-    if (reliableQuery) {
-      const round = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-      this.reliable = {query: reliableQuery, round};
-    }
     this.until = this.cursor = now();
   }
 
@@ -92,17 +85,17 @@ export class CatalogPager {
     if (this.done || this.pending) return;
     this.pending = true;
     try {
-      if (this.reliable) await this.readReliable(this.reliable);
-      else await this.readLegacyPage();
+      await this.readRelayPage();
       this.pagesChecked++;
     } finally {
       this.pending = false;
     }
   }
 
-  private async readLegacyPage(): Promise<void> {
+  private async readRelayPage(): Promise<void> {
     const page = await this.readPage();
     this.index(page.valid);
+    if (page.retry) return;
     const oldest = page.valid[page.valid.length - 1]?.event.created_at;
     if (oldest === undefined || page.received < this.nextLimit) {
       this.done = true;
@@ -111,26 +104,6 @@ export class CatalogPager {
     } else {
       this.cursor = oldest;
     }
-  }
-
-  private async readReliable(source: NonNullable<CatalogPager['reliable']>): Promise<void> {
-    const raw = await source.query(this.acknowledged === 0, source.round, this.acknowledged);
-    if (!raw || typeof raw !== 'object' || Object.keys(raw).length !== 7) throw Error('Invalid catalog page');
-    const {page, until, events, more, partial, gap, bounded} = raw as Record<string, unknown>;
-    const now = this.now();
-    if (typeof page !== 'number' || page !== this.acknowledged + 1 || typeof until !== 'number' || !Number.isSafeInteger(until) ||
-        until < 0 || until > now + 120 || (this.anchor !== undefined && until !== this.anchor) ||
-        typeof more !== 'boolean' || typeof partial !== 'boolean' || typeof gap !== 'boolean' ||
-        typeof bounded !== 'boolean' || (bounded && more)) throw Error('Invalid catalog page');
-    const verified = readVerifiedPage(events, {kinds: [KIND], until}, now);
-    if (verified.skipped || verified.received !== verified.valid.length) throw Error('Invalid signed catalog page');
-    this.index(verified.valid);
-    this.anchor = until;
-    this.acknowledged = page;
-    this.partial = partial;
-    this.gap ||= gap;
-    this.bounded ||= bounded || (page === MAX_PAGES && more);
-    this.done ||= !more || this.bounded;
   }
 
   private async readPage() {
@@ -150,6 +123,7 @@ export class CatalogPager {
     try {
       const boundary = await this.read({ kinds: [KIND], until: timestamp, since: timestamp, limit: 32 });
       this.index(boundary.valid);
+      if (boundary.retry) return;
       this.gap ||= boundary.received >= 32 || boundary.skipped;
     } catch {
       this.gap = true;
@@ -159,11 +133,29 @@ export class CatalogPager {
   }
 
   private async read(filter: NostrFilter) {
-    const page = readVerifiedPage(await this.query([filter]), filter, this.now());
+    const raw = await this.query([filter]);
+    let rows = raw;
+    let incomplete = false;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      if (!('events' in raw) || ('error' in raw && raw.error) ||
+          ('incomplete' in raw && raw.incomplete !== undefined && typeof raw.incomplete !== 'boolean')) {
+        throw new Error('Invalid query response');
+      }
+      rows = raw.events;
+      incomplete = 'incomplete' in raw && raw.incomplete === true;
+    }
+    const page = readVerifiedPage(rows, filter, this.now());
     this.skipped ||= page.skipped;
     if (page.received && !page.valid.length) throw new Error('No valid signed events in response');
     if (++this.requests >= MAX_PAGES) this.bounded = this.done = true;
-    return page;
+    // Keep the window in place for one retry on the next Load more; a repeated
+    // partial result can still supply useful rows and must not stall the feed.
+    const key = [filter.until, filter.since, filter.limit].join('/');
+    const retry = incomplete && !this.done && this.retryPage !== key;
+    if (retry) this.retryPage = key;
+    else if (this.retryPage === key) this.retryPage = undefined;
+    if (incomplete && !retry) this.missedPage = true;
+    return {...page, retry};
   }
 
   private index(events: VerifiedEvent[]): void {
