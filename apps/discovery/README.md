@@ -25,6 +25,8 @@ The build writes one unsigned `dist/index.html` and prints its size and SHA-256.
 
 ## Coverage
 
+The first page opens one standard Relay subscription for early signed rows and a one-shot query for the full selected relay set. It verifies each preview against the same filter, signature and revision rules as a completed page. The one-shot query determines ordering and the paging cursor. Each page shares a 5.5-second deadline across calls. Only a demonstrated response-size limit retries a smaller page. The preview closes when the read settles or its deadline expires. A signed preview that outlasts the query remains visible with partial coverage.
+
 The initial window starts at refresh time. Load more queries progressively older publications, with up to 20 successful queries per window and bounds of 250 signed events and 4 MiB of verified metadata. The catalog reports a gap if a timestamp boundary saturates the relay limit. When offered, standard Outbox queries report incomplete coverage. Load more retries an incomplete window once before continuing with reachable results. Standard Relay queries can omit unreachable relays without reporting which relays responded. Neither path provides independent cursors for each configured relay.
 
 Search covers loaded titles, descriptions, topics, identifiers and fetched publisher names. It accepts exact signing keys, npubs, named addresses and event IDs. Profile reads prioritize the first 12 matching rows and the detail selection. Search also looks up publisher names for up to 24 loaded rows, within a session-wide limit of 48 publishers. Games, Tools and Creative use signed `t` tags. All also includes publications with unrecognized or missing topics.

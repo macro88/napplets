@@ -690,7 +690,8 @@ test('standard Outbox can recover partial pages on a shell with no vendor interf
   await expect(page.getByText('Opening cancelled.')).toBeVisible();
   const result = await page.evaluate(() => (window as any).fixture);
   expect(result.outboxCalls).toHaveLength(2);
-  expect(result.outboxCalls[0]).toEqual(result.outboxCalls[1]);
+  expect(result.outboxCalls[0][0]).toEqual(result.outboxCalls[1][0]);
+  for (const [, options] of result.outboxCalls) expect(options.timeoutMs).toBeLessThanOrEqual(5500);
   expect(result.privateReads).toEqual([]);
   expect(result.opens).toEqual(['nostr:' + gridAddress]);
 });

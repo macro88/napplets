@@ -4,7 +4,7 @@ import {accessCopy} from './access-copy.ts';
 import { publicationTimestamp } from './publication-date.ts';
 import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile, type Publication } from './catalog.ts';
 import { accessGlyph, artwork, button, find, glyph, node, screenshot } from './dom.ts';
-import { canRead, canOpen, connectTheme, openPublication, query, queryCatalog, ready } from './host.ts';
+import { canRead, canOpen, connectTheme, openPublication, query, queryCatalog, previewCatalog, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
 import { recommendControl } from './recommendations.ts';
@@ -263,9 +263,9 @@ function renderList(): void {
   if (!loading && resultStatus.textContent !== resultMessage) resultStatus.textContent = resultMessage;
   notice.textContent = loading ? pager?.entries.length ? 'Checking the relays…' : 'Reading signed publications…'
     : !relayAccess ? 'Directory access is unavailable. This Napplet needs relay access from the shell.'
-    : readFailed ? stale ? 'Showing saved results from this session. The relays could not refresh the directory.'
+    : readFailed ? stale ? 'Showing saved results from this session. Last checked ' + publicationAge(pager!.checkedAt!) + '. Check your relay settings and retry.'
       : pager ? 'Could not load older publications. Your loaded results are still available.'
-        : 'The directory could not load. The relays did not return a usable response.'
+        : 'The relays did not return a usable response. Check your connection or relay settings, then retry.'
     : pager?.partial ? pager.done
       ? 'Some relay results were unavailable. Refresh to check again.'
       : 'Some relay results were unavailable. Load more to continue.'
@@ -285,7 +285,7 @@ function renderList(): void {
           focus(search);
         }));
     } else {
-      empty.append(node('p', '', pager?.done ? 'No eligible named Napplets in the queried window.' : 'No eligible Napplets on this page.'));
+      empty.append(node('p', '', pager?.done ? 'Reachable relays returned no eligible named Napplets. Refresh to check again.' : 'No eligible Napplets have arrived for this page.'));
     }
   }
   more.hidden = !pager || pager.done || stale;
@@ -305,15 +305,23 @@ function renderList(): void {
 async function load(reset: boolean): Promise<void> {
   if (loading || !canRead()) return;
   if (reset) community.reset();
-  const next = reset || !pager ? retryReset ?? new CatalogPager(queryCatalog, undefined, history) : pager;
+  const next = reset || !pager ? retryReset ?? new CatalogPager(queryCatalog, undefined, history, previewCatalog) : pager;
   loading = true;
   readFailed = false;
   renderList();
   try {
-    await next.more();
-    pager = next;
-    retryReset = undefined;
-    stale = false;
+    await next.more(() => {
+      if (next.entries.length && !pager?.entries.length) pager = next;
+      if (pager === next && !selected) renderList();
+    });
+    if (next.partial && !next.entries.length && pager?.entries.length && pager !== next) {
+      retryReset = next;
+      readFailed = stale = true;
+    } else {
+      pager = next;
+      retryReset = undefined;
+      stale = false;
+    }
   } catch {
     readFailed = true;
     if (reset || !pager) retryReset = retryReset === next ? undefined : next;

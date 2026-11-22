@@ -159,6 +159,7 @@ test('backs off bounded reads, retains entries when older history fails and dist
   const result = Array.from({ length: 4 }, (_, index) => manifest({ d: `e-${index}`, timestamp: clock - index - 1 }));
   const pager = new CatalogPager(async ([filter]) => {
     call++;
+    if (call === 1) return Array.from({length: 33}, () => ({}));
     if (filter?.limit === 4 && call === 2) return asResults(...result);
     throw new Error('Relay timeout');
   }, () => clock);
@@ -168,6 +169,7 @@ test('backs off bounded reads, retains entries when older history fails and dist
   await assert.rejects(() => pager.more());
   assert.equal(pager.entries.length, 4);
   assert.equal(pager.done, false);
+  assert.equal(call, 3); // A transport failure never triggers a smaller request.
   const empty = new CatalogPager(async () => [], () => clock);
   await empty.more();
   assert.equal(empty.entries.length, 0);
@@ -200,4 +202,39 @@ test('repeated partial reads end with visible partial coverage instead of retryi
   await pager.more();
   assert.equal(pager.partial, true);
   assert.equal(pager.done, true);
+});
+
+test('the first page previews verified matching rows and commits only the final ordered page', async () => {
+  const early = manifest({d: 'early', timestamp: clock - 20});
+  const newest = manifest({d: 'newest', timestamp: clock - 10});
+  let resolve!: (rows: unknown) => void;
+  const waiting = new Promise(settle => {resolve = settle;});
+  let close = 0, updates = 0;
+  let push!: (row: unknown) => void;
+  const pager = new CatalogPager(() => waiting, () => clock, undefined, (_filter, receive) => {
+    push = receive; return {close() {close++;}};
+  });
+  const pending = pager.more(() => {updates++;});
+  push({event: {...early, content: 'altered'}});
+  push({event: early}); push({event: early});
+  assert.equal(updates, 1);
+  assert.deepEqual(pager.entries.map(row => row.publication.signed.event.id), [early.id]);
+  resolve(asResults(newest)); await pending;
+  assert.deepEqual(pager.entries.map(row => row.publication.signed.event.id), [newest.id]);
+  assert.equal(close, 1);
+  push({event: early});
+  assert.equal(updates, 1);
+});
+
+test('the deadline keeps signed preview rows partial and closes the stream exactly once', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const early = manifest({d: 'early', timestamp: clock - 20});
+  let closes = 0, calls = 0;
+  const pager = new CatalogPager(async () => {calls++; return new Promise(() => {});}, () => clock,
+    undefined, (_filter, receive) => {receive({event: early}); return {close() {closes++;}};});
+  const pending = pager.more(() => {});
+  t.mock.timers.tick(5500);
+  await pending;
+  assert.equal(calls,1); assert.equal(closes,1); assert.equal(pager.partial,true);
+  assert.equal(pager.entries[0]?.publication.signed.event.id,early.id);
 });

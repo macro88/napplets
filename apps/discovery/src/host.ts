@@ -1,10 +1,11 @@
 import { linkOpen, outboxQuery, relay, type NostrFilter, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
 import type { Publication } from './catalog.ts';
+import { PAGE_DEADLINE_MS, type Preview } from './pager.ts';
 
 const surface = window as Window & {
   napplet?: {
     shell?: { ready(): Promise<void> };
-    relay?: object;
+    relay?: {subscribe?: unknown};
     outbox?: {query?: unknown};
     resource?: object;
     link?: { open?: unknown };
@@ -28,16 +29,36 @@ export async function ready(): Promise<boolean> {
 }
 
 export const query = relay.query.bind(relay);
-// Outbox can report partial coverage when some of the shell's relays fail.
-export async function queryCatalog(filters: NostrFilter[]): Promise<unknown> {
+export const previewCatalog: Preview = (filter, receive) => {
+  if (typeof surface.napplet?.relay?.subscribe === 'function') return relay.subscribe([filter], receive, () => {});
+};
+
+// A raw query may still be settling when the page stops waiting. Reuse its
+// exact request on a retry instead of starting a second copy.
+const pending = new Map<string, Promise<unknown>>();
+export function queryCatalog(filters: NostrFilter[], expiresAt = performance.now() + PAGE_DEADLINE_MS): Promise<unknown> {
+  const key = JSON.stringify(filters);
+  const previous = pending.get(key);
+  if (previous) return previous;
+  const request = readCatalog(filters, expiresAt).finally(() => pending.delete(key));
+  pending.set(key, request);
+  return request;
+}
+
+async function readCatalog(filters: NostrFilter[], expiresAt: number): Promise<unknown> {
   if (typeof surface.napplet?.outbox?.query === 'function') {
-    try {
-      const result = await outboxQuery(filters, {limit: filters[0]?.limit});
-      if (!result.error && Array.isArray(result.events)) return result;
-    } catch {
-      // A shell can expose Outbox while declining authorless queries.
+    const timeoutMs = Math.ceil(expiresAt - performance.now());
+    if (timeoutMs < 1) throw new Error('Page deadline reached');
+    const result = await outboxQuery(filters, {limit: filters[0]?.limit, timeoutMs}).catch(error => ({
+      error: error instanceof Error ? error.message : 'Query unavailable',
+    }));
+    if (!result.error && 'events' in result && Array.isArray(result.events)) return result;
+    // Portable shells may expose Outbox but require authors for this method.
+    if (!['no authors', 'unsupported', 'unsupported method', 'authorless queries unavailable'].includes(result.error?.toLowerCase() ?? '')) {
+      throw new Error('Directory query unavailable');
     }
   }
+  if (performance.now() >= expiresAt) throw new Error('Page deadline reached');
   return query(filters);
 }
 export const canRead = () => Boolean(surface.napplet?.relay);
