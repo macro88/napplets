@@ -40,6 +40,9 @@ export function queryCatalog(filters: NostrFilter[], expiresAt = performance.now
   const key = JSON.stringify(filters);
   const previous = pending.get(key);
   if (previous) return previous;
+  // A nonresponsive host may never settle its SDK promise, even after a
+  // manual retry chooses a different time window.
+  if (pending.size >= 2) return Promise.reject(new Error('Previous directory reads still pending'));
   const request = readCatalog(filters, expiresAt).finally(() => pending.delete(key));
   pending.set(key, request);
   return request;
@@ -54,7 +57,7 @@ async function readCatalog(filters: NostrFilter[], expiresAt: number): Promise<u
     }));
     if (!result.error && 'events' in result && Array.isArray(result.events)) return result;
     // Portable shells may expose Outbox but require authors for this method.
-    if (!['no authors', 'unsupported', 'unsupported method', 'authorless queries unavailable'].includes(result.error?.toLowerCase() ?? '')) {
+    if (!['no authors', 'policy denied', 'permission denied', 'unsupported', 'unsupported method', 'authorless queries unavailable'].includes(result.error?.toLowerCase() ?? '')) {
       throw new Error('Directory query unavailable');
     }
   }
