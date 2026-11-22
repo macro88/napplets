@@ -5,11 +5,12 @@ import { button, find, glyph, node } from './dom.ts';
 import { canRead, canOpen, connectTheme, openPublication, query, queryCatalog, previewCatalog, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
-import {directoryTemplate} from './directory-template.ts';
 import {publicationAge, publicationRow, updateRowPublishers} from './publication-row.ts';
 import {renderPublicationDetail, updatePublisher} from './publication-detail.ts';
 
-find('catalog').innerHTML = directoryTemplate;
+const template = find<HTMLTemplateElement>('directory-template');
+find('catalog').replaceChildren(template.content);
+template.remove();
 
 const listing = find('listing'), detail = find('detail'), heading = find('heading');
 const search = find<HTMLInputElement>('query'), back = find<HTMLButtonElement>('search-back');
