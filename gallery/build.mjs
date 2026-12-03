@@ -32,7 +32,7 @@ await mkdir(out, { recursive: true });
 await cp(path.join(root, "gallery/assets"), path.join(out, "assets"), {
   recursive: true,
 });
-for (const name of ["style.css", "preview.js"])
+for (const name of ["style.css", "preview.js", "profile-host.js"])
   await cp(path.join(root, "gallery", name), path.join(out, name));
 const cards = [];
 const catalog = [];
@@ -71,20 +71,39 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
     );
     player = `<a class="action" href="${escape(url)}">Try in RocketShell</a><details><summary>Release details</summary><p>Nostr address</p><code>${escape(release.address)}</code><p><button data-copy="${escape(release.address)}">Copy Nostr address</button></p><p>Reviewed event</p><code>${release.signed.event.id}</code><p>Artifact SHA-256</p><code>${release.artifactHash}</code></details>`;
   }
-  if (slug === "discovery" && meta.preview === "discovery") {
+  if (["discovery", "profile"].includes(slug) && meta.preview === slug) {
     if (!process.argv.includes("--use-built-guests")) {
-      execFileSync(process.execPath, ["build.mjs"], {
+      execFileSync("pnpm", ["run", "build"], {
         cwd: path.join(root, dir),
         stdio: "inherit",
       });
     }
     const bytes = await readFile(path.join(root, dir, "dist/index.html"));
     await writeFile(path.join(target, "guest.txt"), bytes);
-    await cp(
-      path.join(root, "gallery/discovery-sample.json"),
-      path.join(target, "sample.json"),
-    );
-    player += `<p class="hint">Offline preview · Search three sample listings or open one to inspect its details.</p>${viewSwitch}<div class="player-port"><iframe sandbox="allow-scripts" data-hash="${digest(bytes)}" title="Discovery preview"></iframe></div>`;
+    if (slug === "profile") {
+      await cp(
+        path.join(root, "gallery/profile-sample.json"),
+        path.join(target, "sample.json"),
+      );
+      await cp(
+        path.join(root, dir, "design/mobile-profile-v1.png"),
+        path.join(target, "sample-art.png"),
+      );
+      await cp(
+        path.join(root, dir, "dist/.nip5a-manifest.json"),
+        path.join(target, "unsigned-manifest.json"),
+      );
+      player +=
+        '<p class="hint">Try a sample account. Changes last until you reload.</p><label class="demo-account">Demo profile <select disabled id="demo-profile"><option value="owner">Your profile</option><option value="visitor">Visiting Mira</option></select></label>';
+    } else {
+      await cp(
+        path.join(root, "gallery/discovery-sample.json"),
+        path.join(target, "sample.json"),
+      );
+      player +=
+        '<p class="hint">Offline preview · Search three sample listings or open one to inspect its details.</p>';
+    }
+    player += `${viewSwitch}<div class="player-port"><iframe sandbox="allow-scripts" data-preview="${slug}" data-hash="${digest(bytes)}" title="${title} preview"></iframe></div>`;
   }
   if (!player)
     throw new Error("Missing signed release or supported preview for " + slug);

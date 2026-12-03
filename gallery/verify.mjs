@@ -129,7 +129,76 @@ try {
     .getByRole("heading", { name: "Pocket Almanac", exact: true })
     .waitFor();
   await shot("mobile-player");
-  console.log("Desktop and mobile catalog-to-detail flows passed.");
+  await page.getByRole("link", { name: "All napplets" }).click();
+  await page.getByRole("link", { name: "Try Profile" }).click();
+  const guest = page.frameLocator("iframe");
+  const viewport = page.locator("iframe");
+  async function seePhoto(selector) {
+    const box = guest.locator(selector).first();
+    await box.scrollIntoViewIfNeeded();
+    await box.locator("img").waitFor();
+  }
+  async function profileShot(name) {
+    if (!process.env.GALLERY_SHOTS) return;
+    const height = await guest
+      .locator("body")
+      .evaluate((el) => el.scrollHeight);
+    await viewport.evaluate(
+      (el, h) => (el.style.height = h + 4 + "px"),
+      height,
+    );
+    await guest.locator("body").evaluate(() => window.scrollTo(0, 0));
+    await viewport.screenshot({
+      path: path.join(process.env.GALLERY_SHOTS, "profile-" + name + ".png"),
+    });
+    await viewport.evaluate((el) => el.style.removeProperty("height"));
+  }
+  await guest.getByRole("heading", { name: "macro88" }).waitFor();
+  await seePhoto(".attachment");
+  await profileShot("owner");
+  await guest.getByRole("button", { name: "Share profile" }).click();
+  await guest.getByLabel("Public key", { exact: true }).waitFor();
+  await profileShot("share");
+  await guest.getByRole("button", { name: "Profile", exact: true }).click();
+  await guest.getByRole("button", { name: "Edit profile" }).click();
+  await guest.getByLabel("Display name").waitFor();
+  await profileShot("edit");
+  await guest.getByLabel("Display name").fill("Gallery author");
+  await guest.getByRole("button", { name: "Save profile" }).click();
+  await guest.getByRole("heading", { name: "Gallery author" }).waitFor();
+  await guest.getByRole("button", { name: "Manage relays" }).click();
+  await guest.getByLabel("Relay role").first().selectOption("write");
+  await guest.getByRole("button", { name: "Review changes" }).click();
+  await profileShot("relays");
+  await guest.getByRole("button", { name: "Publish relay list" }).click();
+  await guest.getByText("Relay list published.").waitFor();
+  // Restore the signed fixture metadata before exercising receipt verification.
+  await page.reload();
+  await guest.getByRole("heading", { name: "macro88" }).waitFor();
+  await page.getByLabel("Demo profile").selectOption("visitor");
+  await guest.getByRole("heading", { name: "Mira Vale" }).waitFor();
+  await seePhoto(".attachment");
+  await profileShot("visitor");
+  await guest.getByRole("button", { name: "Follow", exact: true }).click();
+  await guest.getByRole("button", { name: "Unfollow", exact: true }).click();
+  for (const name of ["Replies", "Media", "Zaps"]) {
+    await guest.getByRole("button", { name, exact: true }).click();
+    if (name === "Media") await seePhoto(".media-item");
+    if (name === "Zaps") await guest.getByText("42 sats").waitFor();
+    await profileShot(name.toLowerCase());
+  }
+  await guest.getByRole("button", { name: "Sent", exact: true }).click();
+  await guest.getByText("21 sats").waitFor();
+  await profileShot("sent");
+  await page.setViewportSize({ width: 1240, height: 900 });
+  await chooseView("Desktop");
+  await page.reload();
+  await seePhoto(".attachment");
+  await profileShot("desktop");
+  await shot("profile-playground");
+  if (process.env.PROFILE_ART)
+    await viewport.screenshot({ path: process.env.PROFILE_ART });
+  console.log("Discovery and Profile desktop and mobile flows passed.");
 } finally {
   await browser?.close();
   server.close();

@@ -1,3 +1,5 @@
+import { installProfileHost, samplePhotos } from "./profile-host.js";
+
 function installDiscoveryHost(events) {
   window.napplet = {
     shell: { ready: async () => {} },
@@ -22,7 +24,7 @@ function installDiscoveryHost(events) {
   };
 }
 
-// Only the repository-built Discovery preview uses this limited, offline host.
+// Each repository-built preview receives its own offline host after verification.
 async function launch(frame) {
   const response = await fetch("guest.txt");
   if (!response.ok) throw new Error("Could not load the preview");
@@ -37,14 +39,16 @@ async function launch(frame) {
   const sample = await fetch("sample.json");
   if (!sample.ok) throw new Error("Could not load the sample catalog");
   const events = await sample.json();
+  const profile = frame.dataset.preview === "profile";
+  if (profile) Object.assign(events.resources, await samplePhotos());
   const setup =
     "(" +
-    installDiscoveryHost.toString() +
+    (profile ? installProfileHost : installDiscoveryHost).toString() +
     ")(" +
     JSON.stringify(events).replaceAll("<", "\\u003c") +
     ");";
   const policy =
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'";
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; form-action 'none'; base-uri 'none'";
   const html = new TextDecoder().decode(bytes);
   frame.srcdoc = html.replace(
     "<head>",
@@ -57,6 +61,22 @@ async function launch(frame) {
   );
 }
 const frame = document.querySelector("iframe");
+const demoProfile = document.querySelector("#demo-profile");
+if (demoProfile) {
+  window.addEventListener("message", (event) => {
+    if (
+      event.source === frame.contentWindow &&
+      event.data?.type === "profile-demo-ready"
+    )
+      demoProfile.disabled = false;
+  });
+  demoProfile.addEventListener("change", () => {
+    frame.contentWindow.postMessage(
+      { type: "profile-demo-open", profile: demoProfile.value },
+      "*",
+    );
+  });
+}
 if (frame)
   launch(frame).catch((error) => {
     document.querySelector("[role=status]").textContent = error.message;

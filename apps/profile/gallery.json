@@ -1,0 +1,7 @@
+{
+  "title": "Profile",
+  "description": "Explore a Nostr profile, edit your details and manage your public relays.",
+  "preview": "profile",
+  "category": "Social",
+  "image": "profile.png"
+}

@@ -1,0 +1,26 @@
+version: 1
+sourceDir: dist
+relays: []
+blossomServers: []
+defaultTarget: named
+named:
+  - profile
+discover:
+  enabled: true
+  roots:
+    - .
+signing:
+  mode: interactive
+conformance:
+  command: napplet-conformance
+paja:
+  command: kehto
+metadata:
+  name: profile
+  title: Profile
+  description: View a Nostr profile, explore its public activity and manage your profile and relays.
+  archetypes:
+    - slug: profile
+      convention: napplet:profile/open
+      params:
+        - pubkey

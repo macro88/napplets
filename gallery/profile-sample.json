@@ -1,0 +1,175 @@
+{
+  "authors": [
+    "8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537",
+    "428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf"
+  ],
+  "events": [
+    {
+      "kind": 0,
+      "created_at": 1796270400,
+      "content": "{\"name\":\"macro88\",\"display_name\":\"macro88\",\"about\":\"Life after the purple pill.\",\"website\":\"https://github.com/macro88\",\"nip05\":\"macro88@exosquare.com\",\"picture\":\"https://sample.invalid/ridge-avatar.jpg\",\"banner\":\"https://sample.invalid/ridge-banner.jpg\",\"lud16\":\"ridge@sample.invalid\"}",
+      "tags": [],
+      "pubkey": "8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537",
+      "id": "71fa03d99f4ae050d187609d7b3e015eb173cfe2bcfa0453862dffdfc13d8c27",
+      "sig": "de723c88df86234e43c89bc57b4678cadc0f9e49fc7011beb8fe16a16f2d58b5562ecab2259a668a8ac1677498fd0a9e6e5a11a61b85268b5729e1760330986c"
+    },
+    {
+      "kind": 0,
+      "created_at": 1796270400,
+      "content": "{\"name\":\"mira\",\"display_name\":\"Mira Vale\",\"about\":\"Walking the coast with a camera.\",\"website\":\"https://example.org/mira\",\"nip05\":\"mira@example.org\",\"picture\":\"https://sample.invalid/coast-avatar.jpg\",\"banner\":\"https://sample.invalid/coast-banner.jpg\",\"lud16\":\"mira@sample.invalid\"}",
+      "tags": [],
+      "pubkey": "428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf",
+      "id": "a317e6f9d0fecce5db878543f3ef32028038a3f43945d7e310c1388c4b331b14",
+      "sig": "152332da17c1ef9a30179e5af64471fdb06d4e5290c30ee770cd4860949aaa9b528c9f82ba17387185e1f189af64f8a8b97cc8eab282827544395cab63af314c"
+    },
+    {
+      "kind": 10002,
+      "created_at": 1796270400,
+      "content": "",
+      "tags": [
+        [
+          "r",
+          "wss://relay.damus.io"
+        ],
+        [
+          "r",
+          "wss://nos.lol",
+          "read"
+        ]
+      ],
+      "pubkey": "8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537",
+      "id": "4ea15574a225a469933a4c93e39c78c44229baef936db1400208f6bbc161d399",
+      "sig": "4bd05f368a698656d440079c9fbdefa35c90bb731575cf1dd49014dc0938e47af350b83113f3765ee6a338e862a37e1cb3dfbf9aeb4da02f88a01928a5e14a2d"
+    },
+    {
+      "kind": 1,
+      "created_at": 1796270400,
+      "content": "Morning light from the ridge.\nhttps://sample.invalid/ridge-post.jpg",
+      "tags": [],
+      "pubkey": "8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537",
+      "id": "30cf54d6481a5d614264cd6c9010496977235c0a152e964ab1cbc05f0015f6e2",
+      "sig": "91445da2f8cbc27161928fe213e3e1add749728e62829ee013eba4d1e1bcc9c9c1b9529d3d13d48d61056c59e1139b88d89cf32b8328cad29314c0ee63938657"
+    },
+    {
+      "kind": 1,
+      "created_at": 1796270400,
+      "content": "A quiet stretch of coast.\nhttps://sample.invalid/coast-post.jpg",
+      "tags": [],
+      "pubkey": "428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf",
+      "id": "f8c2df84554b5b0272c32eb4f2861bafb7a088f46faae6e7195e8139d4f7773b",
+      "sig": "4e2af16887e1200c67761942951d6700552968bc1d0158da23e57fc0fa769a083550545dc1b76a0f8c252030c509ba2313f61b97c8a9cab2c9e9c36615c6f35a"
+    },
+    {
+      "kind": 1,
+      "created_at": 1796184000,
+      "content": "Pushed a small update to my image tools today — cleaner export and better metadata.",
+      "tags": [],
+      "pubkey": "8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537",
+      "id": "40ae217bdae3e5e2f017e52f692388fea5877c64c892b4a4a76e9c70a71a3ebf",
+      "sig": "7e1fb373603b50dd8536aa6e2db0b7c10cc9449c9e26802172d7986961c5b82262626dfccc656b0afbf90f86160e99f5513e6f6bb6121580856e62749ff324b2"
+    },
+    {
+      "kind": 1,
+      "created_at": 1796184000,
+      "content": "Film from last weekend is developed. A few favorites coming soon.",
+      "tags": [],
+      "pubkey": "428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf",
+      "id": "54bb4588b1a9841b78c2efddced31bc48ee26523514f50620f20c830192efe43",
+      "sig": "34fff81b97815b9b164d9d8933c05cb902f9ee1acea9332a66c4f24b39f6798bb151c3f34229797b8b43ad54aeb282f99d7023c54486800657cb8f855e75844c"
+    },
+    {
+      "kind": 1,
+      "created_at": 1796263200,
+      "content": "We made it up just before sunrise.",
+      "tags": [
+        [
+          "e",
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "",
+          "reply"
+        ]
+      ],
+      "pubkey": "8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537",
+      "id": "4579835ed6cd5fd07dce9272074ddbdcfb5f9ca88271d7a345d369a9aca5da04",
+      "sig": "933ad4bee246115b39944b4b68256bc988a19456e354bd5623b8dc929ff7cc3f7732b3d4facc73ab79c23c16185582c45741e78217a603a01cda67a984902c86"
+    },
+    {
+      "kind": 1,
+      "created_at": 1796263200,
+      "content": "The tide was already on its way out.",
+      "tags": [
+        [
+          "e",
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "",
+          "reply"
+        ]
+      ],
+      "pubkey": "428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf",
+      "id": "daa60da1a1e67290434a295195b8ff83f01a7d509c250c394732768959597fbd",
+      "sig": "3645c62d2e614d1e87865e33984cd3fcb34ff0d2e67ca6e35a9a190528d558eb169abe7071fe76e1b5da27a893d3547b609217c9fb197cc8ad9a6cbade538a88"
+    },
+    {
+      "kind": 9735,
+      "created_at": 1796270800,
+      "content": "",
+      "tags": [
+        [
+          "p",
+          "8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537"
+        ],
+        [
+          "P",
+          "428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf"
+        ],
+        [
+          "description",
+          "{\"kind\":9734,\"created_at\":1796270800,\"content\":\"Beautiful morning light.\",\"tags\":[[\"p\",\"8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537\"],[\"amount\",\"21000\"],[\"relays\",\"wss://sample.invalid\"]],\"pubkey\":\"428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf\",\"id\":\"67454fe42e71ba338865a10b9cfde4baec61c936b972b5d80df13d21608250ce\",\"sig\":\"b85f1b8168d0dd86c946928b248ea885711fc2893e391a2769d1681dcc40a13b196e5d596b6c0342060e99afb17114954aef52a673aee622f1c4ffbdadc32548\"}"
+        ],
+        [
+          "bolt11",
+          "lnbc210n1p43p6kspp5nf86l5x0xkt30wux59y2vyeufjrh9x4ul3jsexdrfg0zev9kzgrqhp5agdayc5x5fcfgesh3zyvja9q0g9935tjkp7dkvqrr6lkl8gnkhcssp5y6atmcas3qncr28y46ktwwfs00sqnfn2sux2vlnj034fpqm7udesett6l4qrdph3p042x6gdx2wjthzrz6p67fztahnun70xz8xcmztpjmrv3sgdy4zqtjr9zerax06ef8ms6ljtcufrpeqvy7099u07gfsqr47cpf"
+        ]
+      ],
+      "pubkey": "d381ef842e52c968b082d421e5d205c476f0483d2ab8ba52781b7a62e59042cc",
+      "id": "27c67f6fd7f612ea79e4ffd73f65c176c37e9178622e764b66be7d31adbf76f2",
+      "sig": "b5bb894937ecac3dedf72d1cfaf859a2bbb62c34e4477bf179fa2027b84bf464629b71fa2fcdc8d45fa8bf8fa00f5f689f04079254f6a595207686f440382610"
+    },
+    {
+      "kind": 9735,
+      "created_at": 1796270801,
+      "content": "",
+      "tags": [
+        [
+          "p",
+          "428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf"
+        ],
+        [
+          "P",
+          "8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537"
+        ],
+        [
+          "description",
+          "{\"kind\":9734,\"created_at\":1796270801,\"content\":\"For the coastal field notes.\",\"tags\":[[\"p\",\"428e46c31d161540b71e94c66d0c957571464fc94aa258f254ae50898beb6ddf\"],[\"amount\",\"42000\"],[\"relays\",\"wss://sample.invalid\"]],\"pubkey\":\"8a9241969d0b6e15dbbeb698626e00c915cb457b7ecbacbec7d9c7c685178537\",\"id\":\"3343eaea0f18291dc0a04a2beb65b83f074a48356ce8dddf6f554dc252f1fe3f\",\"sig\":\"53252567b5b6d0fd171b9cdd56f1be8f785070908f8211c899159aad07c98b4a394b501019f902abaa1b996ec62bd8ffbd6778a2f6d97e8e90782e0538267a38\"}"
+        ],
+        [
+          "bolt11",
+          "lnbc420n1p43p6k3pp5fxqksp9q6wzyq66vashq6758zfcccywqvw7qay0pkrdw54c3teashp52fjlz605z3v9e3wd04q5y47300as7p6mv40e6rh6cta46spuh8qssp5cfnuthkde2m2k0u9ygulffhv6cpxh4zawm3laes7p8cc2xlmdjvqm0r8w84l45a4hw6jd5v3aspskwrx2lcjrpqgfwnar2d6mwwawpk3qk0jlnrqpv6lwqpvh4euywtfas9svmp7sqrtef8k3pjdz8calycqx0w506"
+        ]
+      ],
+      "pubkey": "d381ef842e52c968b082d421e5d205c476f0483d2ab8ba52781b7a62e59042cc",
+      "id": "bd61161f07702729741114ce8b4bc5b5406327ffeac130de6ffc04d68c50a0fc",
+      "sig": "f3bb3003bc8ddeca8091fff889e181179f9954aefdb6908c148facbad58cf4a53fe4962bb2101af62d00b28a347ae59d8144548891966542da0854ce83aa7cf3"
+    }
+  ],
+  "resources": {
+    "https://sample.invalid/.well-known/lnurlp/ridge": [
+      "application/json",
+      "eyJhbGxvd3NOb3N0ciI6dHJ1ZSwibm9zdHJQdWJrZXkiOiJkMzgxZWY4NDJlNTJjOTY4YjA4MmQ0MjFlNWQyMDVjNDc2ZjA0ODNkMmFiOGJhNTI3ODFiN2E2MmU1OTA0MmNjIn0="
+    ],
+    "https://sample.invalid/.well-known/lnurlp/mira": [
+      "application/json",
+      "eyJhbGxvd3NOb3N0ciI6dHJ1ZSwibm9zdHJQdWJrZXkiOiJkMzgxZWY4NDJlNTJjOTY4YjA4MmQ0MjFlNWQyMDVjNDc2ZjA0ODNkMmFiOGJhNTI3ODFiN2E2MmU1OTA0MmNjIn0="
+    ]
+  }
+}
