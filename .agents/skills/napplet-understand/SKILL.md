@@ -17,6 +17,8 @@ Establish the smallest complete user journey, the meaningful failure cases, and 
 
 ## Record and confirm
 
+When saving a brief in the repository, use the napplet's feature branch so the brief travels with its implementation. Follow [Studio's pull request workflow](../napplet-studio/SKILL.md#one-pull-request-per-napplet).
+
 When repository work is in scope, update the guest's existing requirements document as decisions settle. For a new guest use `apps/<slug>/brief.md` and the [brief outline](assets/brief.md). For advice alone, keep the recap in chat. Preserve explicit decisions, observed facts and open questions separately. On resuming, read the record, summarize what is settled, and continue with the highest-impact open question.
 
 Challenge each acceptance example: could a builder tell, by observing the app, whether it passed? Include at least the main flow and a material failure when one exists. Recap in ordinary language what the first release promises, the limits and the examples. Mark the brief **Awaiting confirmation** when the only open item is the recap. Give the human an opportunity to correct it.

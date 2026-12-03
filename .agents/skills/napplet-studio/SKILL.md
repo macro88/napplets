@@ -7,6 +7,12 @@ description: Start or resume authoring a portable Nostr napplet in this workspac
 
 For a new idea, open [Napplet Understand](../napplet-understand/SKILL.md) first. Carry out its interview in this conversation. For an existing guest, read its current brief, source, release record and the user's request. Resume at the requested stage. Reopen Understand on the affected behavior when the requested outcome has changed. A request to discuss, verify, or prepare a release ends at that stage.
 
+## One pull request per napplet
+
+For each new napplet or update, create a feature branch from current `main` or resume the branch for that napplet's open PR. Commit its brief, implementation, tests and gallery changes on that branch as they are ready. Push the branch and open one PR into `main` for that napplet. Route all napplet changes through a PR.
+
+Before merging, verify that the [Playable gallery workflow](../../../.github/workflows/gallery.yml) ran on the PR's latest commit and its `build` job succeeded, along with any other required checks. Keep the PR open while results are missing or pending. If CI fails, fix it on the same branch and wait for CI again. Merge the commit that passed using GitHub's expected head SHA check (for example, `gh pr merge --match-head-commit <tested-sha>`). Signing and publication follow the user's release authorization.
+
 ## Design and build
 
 After Understand, read the [pinned upstream design skill](../../../studio/upstream/napplet-web/skills/napplet-design/SKILL.md) with the confirmed brief. Use its build spec as the handoff. During implementation read [build](../../../studio/upstream/napplet-web/skills/napplet-build/SKILL.md), [UI](../../../studio/upstream/napplet-web/skills/napplet-ui/SKILL.md) for interface work, and [SDK](../../../studio/upstream/napplet-web/skills/napplet-sdk/SKILL.md) when making shell calls. Read [interop](../../../studio/upstream/napplet-web/skills/napplet-interop/SKILL.md) for cross-guest behavior. For ports, icon work or migration, select the relevant specialist from the [pinned skill tree](../../../studio/upstream/napplet-web/skills/). Follow the agreed scope and the guest's installed API when upstream examples assume a newer SDK.

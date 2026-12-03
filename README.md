@@ -11,6 +11,10 @@ From this checkout, invoke `$napplet-studio` with an idea, for example “Help o
 
 [Studio workflow](.agents/skills/napplet-studio/SKILL.md) · [Understand interview](.agents/skills/napplet-understand/SKILL.md)
 
+### One pull request per napplet
+
+Give each new napplet or update its own feature branch and pull request into `main`. Keep the brief, code, tests and gallery changes for that napplet together. Merge only after the **Playable gallery** workflow's **build** job and any other required checks pass on the latest PR commit. Push fixes to the same branch and wait for fresh CI results after every change.
+
 ### Guest verification
 
 After the interview, Studio uses the [pinned upstream Napplet skills](studio/upstream/napplet-web/README.md) for design, SDK usage, implementation, interface layout, interoperability and conformance testing.
