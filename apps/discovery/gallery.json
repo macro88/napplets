@@ -1,0 +1,10 @@
+{
+  "title": "Discovery",
+  "description": "Browse a catalog of napplets, filter by interest, and inspect the release behind each listing.",
+  "preview": "discovery",
+  "category": "Directory",
+  "image": "discovery.png",
+  "bundledWith": [
+    "Hypergolic"
+  ]
+}

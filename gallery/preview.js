@@ -1,0 +1,74 @@
+function installDiscoveryHost(events) {
+  window.napplet = {
+    shell: { ready: async () => {} },
+    relay: {
+      async query(filters) {
+        const matches = new Map();
+        for (const filter of filters) {
+          const rows = events.filter(
+            (event) =>
+              filter.kinds.includes(event.kind) &&
+              (!filter.authors || filter.authors.includes(event.pubkey)) &&
+              event.created_at <= (filter.until ?? Infinity) &&
+              event.created_at >= (filter.since ?? 0),
+          );
+          rows.sort((a, b) => b.created_at - a.created_at);
+          for (const event of rows.slice(0, filter.limit ?? rows.length))
+            matches.set(event.id, { event });
+        }
+        return [...matches.values()];
+      },
+    },
+  };
+}
+
+// Only the repository-built Discovery preview uses this limited, offline host.
+async function launch(frame) {
+  const response = await fetch("guest.txt");
+  if (!response.ok) throw new Error("Could not load the preview");
+  const bytes = await response.arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const hash = Array.from(digest, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  if (hash !== frame.dataset.hash)
+    throw new Error("The preview failed its integrity check");
+
+  const sample = await fetch("sample.json");
+  if (!sample.ok) throw new Error("Could not load the sample catalog");
+  const events = await sample.json();
+  const setup =
+    "(" +
+    installDiscoveryHost.toString() +
+    ")(" +
+    JSON.stringify(events).replaceAll("<", "\\u003c") +
+    ");";
+  const policy =
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'";
+  const html = new TextDecoder().decode(bytes);
+  frame.srcdoc = html.replace(
+    "<head>",
+    () =>
+      '<head><meta http-equiv="Content-Security-Policy" content="' +
+      policy +
+      '"><script>' +
+      setup +
+      "</script>",
+  );
+}
+const frame = document.querySelector("iframe");
+if (frame)
+  launch(frame).catch((error) => {
+    document.querySelector("[role=status]").textContent = error.message;
+  });
+const copy = document.querySelector("[data-copy]");
+if (copy)
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(copy.dataset.copy);
+      copy.textContent = "Copied";
+    } catch {
+      document.querySelector("[role=status]").textContent =
+        "Select and copy the address shown below.";
+    }
+  });

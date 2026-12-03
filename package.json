@@ -2,5 +2,11 @@
   "name": "napplets",
   "private": true,
   "packageManager": "pnpm@10.34.5",
-  "engines": { "node": "24.20.0" }
+  "engines": {
+    "node": "24.20.0"
+  },
+  "scripts": {
+    "gallery:build": "node gallery/build.mjs",
+    "gallery:verify": "node gallery/verify.mjs"
+  }
 }

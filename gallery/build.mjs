@@ -1,0 +1,136 @@
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import {
+  digest,
+  KIND,
+  parsePublication,
+  verifySignedEvent,
+} from "../apps/discovery/src/catalog.ts";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const out = path.join(root, "gallery/dist");
+const read = (file) => readFile(path.join(root, file), "utf8");
+const escape = (s) =>
+  String(s).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+function page(title, base, body) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · Napplet Studio</title><link rel="stylesheet" href="${base}style.css"></head><body><header><a class="brand" href="${base}"><span class="mark" aria-hidden="true">✳</span> Napplet Studio</a><a href="https://github.com/macro88/napplets">Source on GitHub</a></header><main>${body}</main><script type="module" src="${base}preview.js"></script></body></html>`;
+}
+await rm(out, { force: true, recursive: true });
+await mkdir(out, { recursive: true });
+await cp(path.join(root, "gallery/assets"), path.join(out, "assets"), {
+  recursive: true,
+});
+for (const name of ["style.css", "preview.js"])
+  await cp(path.join(root, "gallery", name), path.join(out, name));
+const cards = [];
+const catalog = [];
+for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
+  const dir = "apps/" + slug;
+  const files = await readdir(path.join(root, dir));
+  if (!files.includes("gallery.json") && !files.includes("release.json"))
+    continue;
+  if (!/^[a-z0-9-]+$/.test(slug)) throw new Error("Invalid app slug");
+  const meta = files.includes("gallery.json")
+    ? JSON.parse(await read(dir + "/gallery.json"))
+    : {};
+  let release;
+  if (files.includes("release.json")) {
+    const signed = verifySignedEvent(
+      JSON.parse(await read(dir + "/release.json")),
+      { kinds: [KIND] },
+      Math.floor(Date.now() / 1000),
+    );
+    release = signed && parsePublication(signed);
+    if (!release) throw new Error("Invalid signed release for " + slug);
+  }
+  const title = escape(release?.title || meta.title || slug);
+  const description = escape(release?.description || meta.description || "");
+  const target = path.join(out, slug);
+  await mkdir(target);
+  let player = "";
+  if (release) {
+    const coord = [KIND, release.publisher, release.identifier].join(":");
+    const url =
+      "https://nostrocket.github.io/rocketshell/?napplet=" +
+      encodeURIComponent(coord);
+    await writeFile(
+      path.join(target, "release.json"),
+      JSON.stringify(release.signed.event, null, 2) + "\n",
+    );
+    player = `<a class="action" href="${escape(url)}">Try in RocketShell</a><details><summary>Release details</summary><p>Nostr address</p><code>${escape(release.address)}</code><p><button data-copy="${escape(release.address)}">Copy Nostr address</button></p><p>Reviewed event</p><code>${release.signed.event.id}</code><p>Artifact SHA-256</p><code>${release.artifactHash}</code></details>`;
+  }
+  if (slug === "discovery" && meta.preview === "discovery") {
+    execFileSync(process.execPath, ["build.mjs"], {
+      cwd: path.join(root, dir),
+      stdio: "inherit",
+    });
+    const bytes = await readFile(path.join(root, dir, "dist/index.html"));
+    await writeFile(path.join(target, "guest.txt"), bytes);
+    await cp(
+      path.join(root, "gallery/discovery-sample.json"),
+      path.join(target, "sample.json"),
+    );
+    player += `<p class="hint">Offline preview · Search three sample listings or open one to inspect its details.</p><iframe sandbox="allow-scripts" data-hash="${digest(bytes)}" title="Discovery preview"></iframe>`;
+  }
+  if (!player)
+    throw new Error("Missing signed release or supported preview for " + slug);
+  const bundledWith = meta.bundledWith ?? [];
+  const distribution = bundledWith.length
+    ? '<p class="distribution">Bundled with ' +
+      bundledWith.map(escape).join(", ") +
+      "</p>"
+    : "";
+  catalog.push({
+    slug,
+    bundledWith,
+    release: release
+      ? {
+          address: release.address,
+          eventId: release.signed.event.id,
+          artifactHash: release.artifactHash,
+          manifest: slug + "/release.json",
+        }
+      : null,
+  });
+  const category = escape(meta.category || "Napplet");
+  const state = release ? "Published release" : "Studio preview";
+  if (meta.image) {
+    if (path.basename(meta.image) !== meta.image)
+      throw new Error("Invalid screenshot path for " + slug);
+    await readFile(path.join(out, "assets", meta.image));
+  }
+  const image = meta.image
+    ? `<img src="assets/${encodeURIComponent(meta.image)}" alt="${title} interface" width="640" height="420">`
+    : "";
+  cards.push(
+    `<article><div class="art">${image}</div><div class="info"><p class="label">${category} <span> / </span> ${state}</p><h2>${title}</h2><p>${description}</p><a class="action" href="${slug}/">Try ${title}</a></div></article>`,
+  );
+  await writeFile(
+    path.join(target, "index.html"),
+    page(
+      title,
+      "../",
+      `<a class="back" href="../">All napplets</a><p class="label">${category} / ${state}</p><h1>${title}</h1>${distribution}${player}<p role="status"></p>`,
+    ),
+  );
+}
+await writeFile(
+  path.join(out, "index.html"),
+  page(
+    "Playground",
+    "./",
+    `<section class="intro"><h1>Playground<span>.</span></h1><p>Open a napplet and try it in your browser.</p></section>${cards.join("")}`,
+  ),
+);
+await writeFile(
+  path.join(out, "catalog.json"),
+  JSON.stringify(catalog, null, 2) + "\n",
+);
