@@ -2,6 +2,10 @@
 
 Browse, search and inspect signed named Napplet publications. The guest reads the shell’s Network relays and can ask Hypergolic to open the exact release shown through native review.
 
+## Try Discovery
+
+[Open Discovery in the playground](https://macro88.github.io/napplets/discovery/), search for **Orbit**, and open **Orbit Tiles** to inspect its publication. The browser preview uses three sample listings and works without an account. Hypergolic ships a bundled copy that reads real relay data. A standalone signed release address has yet to be published.
+
 ## Build and verify
 
 From the workspace root, use Node.js 24.20.0 and pnpm 10.34.5.
@@ -10,9 +14,10 @@ From the workspace root, use Node.js 24.20.0 and pnpm 10.34.5.
 pnpm install --frozen-lockfile
 pnpm --filter @napplets/discovery exec playwright install chromium webkit
 pnpm --filter @napplets/discovery verify
+pnpm exec napplet-conformance apps/discovery/dist
 ```
 
-The build writes one unsigned `dist/index.html` and prints its size and SHA-256. The artifact includes its runtime license notices. The browser tests inject a test shell and signed fixtures. The shipped directory reads from the active shell.
+The build writes one unsigned `dist/index.html` and prints its size and SHA-256. The artifact includes its runtime license notices. The browser tests inject a test shell and signed fixtures. The shipped directory reads from the active shell. Browser tests exercise Chromium and WebKit. Upstream conformance runs the built artifact in a sandboxed Chromium reference shell. Its unsigned run covers boot, wire messages, forbidden globals and missing capabilities. Signed-manifest checks need an actual release event. The runner reports lifecycle teardown as unmeasured.
 
 ## Guest contracts
 

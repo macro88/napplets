@@ -72,10 +72,12 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
     player = `<a class="action" href="${escape(url)}">Try in RocketShell</a><details><summary>Release details</summary><p>Nostr address</p><code>${escape(release.address)}</code><p><button data-copy="${escape(release.address)}">Copy Nostr address</button></p><p>Reviewed event</p><code>${release.signed.event.id}</code><p>Artifact SHA-256</p><code>${release.artifactHash}</code></details>`;
   }
   if (slug === "discovery" && meta.preview === "discovery") {
-    execFileSync(process.execPath, ["build.mjs"], {
-      cwd: path.join(root, dir),
-      stdio: "inherit",
-    });
+    if (!process.argv.includes("--use-built-guests")) {
+      execFileSync(process.execPath, ["build.mjs"], {
+        cwd: path.join(root, dir),
+        stdio: "inherit",
+      });
+    }
     const bytes = await readFile(path.join(root, dir, "dist/index.html"));
     await writeFile(path.join(target, "guest.txt"), bytes);
     await cp(

@@ -19,8 +19,15 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm gallery:build
-      - run: pnpm --filter @napplets/discovery exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: pnpm guests:verify
+      - name: Report guest source quality
+        run: pnpm guests:quality "$RUNNER_TEMP/guest-quality.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guest-source-quality
+          path: ${{ runner.temp }}/guest-quality.json
+      - run: pnpm gallery:build --use-built-guests
       - run: pnpm gallery:verify
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

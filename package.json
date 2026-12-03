@@ -7,6 +7,13 @@
   },
   "scripts": {
     "gallery:build": "node gallery/build.mjs",
-    "gallery:verify": "node gallery/verify.mjs"
+    "gallery:verify": "node gallery/verify.mjs",
+    "guests:verify": "node studio/scripts/verify-guests.mjs",
+    "guests:quality": "node studio/scripts/guest-quality.mjs"
+  },
+  "devDependencies": {
+    "@napplet/conformance-cli": "0.7.8",
+    "aislop": "0.16.0",
+    "playwright": "1.63.0"
   }
 }

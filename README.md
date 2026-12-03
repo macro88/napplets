@@ -10,6 +10,23 @@ From this checkout, invoke `$napplet-studio` with an idea, for example “Help o
 
 [Studio workflow](.agents/skills/napplet-studio/SKILL.md) · [Understand interview](.agents/skills/napplet-understand/SKILL.md)
 
+### Guest verification
+
+After the interview, Studio uses the [pinned upstream Napplet skills](studio/upstream/napplet-web/README.md) for design, SDK usage, implementation, interface layout, interoperability and conformance testing.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium webkit
+pnpm guests:verify
+pnpm guests:quality
+```
+
+Each package under `apps/` owns a README and a `verify` script that builds `dist/index.html`. Studio runs that script, then the pinned upstream conformance CLI against the built directory. A guest using React also declares an exact `react-doctor` dev dependency and a `quality:react` script. Discovery uses plain TypeScript. CI runs these checks before deploying the playground.
+
+For a release candidate, run `pnpm exec napplet-conformance apps/<slug>/dist --manifest <signed-event.json>` against the matching current-format release bytes. Keep the signed release check separate from subsequent development builds. The guest README should tell readers how to use the app, what capabilities it needs, how to verify a build and where the signed release or preview is available.
+
+AISlop scans authored guest code from the workspace root, with the lockfile in scope. Its diagnostics are advisory. CI prints engine coverage and saves the JSON report as `guest-source-quality`. The initial Discovery baseline covered 13 files with four warnings: a redundant spread, the size of `main.ts`, the build script printing the artifact digest, and malformed server hints returning false. Review the last two in their intended contexts. For a local JSON report, pass an output filename to `pnpm guests:quality`.
+
 ## Playable gallery
 
 [Open the playground](https://macro88.github.io/napplets/). With the repository's pinned Node and pnpm versions, run `pnpm install --frozen-lockfile`, `pnpm gallery:build`, then serve `gallery/dist/` with a local static server. Run `pnpm --filter @napplets/discovery exec playwright install chromium` and `pnpm gallery:verify` for the desktop and mobile smoke test. CI builds and tests pull requests and deploys main to GitHub Pages.
