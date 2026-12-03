@@ -4,6 +4,12 @@ This pnpm workspace holds independently buildable Napplet guests. Each app keeps
 
 - [Discovery catalog](apps/discovery/README.md)
 
+## Napplet Studio
+
+From this checkout, invoke `$napplet-studio` with an idea, for example “Help our running group save routes and share them later.” Studio begins new guests with a focused interview, records acceptance examples in the guest brief, and asks you to confirm its understanding before design. Use `$napplet-understand` for the interview alone. To resume, name the guest and the stage you want to work on.
+
+[Studio workflow](.agents/skills/napplet-studio/SKILL.md) · [Understand interview](.agents/skills/napplet-understand/SKILL.md)
+
 ## Playable gallery
 
 [Open the playground](https://macro88.github.io/napplets/). With the repository's pinned Node and pnpm versions, run `pnpm install --frozen-lockfile`, `pnpm gallery:build`, then serve `gallery/dist/` with a local static server. Run `pnpm --filter @napplets/discovery exec playwright install chromium` and `pnpm gallery:verify` for the desktop and mobile smoke test. CI builds and tests pull requests and deploys main to GitHub Pages.

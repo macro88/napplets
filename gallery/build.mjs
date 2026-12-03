@@ -20,6 +20,10 @@ const escape = (s) =>
         c
       ],
   );
+const viewSwitch = `<fieldset class="view-switch" hidden><legend>View</legend>
+  <label><input type="radio" name="view" value="mobile">Mobile</label>
+  <label><input type="radio" name="view" value="desktop">Desktop</label>
+</fieldset>`;
 function page(title, base, body) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · Napplet Studio</title><link rel="stylesheet" href="${base}style.css"></head><body><header><a class="brand" href="${base}"><span class="mark" aria-hidden="true">✳</span> Napplet Studio</a><a href="https://github.com/macro88/napplets">Source on GitHub</a></header><main>${body}</main><script type="module" src="${base}preview.js"></script></body></html>`;
 }
@@ -78,7 +82,7 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
       path.join(root, "gallery/discovery-sample.json"),
       path.join(target, "sample.json"),
     );
-    player += `<p class="hint">Offline preview · Search three sample listings or open one to inspect its details.</p><iframe sandbox="allow-scripts" data-hash="${digest(bytes)}" title="Discovery preview"></iframe>`;
+    player += `<p class="hint">Offline preview · Search three sample listings or open one to inspect its details.</p>${viewSwitch}<div class="player-port"><iframe sandbox="allow-scripts" data-hash="${digest(bytes)}" title="Discovery preview"></iframe></div>`;
   }
   if (!player)
     throw new Error("Missing signed release or supported preview for " + slug);
@@ -108,7 +112,7 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
     await readFile(path.join(out, "assets", meta.image));
   }
   const image = meta.image
-    ? `<img src="assets/${encodeURIComponent(meta.image)}" alt="${title} interface" width="640" height="420">`
+    ? `<img loading="lazy" src="assets/${encodeURIComponent(meta.image)}" alt="${title} interface" width="640" height="420">`
     : "";
   cards.push(
     `<article><div class="art">${image}</div><div class="info"><p class="label">${category} <span> / </span> ${state}</p><h2>${title}</h2><p>${description}</p><a class="action" href="${slug}/">Try ${title}</a></div></article>`,
@@ -127,7 +131,7 @@ await writeFile(
   page(
     "Playground",
     "./",
-    `<section class="intro"><h1>Playground<span>.</span></h1><p>Open a napplet and try it in your browser.</p></section>${cards.join("")}`,
+    `<section class="intro"><h1>Playground<span>.</span></h1><p>Open a napplet and try it in your browser.</p></section><div class="catalog-bar"><p>${cards.length} ${cards.length === 1 ? "napplet" : "napplets"}</p>${viewSwitch}</div><div class="cards">${cards.join("")}</div>`,
   ),
 );
 await writeFile(

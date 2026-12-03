@@ -57,73 +57,171 @@ main {
   padding: clamp(1.8rem, 5vw, 4.2rem) 0 4rem;
 }
 .intro {
-  margin-bottom: 2.5rem;
+  margin-bottom: 1.6rem;
 }
 .label {
   font:
-    600 0.86rem/1.5 ui-monospace,
+    600 0.875rem/1.45 ui-monospace,
     monospace;
-  letter-spacing: 0.045em;
   color: var(--mint);
-  margin: 0 0 0.7rem;
+  margin: 0 0 0.35rem;
 }
 .label span {
   color: #819184;
 }
 h1,
 h2 {
-  line-height: 1.04;
-  letter-spacing: -0.055em;
+  line-height: 1.07;
+  letter-spacing: -0.04em;
   margin: 0;
 }
 h1 {
-  font-size: clamp(3.1rem, 8vw, 6rem);
+  font-size: clamp(2.5rem, 6vw, 4rem);
 }
 h1 span {
   color: var(--mint);
 }
 h2 {
-  font-size: clamp(2.3rem, 5vw, 4rem);
+  font-size: 1.4rem;
+  overflow-wrap: anywhere;
 }
-.intro > p:last-child,
+.intro p,
 .info > p:not(.label) {
   color: #c3cbc7;
-  font-size: 1.12rem;
-  max-width: 34em;
 }
-article {
+.catalog-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-top: 1px solid var(--line);
+  padding: 0.75rem 0;
+}
+.catalog-bar p {
+  margin: 0;
+}
+.view-switch {
+  display: inline-flex;
+  margin: 0;
   border: 1px solid var(--line);
-  display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  background: #1d2327;
-  border-radius: 1.25rem;
+  padding: 0.15rem;
+  border-radius: 0.6rem;
+}
+.view-switch[hidden] {
+  display: none;
+}
+.view-switch legend,
+.view-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  margin: 1.5rem 0;
+  clip-path: inset(50%);
 }
-.info {
-  align-self: center;
-  padding: clamp(1.6rem, 4vw, 3.5rem);
-}
-.art {
-  min-height: 15rem;
+.view-switch label {
   display: grid;
   place-items: center;
-  padding: 8%;
-  background-color: #b0cdb7;
-  background-image:
-    linear-gradient(#769d823b 1px, transparent 1px),
-    linear-gradient(90deg, #769d823b 1px, transparent 1px);
-  background-size: 24px 24px;
+  min-height: 2.75rem;
+  padding-inline: 0.9rem;
+  border-radius: 0.4rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.view-switch label:has(:checked) {
+  background: var(--mint);
+  color: #162217;
+}
+.view-switch label:focus-within {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.85rem;
+}
+article {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #1d2327;
+  border-radius: 0.7rem;
+  overflow: hidden;
+}
+.info {
+  padding: 0.9rem;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.info > p:not(.label) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  margin: 0.5rem 0 0.9rem;
+}
+.info .action {
+  margin-top: auto;
+  font-size: 0.9rem;
+  padding: 0.5rem 0.8rem;
+  min-height: 2.75rem;
+}
+.art {
+  height: 6rem;
+  overflow: hidden;
+  display: grid;
+  place-items: start center;
+  padding: 0.7rem 12% 0;
+  background: #b0cdb7;
 }
 .art img {
-  display: block;
   width: 100%;
   height: auto;
-  border-radius: 0.5rem;
-  box-shadow: 0 12px 26px #1b392b38;
+  display: block;
+  border-radius: 0.3rem 0.3rem 0 0;
 }
 .art:empty {
-  min-height: 6rem;
+  display: none;
+}
+html[data-view="mobile"] .cards {
+  max-width: 26rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin-inline: auto;
+}
+html[data-view="mobile"] article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+html[data-view="mobile"] .art:not(:empty) {
+  width: 4.75rem;
+  height: 100%;
+  padding: 0;
+  place-items: center;
+}
+html[data-view="mobile"] .art:empty + .info {
+  grid-column: 1/-1;
+}
+html[data-view="mobile"] .art img {
+  border-radius: 0;
+}
+.player-port {
+  overflow-x: auto;
+  margin-top: 0.75rem;
+}
+.player-port iframe {
+  display: block;
+}
+html[data-view="mobile"] iframe {
+  width: min(100%, 390px);
+  margin-inline: auto;
+}
+html[data-view="desktop"] iframe {
+  min-width: 960px;
 }
 .action,
 button {
@@ -170,18 +268,14 @@ h1 + .action {
   margin-top: 1.5rem;
 }
 @media (max-width: 640px) {
-  article {
-    grid-template-columns: 1fr;
+  html[data-view="desktop"] .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .art {
-    min-height: 0;
-    padding: 6%;
+  html[data-view="desktop"] .info {
+    padding: 0.7rem;
   }
-  .intro {
-    margin-bottom: 1.5rem;
-  }
-  .info {
-    padding: 1.5rem;
+  .label {
+    font-size: 0.81rem;
   }
   header {
     min-height: 4rem;

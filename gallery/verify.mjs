@@ -58,12 +58,43 @@ try {
         fullPage: true,
       });
   };
+  const chooseView = (name) => page.getByText(name, { exact: true }).click();
+  const selected = (name) =>
+    page.getByRole("radio", { name, exact: true }).isChecked();
+  assert(await selected("Desktop"));
   await shot("gallery");
+  // Populate only this browser DOM to exercise the production CSS at catalog scale.
+  const layout = await page.evaluate(() => {
+    const grid = document.querySelector(".cards");
+    const more = Array.from({ length: 54 }, () =>
+      grid.firstElementChild.cloneNode(true),
+    );
+    grid.append(...more);
+    const columns =
+      getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+    const cardWidth = more[0].getBoundingClientRect().width;
+    more.forEach((card) => card.remove());
+    return { columns, cardWidth };
+  });
+  assert(layout.columns >= 4 && layout.cardWidth < 320);
+  await chooseView("Mobile");
+  assert(await selected("Mobile"));
+  await shot("gallery-mobile-view");
   await page.getByRole("link", { name: "Try Discovery", exact: true }).click();
   const frame = page.frameLocator("iframe");
   await frame
     .getByRole("button", { name: "Details for Orbit Tiles" })
     .waitFor();
+  assert(await selected("Mobile"));
+  const playerWidth = () =>
+    page.locator("iframe").evaluate((el) => el.clientWidth);
+  assert((await playerWidth()) <= 390);
+  await shot("player-mobile-view");
+  await frame.getByRole("searchbox").fill("Orbit");
+  await chooseView("Desktop");
+  assert((await playerWidth()) >= 950);
+  assert.equal(await frame.getByRole("searchbox").inputValue(), "Orbit");
+  await frame.getByRole("searchbox").fill("");
   if (process.env.GALLERY_ART) {
     const element = page.locator("iframe");
     await element.evaluate((el) => {
@@ -87,6 +118,8 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
+  assert(await selected("Desktop"));
+  await chooseView("Mobile");
   await shot("mobile");
   await page.getByRole("link", { name: "Try Discovery", exact: true }).click();
   await frame

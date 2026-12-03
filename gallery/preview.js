@@ -72,3 +72,31 @@ if (copy)
         "Select and copy the address shown below.";
     }
   });
+
+const picker = document.querySelector(".view-switch");
+if (picker) {
+  const device = matchMedia("(max-width: 640px)");
+  const key = "napplet-studio:view";
+  let preference;
+  try {
+    preference = sessionStorage.getItem(key);
+  } catch {}
+  function applyView() {
+    const automatic = device.matches ? "mobile" : "desktop";
+    const view = ["mobile", "desktop"].includes(preference)
+      ? preference
+      : automatic;
+    document.documentElement.dataset.view = view;
+    picker.querySelector(`input[value="${view}"]`).checked = true;
+  }
+  picker.addEventListener("change", (event) => {
+    preference = event.target.value;
+    try {
+      sessionStorage.setItem(key, preference);
+    } catch {}
+    applyView();
+  });
+  device.addEventListener("change", applyView);
+  applyView();
+  picker.hidden = false;
+}
