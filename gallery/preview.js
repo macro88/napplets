@@ -1,5 +1,7 @@
 import { installProfileHost, samplePhotos } from "./profile-host.js";
 
+import { installRoomChatHost } from "./room-chat-host.js";
+
 function installDiscoveryHost(events) {
   window.napplet = {
     shell: { ready: async () => {} },
@@ -41,9 +43,10 @@ async function launch(frame) {
   const events = await sample.json();
   const profile = frame.dataset.preview === "profile";
   if (profile) Object.assign(events.resources, await samplePhotos());
+  const previewHost = profile ? installProfileHost : frame.dataset.preview === "nearby-group-chat" ? installRoomChatHost : installDiscoveryHost;
   const setup =
     "(" +
-    (profile ? installProfileHost : installDiscoveryHost).toString() +
+    previewHost.toString() +
     ")(" +
     JSON.stringify(events).replaceAll("<", "\\u003c") +
     ");";
@@ -61,6 +64,10 @@ async function launch(frame) {
   );
 }
 const frame = document.querySelector("iframe");
+const demoChat = document.querySelector("#demo-chat-connected");
+demoChat?.addEventListener("change", () => {
+  frame.contentWindow.postMessage({type:"room-chat-demo-physics",connected:demoChat.checked},"*");
+});
 const demoProfile = document.querySelector("#demo-profile");
 if (demoProfile) {
   window.addEventListener("message", (event) => {

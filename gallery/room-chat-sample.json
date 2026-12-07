@@ -1,0 +1,18 @@
+{
+  "rooms": [
+    {"id":"physics","name":"Physics lab","reachable":3},
+    {"id":"cabin","name":"Cabin 12","reachable":2},
+    {"id":"studio","name":"Studio table","reachable":0},
+    {"id":"coast","name":"Coastal walk","reachable":1},
+    {"id":"nearby","name":"Nearby","reachable":0}
+  ],
+  "messages": [
+    ["physics","Ben Park","Does anyone have the page for the refraction diagram?",29],
+    ["physics","You","I have the workbook here.",27],
+    ["physics","Mira Vale","Page 12. The second diagram is the one we need.",24],
+    ["physics","Ben Park","Got it, thanks Mira.",22],
+    ["cabin","Jo Lin","I saved a seat by the window.",25],
+    ["studio","Inez","The prints are drying on the back table.",56],
+    ["coast","Sam","Meet at the old ferry steps?",93]
+  ]
+}
