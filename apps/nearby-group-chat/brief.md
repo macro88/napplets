@@ -1,6 +1,6 @@
 # Nearby group chat
 
-**Status** — Clarifying. Working title.
+**Status** — Ready for design. Matt confirmed the full first-release recap and requested design and build on 7 December 2026. Product title: Room Chat.
 
 ## First release
 
@@ -17,7 +17,7 @@ A student starts a room for classmates. With Wi-Fi and cellular data off, nearby
 - The “v0.5.0 UI” chat and the Hypergolic brand book select Two Horizons for dark appearance and Coast Journal for light. Use warm charcoal and sea-glass in dark mode, warm paper and deep teal in light mode, softly rounded controls, readable type and fine dividers.
 - Hypergolic's v0.5.0 development source at `c4e7f23d` lets a guest list neighborhoods and request shell-reviewed creation and invitations. The shell owns Bluetooth permissions, pairing and incoming invitations. See `src/neighbor/guest-operations.ts` and `docs/nap-support.md` in the Hypergolic repository.
 
-## Acceptance examples to confirm
+## Acceptance examples
 
 - With “Physics” and “Flight” in the shell, and zero reachable peers in “Flight”, the student sees both rooms and can open either. When the shell also lists “nearby”, a third row opens that conversation. Leaving “Physics” in the shell removes its row from the list.
 - While the student is looking at the room list, the last reachable classmate in “Physics” goes out of range. The green “1 reachable” changes to “None reachable” in the same row. When that device reconnects, “1 reachable” returns with its green dot. Both states are distinguishable from the text alone.
@@ -27,6 +27,12 @@ A student starts a room for classmates. With Wi-Fi and cellular data off, nearby
 
 ## Handoff
 
-Proposed delivery rule: once Hypergolic confirms a peer accepted the event for that room, retire the pending send and retain the message in the conversation. The sender tracks one outgoing message. A neighbourhood exposes direct peers and has no complete membership roster. A room acknowledgement cannot establish who else received or read it. Keep the message identity stable across retries so receiving the same message twice creates one bubble. [NAP-NEIGHBOR scope and delivery semantics](https://github.com/napplet/naps/blob/7b81774ae8d0ab5c8dc66778d5fe0aae3b4005c3/naps/NAP-NEIGHBOR.md#non-goals)
+Delivery rule: once Hypergolic confirms a peer accepted the event for that room, retire the pending send and retain the message in the conversation. The sender tracks one outgoing message. A neighbourhood exposes direct peers and has no complete membership roster. A room acknowledgement cannot establish who else received or read it. Keep the message identity stable across retries so receiving the same message twice creates one bubble. [NAP-NEIGHBOR scope and delivery semantics](https://github.com/napplet/naps/blob/7b81774ae8d0ab5c8dc66778d5fe0aae3b4005c3/naps/NAP-NEIGHBOR.md#non-goals)
 
-Next decision for Matt — if a classmate opens “Physics” after the exchange, should the room retrieve recent messages still available from a reachable phone? Room history and peer forwarding can help late arrivals catch up. The draft gives no guarantee that a copy will still be available.
+Matt confirmed late-arrival catch-up. If Mira leaves after Ben receives “Page 12”, Jo can open Physics later and see it from Ben when his reachable phone permits history reads. Jo sees one copy even if several phones provide it. When no reachable phone holds a shareable copy, the app shows the history actually available.
+
+## Build spec
+
+Build one portable group-text guest, `nearby-group-chat`. Require Neighbor for the room list, Identity for authorship, Storage for the durable queue and Outbox for room-scoped reads and reviewed publishes. Theme is optional. The system appearance supplies a fallback. Use the named room address only as a routing option. A closed or refused review leaves the text recoverable.
+
+Start with a list on phones and a list beside the conversation on wide frames. Give each room a small landscape medallion, a name, a last-message preview and a reachable count. Keep the composer in reach below the scrolling conversation. Use warm charcoal, sea-glass and cream for Two Horizons and warm paper, deep teal and charcoal for Coast Journal. The primary action is Send. Tapping the room header reveals sharing details.

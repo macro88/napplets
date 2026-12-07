@@ -29,6 +29,14 @@ jobs:
           path: |
             apps/profile/dist/index.html
             apps/profile/dist/.nip5a-manifest.json
+      - name: Retain unsigned Room Chat candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-chat-unsigned
+          include-hidden-files: true
+          path: |
+            apps/nearby-group-chat/dist/index.html
+            apps/nearby-group-chat/dist/.nip5a-manifest.json
       - name: Report guest source quality
         run: pnpm guests:quality "$RUNNER_TEMP/guest-quality.json"
       - uses: actions/upload-artifact@v4
