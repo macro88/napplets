@@ -21,6 +21,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
       - run: pnpm guests:verify
+      - name: Retain unsigned Discover candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: discover-unsigned
+          include-hidden-files: true
+          path: |
+            apps/discovery/dist/index.html
+            apps/discovery/dist/.nip5a-manifest.json
       - name: Retain unsigned Profile candidate
         uses: actions/upload-artifact@v4
         with:

@@ -6,6 +6,7 @@ import type { NostrFilter } from '@napplet/sdk';
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const DOMAIN = /^[a-z][a-z0-9-]{0,63}$/;
+const MEDIA_TYPE = /^([a-z0-9!#$%&'*+.^_`|~-]+\/[a-z0-9!#$%&'*+.^_`|~-]+)(?:[ \t]*;[ \t]*[a-z0-9!#$%&'*+.^_`|~-]+=(?:[a-z0-9!#$%&'*+.^_`|~-]+|"(?:[^"\\\r\n]|\\[^\r\n])*"))*$/i;
 const MAX_EVENT_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
 export const KIND = 35129;
@@ -21,7 +22,7 @@ const topicsByCategory: Record<Category, ReadonlySet<string>> = {
 const MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export type ImageMime = typeof MIMES[number];
 export const isImageMime = (mime: string): mime is ImageMime => MIMES.some(item => item === mime);
-export type Media = { hash: string; mime?: ImageMime; alt?: string };
+export type Media = { hash: string; mime?: ImageMime; alt?: string; servers?: string[] };
 
 export type VerifiedEvent = { event: Event; bytes: number };
 export type Publication = {
@@ -117,9 +118,10 @@ function screenshotTag(tag: string[]): Media | undefined {
   const singleton = (key: string) => fields.get(key)?.length === 1 ? fields.get(key)?.[0] : undefined;
   const hash = singleton('x');
   if (!hash || !HEX64.test(hash)) return;
-  const mime = singleton('m');
-  if (mime && /^image\/[a-z0-9.+-]+$/i.test(mime) && !isImageMime(mime)) return;
-  return { hash, mime: mime && isImageMime(mime) ? mime : undefined, alt: displayText(singleton('alt') ?? '', 240) };
+  // Ignore malformed optional fields. A valid declaration must agree with the decoded raster.
+  const declared = MEDIA_TYPE.exec(singleton('m') ?? '')?.[1]?.toLowerCase();
+  if (declared && !isImageMime(declared)) return;
+  return { hash, mime: declared && isImageMime(declared) ? declared : undefined, alt: displayText(singleton('alt') ?? '', 240) };
 }
 
 function validServerHints(tags: string[][]): boolean {
@@ -136,11 +138,18 @@ function validServerHints(tags: string[][]): boolean {
         !labels.every(label => /^(?=.{1,63}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label)) ||
         origins.has(url.origin)) return false;
       origins.add(url.origin);
-    } catch {
-      return false;
+    } catch (error) {
+      if (error instanceof TypeError) return false; // URL rejected a malformed signed server hint.
+      throw error;
     }
   }
   return true;
+}
+
+export function validIdentifier(value: string): boolean {
+  return value.length > 0 && value.length <= 255 && value.trim() === value &&
+    !/[\u0000-\u001f\u007f]/.test(value) && encoder.encode(value).length <= 255 &&
+    new TextDecoder().decode(encoder.encode(value)) === value;
 }
 
 export function parsePublication(signed: VerifiedEvent): Publication | undefined {
@@ -148,11 +157,8 @@ export function parsePublication(signed: VerifiedEvent): Publication | undefined
   if (event.kind !== KIND) return;
   const tags = (name: string) => event.tags.filter(tag => tag[0] === name);
   const identifier = tags('d')[0]?.[1];
-  if (!identifier || identifier.trim() !== identifier || /[\u0000-\u001f\u007f]/.test(identifier) ||
-    encoder.encode(identifier).length > 255 || tags('d').length !== 1 || tags('d')[0]!.length !== 2 ||
-    !validServerHints(tags('server'))) return;
-  // NIP-19 encodes UTF-8. Reject an unpaired surrogate that would alter the exact coordinate.
-  if (new TextDecoder().decode(encoder.encode(identifier)) !== identifier) return;
+  if (!identifier || !validIdentifier(identifier) || tags('d').length !== 1 ||
+    tags('d')[0]!.length !== 2 || !validServerHints(tags('server'))) return;
   const path = tags('path');
   const hashes = tags('x');
   let format: ManifestFormat;
@@ -195,16 +201,18 @@ export function parsePublication(signed: VerifiedEvent): Publication | undefined
     for (const tag of tags('screenshot')) {
       const descriptor = screenshotTag(tag);
       if (descriptor) screenshots.push(descriptor);
-      if (screenshots.length === 4) break;
     }
   }
+  // Only validated origins from this signed publication accompany its artwork.
+  const servers = tags('server').map(tag => new URL(tag[1]!).origin);
+  const icon = iconTag(tags('icon'));
   return {
     signed, identifier, format, artifactHash, description, required, optional, topics: [...topics], categories,
     title: optionalText(tags('title'), 150) || displayText(identifier, 150) || 'Untitled Napplet',
     publisher: event.pubkey, npub: npubEncode(event.pubkey),
     address: naddrEncode({ kind: KIND, pubkey: event.pubkey, identifier }),
-    icon: iconTag(tags('icon')),
-    screenshots,
+    icon: icon && { ...icon, ...(servers.length && { servers }) },
+    screenshots: screenshots.map(media => ({ ...media, ...(servers.length && { servers }) })),
   };
 }
 

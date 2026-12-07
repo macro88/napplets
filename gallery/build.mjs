@@ -99,12 +99,18 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
       await cp(path.join(root, "gallery/room-chat-sample.json"), path.join(target, "sample.json"));
       player += '<p class="hint">Sample rooms and messages. Disconnect Physics lab to try queueing a message, then reconnect to send it.</p><label class="demo-account"><input id="demo-chat-connected" type="checkbox" checked> Physics lab connected</label>';
     } else {
-      await cp(
-        path.join(root, "gallery/discovery-sample.json"),
-        path.join(target, "sample.json"),
-      );
+      const events = JSON.parse(await read("gallery/discovery-sample.json"));
+      const resources = {};
+      const artwork = path.join(root, "gallery/discovery-art");
+      for (const name of await readdir(artwork)) {
+        const image = await readFile(path.join(artwork, name));
+        const url = "https://media.example.org/" + digest(image);
+        resources[url] = [name.endsWith(".png") ? "image/png" : "image/jpeg", image.toString("base64")];
+      }
+      await writeFile(path.join(target, "sample.json"), JSON.stringify({ events, resources }));
+      await cp(path.join(root, dir, "dist/.nip5a-manifest.json"), path.join(target, "unsigned-manifest.json"));
       player +=
-        '<p class="hint">Offline preview · Search three sample listings or open one to inspect its details.</p>';
+        '<p class="hint">Offline preview · Browse sample recommendations, search the catalog or inspect a publication.</p>';
     }
     player += `${viewSwitch}<div class="player-port"><iframe sandbox="allow-scripts" data-preview="${slug}" data-hash="${digest(bytes)}" title="${title} preview"></iframe></div>`;
   }
