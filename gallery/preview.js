@@ -2,9 +2,17 @@ import { installProfileHost, samplePhotos } from "./profile-host.js";
 
 import { installRoomChatHost } from "./room-chat-host.js";
 
-function installDiscoveryHost(events) {
+function installDiscoveryHost({ events, resources }) {
   window.napplet = {
     shell: { ready: async () => {} },
+    resource: {
+      async bytes(url) {
+        const sample = resources[url];
+        if (!sample) throw Error("Artwork is outside the sample catalog");
+        const [type, data] = sample;
+        return new Blob([Uint8Array.from(atob(data), char => char.charCodeAt(0))], { type });
+      },
+    },
     relay: {
       async query(filters) {
         const matches = new Map();
@@ -13,6 +21,7 @@ function installDiscoveryHost(events) {
             (event) =>
               filter.kinds.includes(event.kind) &&
               (!filter.authors || filter.authors.includes(event.pubkey)) &&
+              (!filter["#d"] || event.tags.some(tag => tag[0] === "d" && filter["#d"].includes(tag[1]))) &&
               event.created_at <= (filter.until ?? Infinity) &&
               event.created_at >= (filter.since ?? 0),
           );
@@ -51,7 +60,7 @@ async function launch(frame) {
     JSON.stringify(events).replaceAll("<", "\\u003c") +
     ");";
   const policy =
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; form-action 'none'; base-uri 'none'";
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob:; form-action 'none'; base-uri 'none'";
   const html = new TextDecoder().decode(bytes);
   frame.srcdoc = html.replace(
     "<head>",

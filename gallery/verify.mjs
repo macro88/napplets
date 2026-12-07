@@ -82,6 +82,13 @@ try {
   await shot("gallery-mobile-view");
   await page.getByRole("link", { name: "Try Discovery", exact: true }).click();
   const frame = page.frameLocator("iframe");
+  await frame.locator(".community-cover img").waitFor();
+  const preview = page.locator("iframe");
+  const hash = await preview.getAttribute("data-hash");
+  const candidate = await (await page.request.get(new URL("unsigned-manifest.json", page.url()).href)).json();
+  assert(candidate.tags.some(([key, value]) => key === "d" && value === "napplet-discovery"));
+  assert(candidate.tags.some(([key, value]) => key === "x" && value === hash));
+
   await frame
     .getByRole("button", { name: "Details for Orbit Tiles" })
     .waitFor();

@@ -76,5 +76,143 @@
     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
     "id": "9ea5240dca466df7bdf98e72fa99852724e816700c93bec60c3cabf27cb6f832",
     "sig": "df591507c99897b440eb4272c02f6a630f2cc3923eda9035f48f2f26976ea0e3c08c58fe6ed8063c0156c2cc25fa7621b1cf442b1a69abbe5de594b0b296a29a"
+  },
+  {
+    "kind": 35129,
+    "created_at": 1796601600,
+    "content": "Explore a Nostr profile.",
+    "tags": [
+      [
+        "d",
+        "profile"
+      ],
+      [
+        "title",
+        "Profile"
+      ],
+      [
+        "x",
+        "4444444444444444444444444444444444444444444444444444444444444444"
+      ],
+      [
+        "t",
+        "tool"
+      ],
+      [
+        "R",
+        "relay"
+      ],
+      [
+        "O",
+        "resource"
+      ],
+      [
+        "server",
+        "https://media.example.org"
+      ],
+      [
+        "icon",
+        "836768b10870b9c72d4a581cb527169fffa9c94ffaf7739ad33fed1ec9173375",
+        "image/png"
+      ],
+      [
+        "screenshot",
+        "x f2bfb9fb913ccd99a53881c821d2a15e7baa2b5775ef73f5f2b4cee28d8501dc",
+        "alt Profile catalog cover",
+        "m image/jpeg"
+      ]
+    ],
+    "pubkey": "505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377",
+    "id": "2cdb18553abd28a1d92d68ddfbfb93391d3da07a11cf061e213c7c33f7794759",
+    "sig": "7c11482c27dec451dce6d52b0ce70148f10b63c38e5942554be0dffe6e38b70f64e8b168a653756f07a397149a9b41442680837d7d9ce1cc7e68199e1868b278"
+  },
+  {
+    "kind": 35129,
+    "created_at": 1796598000,
+    "content": "Read and publish short posts.",
+    "tags": [
+      [
+        "d",
+        "notes"
+      ],
+      [
+        "title",
+        "Notes"
+      ],
+      [
+        "x",
+        "4444444444444444444444444444444444444444444444444444444444444444"
+      ],
+      [
+        "t",
+        "creative"
+      ],
+      [
+        "R",
+        "relay"
+      ],
+      [
+        "O",
+        "resource"
+      ],
+      [
+        "server",
+        "https://media.example.org"
+      ],
+      [
+        "icon",
+        "7efcdd5609d0fc969d5cb67ae1c3fe1ba164058bcb1bd882c97a77025c644bb1",
+        "image/png"
+      ],
+      [
+        "screenshot",
+        "x 55a6fe350fdb5c4ef4ad258b221dfc3ee92d996645ee50e1d77e71c8a1372d16",
+        "alt Notes catalog cover",
+        "m image/jpeg"
+      ]
+    ],
+    "pubkey": "505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377",
+    "id": "f56b67c7824b2523a8bdbf081c78a2e2e472696cfbef4a6dd24fa700e4ce6514",
+    "sig": "9cf9fb1d92928aa5ebad1f7c4db901fd0af10a15558f0cfe0fe4df1df37bb55ac33b446edf106243022cbc1d09eb660d790065deea627023d7df192e2a2a645e"
+  },
+  {
+    "kind": 0,
+    "created_at": 1796601600,
+    "content": "{\"display_name\":\"Napplet Studio\",\"about\":\"A collection of small apps for Nostr.\"}",
+    "tags": [],
+    "pubkey": "505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377",
+    "id": "6fd00b9ed523a5d6afe95cf2ee3749b7494d4237f68ae18d23475f2ca8c4dbb2",
+    "sig": "261d4ff0c47ddc272e82ff99885a9bfd079ef770bd8aa01662de025d2739f93952106754fbeb27225633a4f51f52d660fb63b2c138d1343cb4183821cfa74869"
+  },
+  {
+    "kind": 0,
+    "created_at": 1796601600,
+    "content": "{\"display_name\":\"Mira Vale\"}",
+    "tags": [],
+    "pubkey": "39277f08c34fac33c3b15e58a166a366897665419e5c3f214775ee6e4716717e",
+    "id": "0228b6171bbbcbd67bb4afe0c8a99e12bdadd5bd85977dbcf80eada4dd63f036",
+    "sig": "d2d177908e629dd3de14b05f00191a5fa7c5a84d2a1aba9f4c61e37ce7f7c87b078c95e5bee7783f8608febf93c1bb0d2091f8769d22ef1bde718b15c3d19d1e"
+  },
+  {
+    "kind": 30267,
+    "created_at": 1796601600,
+    "content": "",
+    "tags": [
+      [
+        "d",
+        "napplets"
+      ],
+      [
+        "a",
+        "35129:505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377:profile"
+      ],
+      [
+        "a",
+        "35129:505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377:notes"
+      ]
+    ],
+    "pubkey": "39277f08c34fac33c3b15e58a166a366897665419e5c3f214775ee6e4716717e",
+    "id": "baa74fdf870594da5cb76c9f61434aeee307f2c1eb955cc21c3b513077e9cebe",
+    "sig": "359ce060f0eaff7f495387c930edf8038c3f09c568dc29a735124f2264a2e3569862d1dc8ac87dcf1756cb15e9a8671e1c6c7a102c7cd96ac42f6ad7c8ee6802"
   }
 ]

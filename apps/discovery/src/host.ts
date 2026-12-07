@@ -1,31 +1,15 @@
-import { relay, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
-import type { CatalogEntry, ManifestFormat, Publication } from './catalog.ts';
+import { linkOpen, outboxQuery, relay, type NostrFilter, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
+import type { Publication } from './catalog.ts';
+import { PAGE_DEADLINE_MS, type Preview } from './pager.ts';
 
-type OpenStatus = 'opened' | 'busy' | 'cancelled' | 'rejected' | 'not-found' | 'unsupported' |
-  'conflict' | 'refresh-required' | 'failed' | 'unavailable';
-const openStatuses = new Set<OpenStatus>([
-  'opened', 'busy', 'cancelled', 'rejected', 'not-found', 'unsupported',
-  'conflict', 'refresh-required', 'failed', 'unavailable',
-]);
-type Availability = 'available' | 'unavailable' | 'unknown';
-type Domain = { domain: string; status: Availability; detail?: string };
-type SupportReport = {
-  schemaVersion: 2;
-  scope: 'published-napplets';
-  shell: 'Hypergolic';
-  profile: string;
-  domains: Domain[];
-  namedManifestFormats?: ManifestFormat[];
-};
-type OpenApi = { version: 1; open(address: string, expectedEventId: string): Promise<{ status: OpenStatus }> };
 const surface = window as Window & {
   napplet?: {
     shell?: { ready(): Promise<void> };
-    relay?: object;
+    relay?: {subscribe?: unknown};
+    outbox?: {query?: unknown};
     resource?: object;
+    link?: { open?: unknown };
   };
-  hypergolicSupportReport?: SupportReport;
-  hypergolic?: { publishedOpen?: OpenApi };
 };
 
 export async function ready(): Promise<boolean> {
@@ -45,80 +29,64 @@ export async function ready(): Promise<boolean> {
 }
 
 export const query = relay.query.bind(relay);
+export const previewCatalog: Preview = (filter, receive) => {
+  if (typeof surface.napplet?.relay?.subscribe === 'function') return relay.subscribe([filter], receive, () => {});
+};
+
+// A raw query may still be settling when the page stops waiting. Reuse its
+// exact request on a retry instead of starting a second copy.
+const pending = new Map<string, Promise<unknown>>();
+export function queryCatalog(filters: NostrFilter[], expiresAt = performance.now() + PAGE_DEADLINE_MS): Promise<unknown> {
+  const key = JSON.stringify(filters);
+  const previous = pending.get(key);
+  if (previous) return previous;
+  // A nonresponsive host may never settle its SDK promise, even after a
+  // manual retry chooses a different time window.
+  if (pending.size >= 2) return Promise.reject(new Error('Previous directory reads still pending'));
+  const request = readCatalog(filters, expiresAt).finally(() => pending.delete(key));
+  pending.set(key, request);
+  return request;
+}
+
+async function readCatalog(filters: NostrFilter[], expiresAt: number): Promise<unknown> {
+  if (typeof surface.napplet?.outbox?.query === 'function') {
+    const timeoutMs = Math.ceil(expiresAt - performance.now());
+    if (timeoutMs < 1) throw new Error('Page deadline reached');
+    const result = await outboxQuery(filters, {limit: filters[0]?.limit, timeoutMs}).catch(error => ({
+      error: error instanceof Error ? error.message : 'Query unavailable',
+    }));
+    if (!result.error && 'events' in result && Array.isArray(result.events)) return result;
+    // Portable shells may expose Outbox but require authors for this method.
+    if (!['no authors', 'policy denied', 'permission denied', 'unsupported', 'unsupported method', 'authorless queries unavailable'].includes(result.error?.toLowerCase() ?? '')) {
+      throw new Error('Directory query unavailable');
+    }
+  }
+  if (performance.now() >= expiresAt) throw new Error('Page deadline reached');
+  return query(filters);
+}
 export const canRead = () => Boolean(surface.napplet?.relay);
 export const canReadResource = () => Boolean(surface.napplet?.resource);
+export const canOpen = () => typeof surface.napplet?.link?.open === 'function';
 
-function report(): SupportReport | undefined {
-  const value = surface.hypergolicSupportReport;
-  if (value?.schemaVersion === 2 && value.scope === 'published-napplets' && value.shell === 'Hypergolic' &&
-    typeof value.profile === 'string' && value.profile.startsWith('hypergolic-native-') && Array.isArray(value.domains)) return value;
-}
-
-export function availability(name: string): Domain {
-  const support = report();
-  return support?.domains.find(domain => domain.domain === name) ??
-    { domain: name, status: support ? 'unavailable' : 'unknown' };
-}
-
-export function compatibility(app: Publication): { label: string; tone: string; detail: string; requirementsAvailable: boolean } {
-  const support = report();
-  if (!support) return { label: 'Compatibility unknown', tone: 'neutral',
-    detail: 'This shell has not provided an assessment for published Napplets.', requirementsAvailable: false };
-  const formats = support.namedManifestFormats ?? ['legacy'];
-  if (!formats.includes(app.format)) return { label: 'Manifest format unavailable on this shell', tone: 'warn',
-    detail: 'This release uses a publication format this version of Hypergolic cannot open.', requirementsAvailable: false };
-  const declared = new Set([...app.required, ...app.optional]);
-  if (app.required.includes('outbox') && !declared.has('relay')) {
-    return { label: 'Missing required capabilities', tone: 'warn',
-      detail: 'Outbox also needs relay access on this shell. This release does not request relay access.', requirementsAvailable: false };
-  }
-  if (app.required.some(name => availability(name).status === 'unavailable')) {
-    return { label: 'Missing required capabilities', tone: 'warn',
-      detail: 'The shell may open this Napplet after review. Some features may be missing.', requirementsAvailable: false };
-  }
-  if (app.required.some(name => availability(name).status === 'unknown')) {
-    return { label: 'Compatibility unknown', tone: 'neutral',
-      detail: 'The shell has not assessed every required capability.', requirementsAvailable: false };
-  }
-  if (app.optional.includes('outbox') && !declared.has('relay')) {
-    return { label: 'Optional features unavailable', tone: 'warn',
-      detail: 'Outbox also needs relay access on this shell. This release does not request relay access.', requirementsAvailable: true };
-  }
-  if (app.optional.some(name => availability(name).status === 'unavailable')) {
-    return { label: 'Optional features unavailable', tone: 'warn',
-      detail: 'The shell reports support for the required capabilities. See Capabilities for optional features.', requirementsAvailable: true };
-  }
-  return { label: 'Requirements available', tone: 'ready',
-    detail: 'The shell reports support for the required capabilities. It verifies the download and reviews access when you open it.',
-    requirementsAvailable: true };
-}
-
-function openingApi(): OpenApi | undefined {
-  const api = surface.hypergolic?.publishedOpen;
-  if (api?.version === 1 && typeof api.open === 'function') return api;
-}
-
-export function openMode(entry: CatalogEntry): 'direct' | 'settings' | 'blocked' | 'unknown' {
-  if (entry.conflict || compatibility(entry.publication).label === 'Manifest format unavailable on this shell') return 'blocked';
-  if (openingApi()) return 'direct';
-  return report() ? 'settings' : 'unknown';
-}
-
-export async function openPublication(app: Publication): Promise<OpenStatus> {
-  const api = openingApi();
-  if (!api) return 'unavailable';
+export async function openPublication(publication: Publication): Promise<string> {
   try {
-    const { status } = await api.open(app.address, app.signed.event.id);
-    return openStatuses.has(status) ? status : 'unavailable';
+    const result = await linkOpen('nostr:' + publication.address);
+    if (result?.status === 'opened') return 'Link accepted by your shell.';
+    if (result?.status === 'denied') {
+      if ('error' in result && result.error === 'unsupported-scheme') return 'This shell does not handle napplet links. The publication address is in Details.';
+      if ('error' in result && result.error === 'user-denied') return 'Opening cancelled.';
+      return 'Your shell declined this link.';
+    }
   } catch {
-    return 'unavailable';
+    // An unavailable or interrupted link handler cannot confirm a handoff.
   }
+  return 'Could not confirm the link handoff. The publication address is in Details.';
 }
 
 function setTheme(theme: Theme): boolean {
   const background = theme?.colors?.background;
   if (typeof background !== 'string' || !/^#(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(background)) return false;
-  const hex = background.length === 4 ? [...background.slice(1)].map(char => char + char).join('') : background.slice(1);
+  const hex = background.length === 4 ? background.slice(1).replace(/./g, '$&$&') : background.slice(1);
   const red = parseInt(hex.slice(0, 2), 16);
   const green = parseInt(hex.slice(2, 4), 16);
   const blue = parseInt(hex.slice(4, 6), 16);

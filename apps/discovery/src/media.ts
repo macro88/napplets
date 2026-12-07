@@ -1,32 +1,27 @@
 import { resource } from '@napplet/sdk';
-import { digest, type Media } from './catalog.ts';
-import { imageMime, MAX_DIMENSION } from './media-header.ts';
+import type { Media } from './catalog.ts';
+import { MAX_DIMENSION } from './media-header.ts';
+import { loadVerifiedImage } from './media-resource.ts';
 import { canReadResource } from './host.ts';
 
-const MAX_BLOB = 768 * 1024;
-async function loadImage(media: Media, signal: AbortSignal): Promise<Blob | undefined> {
-  if (signal.aborted) return;
-  const blob = await resource.bytes(`blossom:sha256:${media.hash}`, { signal });
-  if (signal.aborted || blob.size === 0 || blob.size > MAX_BLOB) return;
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const mime = imageMime(bytes);
-  if (!mime || (media.mime && mime !== media.mime) || digest(bytes) !== media.hash || signal.aborted) return;
-  return new Blob([bytes], { type: mime });
-}
-
-async function displayImage(blob: Blob, signal: AbortSignal, apply: (image: HTMLImageElement) => void): Promise<void> {
+async function displayImage(blob: Blob, signal: AbortSignal, apply: (image: HTMLImageElement) => void): Promise<boolean> {
   const image = new Image();
+  let displayed = false;
   const url = URL.createObjectURL(blob);
   try {
     image.src = url;
     await image.decode();
     if (!signal.aborted && image.naturalWidth > 0 && image.naturalHeight > 0 &&
-      image.naturalWidth <= MAX_DIMENSION && image.naturalHeight <= MAX_DIMENSION) apply(image);
+      image.naturalWidth <= MAX_DIMENSION && image.naturalHeight <= MAX_DIMENSION) {
+      apply(image);
+      displayed = true;
+    }
   } catch {
     // Invalid media falls through to the generic artwork.
   } finally {
     URL.revokeObjectURL(url);
   }
+  return displayed;
 }
 
 /** One viewport-scoped, bounded resource queue. No URL from a relay reaches an img element. */
@@ -49,13 +44,13 @@ export class ViewMedia {
     if (!canReadResource()) return;
     const start = () => {
       if (!target.isConnected) return;
-      const key = `${media.hash}:${media.mime ?? ''}`;
+      const key = JSON.stringify([media.hash, media.mime, media.servers]);
       let pending = this.blobs.get(key);
       if (!pending) {
         if (this.blobs.size >= 18) return;
         pending = new Promise(resolve => {
           this.queue.push(async () => {
-            const blob = await loadImage(media, this.controller.signal).catch(() => undefined);
+            const blob = await loadVerifiedImage(media, this.controller.signal, (url, options) => resource.bytes(url, options)).catch(() => undefined);
             resolve(this.controller.signal.aborted ? undefined : blob);
           });
         });
@@ -71,6 +66,22 @@ export class ViewMedia {
     this.callbacks.set(target, start);
     if (this.observer) this.observer.observe(target);
     else queueMicrotask(start);
+  }
+
+  showFirstScreenshot(target: HTMLElement, candidates: readonly Media[], apply: (image: HTMLImageElement, media: Media) => void): void {
+    if (!candidates.length || !canReadResource()) return;
+    const signal = this.controller.signal;
+    this.queue.push(async () => {
+      for (const candidate of candidates) {
+        if (signal.aborted || !target.isConnected) return;
+        const blob = await loadVerifiedImage(candidate, signal, (url, options) => resource.bytes(url, options));
+        if (blob && await displayImage(blob, signal, image => {
+          if (target.isConnected) apply(image, candidate);
+        })) return;
+      }
+    });
+    // Detail constructs its elements before attaching them to the document.
+    queueMicrotask(() => this.pump());
   }
 
   private pump(): void {
