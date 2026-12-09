@@ -1,0 +1,14 @@
+{
+  "app": "napplet-discovery",
+  "artifact": "discover-unsigned",
+  "publisher": "1e870530b08fe0ed2fba269105d531eb4af8c14f3a1d6dbaa283e706bf01cd09",
+  "relays": [
+    "wss://relay.damus.io",
+    "wss://nos.lol"
+  ],
+  "servers": [
+    "https://blossom.primal.net",
+    "https://blossom.nostr.build"
+  ],
+  "directory": "discovery"
+}
