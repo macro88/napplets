@@ -80,7 +80,6 @@
   {
     "kind": 35129,
     "created_at": 1796601600,
-    "content": "Explore a Nostr profile.",
     "tags": [
       [
         "d",
@@ -112,24 +111,24 @@
       ],
       [
         "icon",
-        "836768b10870b9c72d4a581cb527169fffa9c94ffaf7739ad33fed1ec9173375",
+        "7085619053e5a0f3df67a5f88261c17a7fb77e57d844fcca8df346b4f8d94fcd",
         "image/png"
       ],
       [
         "screenshot",
-        "x f2bfb9fb913ccd99a53881c821d2a15e7baa2b5775ef73f5f2b4cee28d8501dc",
+        "x bc3d4dcc79d8732808a75b8ac6c1eaed19bb21da5134ba7cee6bcca69f85cd8c",
         "alt Profile catalog cover",
         "m image/jpeg"
       ]
     ],
-    "pubkey": "505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377",
-    "id": "2cdb18553abd28a1d92d68ddfbfb93391d3da07a11cf061e213c7c33f7794759",
-    "sig": "7c11482c27dec451dce6d52b0ce70148f10b63c38e5942554be0dffe6e38b70f64e8b168a653756f07a397149a9b41442680837d7d9ce1cc7e68199e1868b278"
+    "content": "Explore someone’s notes and photos, share your Nostr profile, and manage your public relays.",
+    "pubkey": "3635f95e81544a7f5100513222ea5e6f4ed159d2c2f90258812578a12b013d64",
+    "id": "5b9df5c5eee3f3e7c19f8f7c9ebfd2a447c36e888074147a2dfdfd9c55753552",
+    "sig": "6ca66a5f5c23ed4a6a35f574836cd5b49bdfc3a6d9afd361ae2d456790b730d890c45756fa4d65ac7f860ed94b172d820cd05d818b4e6115046e5ed196c6eec3"
   },
   {
     "kind": 35129,
     "created_at": 1796598000,
-    "content": "Read and publish short posts.",
     "tags": [
       [
         "d",
@@ -171,32 +170,32 @@
         "m image/jpeg"
       ]
     ],
-    "pubkey": "505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377",
-    "id": "f56b67c7824b2523a8bdbf081c78a2e2e472696cfbef4a6dd24fa700e4ce6514",
-    "sig": "9cf9fb1d92928aa5ebad1f7c4db901fd0af10a15558f0cfe0fe4df1df37bb55ac33b446edf106243022cbc1d09eb660d790065deea627023d7df192e2a2a645e"
+    "content": "Read and publish short posts.",
+    "pubkey": "3635f95e81544a7f5100513222ea5e6f4ed159d2c2f90258812578a12b013d64",
+    "id": "7a15a4a6c282d6bb3cce586d85c59ec589a4f1642daa861f3b4d01d9595a93cb",
+    "sig": "9b23d66f1f59f8f520e67cfa8facb6ad988dd72d7a3663018822604bca25e2fdc6af3beca9558df4a497f0c909282ad227087ebbca6d69b70e55237905f7b328"
   },
   {
     "kind": 0,
     "created_at": 1796601600,
+    "tags": [],
     "content": "{\"display_name\":\"Napplet Studio\",\"about\":\"A collection of small apps for Nostr.\"}",
-    "tags": [],
-    "pubkey": "505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377",
-    "id": "6fd00b9ed523a5d6afe95cf2ee3749b7494d4237f68ae18d23475f2ca8c4dbb2",
-    "sig": "261d4ff0c47ddc272e82ff99885a9bfd079ef770bd8aa01662de025d2739f93952106754fbeb27225633a4f51f52d660fb63b2c138d1343cb4183821cfa74869"
+    "pubkey": "3635f95e81544a7f5100513222ea5e6f4ed159d2c2f90258812578a12b013d64",
+    "id": "2ee9c4160d157221d100f8f64c75595e51e25a395eac3caa3728b1beb3c3897d",
+    "sig": "445ea3dfc0a31cf9643a7473f348ff767dedb6e64b83aae0e09198c3ee8db9bed5ad2c6aa15301d3004d0e12329de3b97efb0b322d6c022e20b41a5dce71d320"
   },
   {
     "kind": 0,
     "created_at": 1796601600,
-    "content": "{\"display_name\":\"Mira Vale\"}",
     "tags": [],
-    "pubkey": "39277f08c34fac33c3b15e58a166a366897665419e5c3f214775ee6e4716717e",
-    "id": "0228b6171bbbcbd67bb4afe0c8a99e12bdadd5bd85977dbcf80eada4dd63f036",
-    "sig": "d2d177908e629dd3de14b05f00191a5fa7c5a84d2a1aba9f4c61e37ce7f7c87b078c95e5bee7783f8608febf93c1bb0d2091f8769d22ef1bde718b15c3d19d1e"
+    "content": "{\"display_name\":\"Mira Vale\"}",
+    "pubkey": "fcf2136ff183791413f237b399d3e605ceb32e06138d647c39d71aa71263b407",
+    "id": "8f3ba7b2ea8ae6eaa8bd14fa70d41c6a12e23924e9eff86ec00c69ba2646f92c",
+    "sig": "fb3849ee02baa8ad044c7e6274fdc7e79dfa8f4b5ff1605eb6ab91c2dc987ecb22e7197be7263ff2143d8f9f6b1dc13759592f8b9c962de4c953ecacf5c76413"
   },
   {
     "kind": 30267,
     "created_at": 1796601600,
-    "content": "",
     "tags": [
       [
         "d",
@@ -204,15 +203,16 @@
       ],
       [
         "a",
-        "35129:505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377:profile"
+        "35129:3635f95e81544a7f5100513222ea5e6f4ed159d2c2f90258812578a12b013d64:profile"
       ],
       [
         "a",
-        "35129:505f234a81fe3af88625ebda259dbaec44c72b181e2f64735f8b8ec8d7cf7377:notes"
+        "35129:3635f95e81544a7f5100513222ea5e6f4ed159d2c2f90258812578a12b013d64:notes"
       ]
     ],
-    "pubkey": "39277f08c34fac33c3b15e58a166a366897665419e5c3f214775ee6e4716717e",
-    "id": "baa74fdf870594da5cb76c9f61434aeee307f2c1eb955cc21c3b513077e9cebe",
-    "sig": "359ce060f0eaff7f495387c930edf8038c3f09c568dc29a735124f2264a2e3569862d1dc8ac87dcf1756cb15e9a8671e1c6c7a102c7cd96ac42f6ad7c8ee6802"
+    "content": "",
+    "pubkey": "fcf2136ff183791413f237b399d3e605ceb32e06138d647c39d71aa71263b407",
+    "id": "90a77b53db28f928a06d4c1d20b74477c72725277e6f6d56570910537a94f691",
+    "sig": "a9e1a694e7afd451efd9bc6a0d13d76ae86be8779442ea7c39f43c401a898946487fbfedd26583b13932645b692c2291d26206c25ad26a8a8aba0f70a9116c4b"
   }
 ]

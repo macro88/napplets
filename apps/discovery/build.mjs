@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -40,6 +40,10 @@ ${notices.trimEnd()}
 const bytes = Buffer.from(artifact);
 if (bytes.length > 2 * 1024 * 1024) throw new Error('Catalog exceeds the 2 MiB artifact limit.');
 await mkdir(new URL('dist/', base), { recursive: true });
+// The deploy CLI inventories the directory. Drop obsolete content-addressed previews on rebuild.
+for (const name of await readdir(new URL('dist/', base))) {
+  if (/^[0-9a-f]{64}\.png$/.test(name)) await unlink(new URL('dist/' + name, base));
+}
 await writeFile(new URL('dist/index.html', base), bytes);
 const artifactHash = createHash('sha256').update(bytes).digest('hex');
 const screenshots = [];

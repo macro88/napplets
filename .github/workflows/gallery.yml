@@ -32,9 +32,7 @@ jobs:
         with:
           name: profile-unsigned
           include-hidden-files: true
-          path: |
-            apps/profile/dist/index.html
-            apps/profile/dist/.nip5a-manifest.json
+          path: apps/profile/dist/
       - name: Retain unsigned Shortwave candidate
         uses: actions/upload-artifact@v4
         with:
