@@ -6,7 +6,9 @@ on:
         description: Release policy
         required: true
         type: choice
-        options: [shortwave]
+        options:
+          - shortwave
+          - profile
       version:
         description: Release version
         required: true

@@ -18,7 +18,7 @@ paja:
 metadata:
   name: profile
   title: Profile
-  description: View a Nostr profile, explore its public activity and manage your profile and relays.
+  description: Explore someone’s notes and photos, share your Nostr profile, and manage your public relays.
   archetypes:
     - slug: profile
       convention: napplet:profile/open

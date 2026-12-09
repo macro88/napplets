@@ -23,8 +23,13 @@ export default defineConfig({
     nip5aManifest({
       nappletType: "profile",
       title: "Profile",
+      icon: { data: readFileSync(new URL('./artwork/profile.webp', import.meta.url)), mimeType: 'image/webp' },
+      screenshots: [
+        { data: readFileSync(new URL('./artwork/portrait.png', import.meta.url)), mimeType: 'image/png', alt: 'Mira Vale’s coastal banner, portrait, biography and follow action' },
+        { data: readFileSync(new URL('./artwork/media.png', import.meta.url)), mimeType: 'image/png', alt: 'The Media tab on Mira Vale’s profile showing a coastal photograph' },
+      ],
       description:
-        "View a Nostr profile, explore its public activity and manage your profile and relays.",
+        "Explore someone’s notes and photos, share your Nostr profile, and manage your public relays.",
       source: "https://github.com/macro88/napplets",
       artifactMode: "single-file",
       requires: { infer: false, explicit: ["identity", "outbox"] },
