@@ -6,10 +6,10 @@
   --ink: #f1efe6;
   --soft: #b6b9ad;
   --line: #414640;
-  --wash: #303631;
-  --mine: #d0e5d4;
-  --mine-ink: #20382c;
-  --accent: #a9d6b9;
+  --wash: #34332e;
+  --mine: #ede0cf;
+  --mine-ink: #32271f;
+  --accent: #f5a04b;
   --dot: #8fdea0;
   --shadow: 0 12px 42px #0004;
   --display: Charter, "Iowan Old Style", Georgia, serif;
@@ -21,13 +21,13 @@
   color-scheme: light;
   --bg: #faf8f1;
   --panel: #f2f0e7;
-  --ink: #24342e;
+  --ink: #302b25;
   --soft: #58685c;
   --line: #d7dbce;
-  --wash: #e9ece2;
-  --mine: #d1e4d5;
-  --mine-ink: #143a30;
-  --accent: #1c6855;
+  --wash: #efe8dc;
+  --mine: #f4e1cd;
+  --mine-ink: #38291f;
+  --accent: #aa4708;
   --dot: #287849;
 }
 @media (prefers-color-scheme: light) {
@@ -35,13 +35,13 @@
     color-scheme: light;
     --bg: #faf8f1;
     --panel: #f2f0e7;
-    --ink: #24342e;
+    --ink: #302b25;
     --soft: #58685c;
     --line: #d7dbce;
-    --wash: #e9ece2;
-    --mine: #d1e4d5;
-    --mine-ink: #143a30;
-    --accent: #1c6855;
+    --wash: #efe8dc;
+    --mine: #f4e1cd;
+    --mine-ink: #38291f;
+    --accent: #aa4708;
     --dot: #287849;
   }
 }
@@ -107,6 +107,16 @@ h1 {
 .sidebar {
   background: var(--bg);
 }
+@media (min-width: 261px) and (min-height: 360px) {
+  .sidebar::before {
+    content: "";
+    flex: none;
+    height: clamp(64px, 16vh, 140px);
+    margin: 12px 12px 0;
+    border-radius: 16px;
+    background: url("../artwork/coast.webp?inline") center 49% / cover;
+  }
+}
 .conversation {
   display: none;
   background: var(--panel);
@@ -153,8 +163,8 @@ h1 {
 }
 .tools .icon:last-child,
 .send {
-  background: var(--mine);
-  color: var(--mine-ink);
+  background: var(--accent);
+  color: var(--bg);
 }
 svg {
   width: 100%;
@@ -180,19 +190,20 @@ svg {
 .room-list {
   flex: 1;
   overflow: auto;
+  padding: 8px;
 }
 .room-row {
   background: transparent;
   color: var(--ink);
   border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: 14px;
+  margin-bottom: 3px;
   width: 100%;
   text-align: start;
   display: flex;
   align-items: center;
   gap: 13px;
-  padding: 17px 18px;
+  padding: 13px 10px;
 }
 .room-row:hover,
 .room-row[aria-current="true"] {
@@ -220,7 +231,7 @@ svg {
   text-overflow: ellipsis;
 }
 .row-title strong {
-  font-size: 1.04rem;
+  font: 600 1.18rem / 1.18 var(--display);
   letter-spacing: -0.015em;
 }
 .row-title time {
@@ -252,94 +263,18 @@ svg {
   background: var(--dot);
 }
 .room-art {
-  --sky: #b6c8b6;
-  --orb: #f7d398;
-  --hill: #779583;
-  --sea: #39685e;
-  position: relative;
   display: inline-block;
   width: 52px;
   aspect-ratio: 1;
-  border-radius: 50%;
-  overflow: hidden;
   flex: none;
-  background: var(--sky);
-  isolation: isolate;
-  box-shadow: inset 0 0 0 1px #131b121c;
+  border-radius: 13px;
+  background: var(--wash) url("../artwork/rooms.webp?inline") 50% 0 / 300% 200%;
 }
-.room-art i {
-  position: absolute;
-  display: block;
-}
-.sun {
-  width: 27%;
-  height: 27%;
-  border-radius: 50%;
-  background: var(--orb);
-  top: 16%;
-  left: 19%;
-}
-.ridge {
-  width: 150%;
-  height: 74%;
-  border-radius: 50% 62% 0 0;
-  background: var(--hill);
-  transform: rotate(-28deg);
-  top: 50%;
-  left: -12%;
-}
-.shore {
-  width: 145%;
-  height: 59%;
-  border-radius: 50% 74% 0 0;
-  background: var(--sea);
-  transform: rotate(19deg);
-  top: 68%;
-  left: -36%;
-}
-.art-1 {
-  --sky: #e2b294;
-  --orb: #fbdeb0;
-  --hill: #ab755c;
-  --sea: #764e48;
-}
-.art-2 {
-  --sky: #b8c7cf;
-  --orb: #fae4cd;
-  --hill: #788d9c;
-  --sea: #455f73;
-}
-.art-3 {
-  --sky: #d5bfd0;
-  --orb: #faf0c3;
-  --hill: #958395;
-  --sea: #625f78;
-}
-.art-4 {
-  --sky: #d9cea7;
-  --orb: #fff0bf;
-  --hill: #a19c6c;
-  --sea: #647958;
-}
-.art-5 {
-  --sky: #c8bba5;
-  --orb: #ffe4ab;
-  --hill: #a19175;
-  --sea: #6b766e;
-}
-.art-1 .sun,
-.art-4 .sun {
-  left: 58%;
-  top: 25%;
-}
-.art-2 .ridge,
-.art-5 .ridge {
-  transform: rotate(17deg);
-}
-.art-3 .shore,
-.art-4 .shore {
-  transform: rotate(-12deg);
-}
+.art-1 { background-position: 0 100%; }
+.art-2 { background-position: 100% 0; }
+.art-3 { background-position: 50% 100%; }
+.art-4 { background-position: 0 0; }
+.art-5 { background-position: 100% 100%; }
 .room-head {
   background: var(--bg);
   border-bottom: 1px solid var(--line);

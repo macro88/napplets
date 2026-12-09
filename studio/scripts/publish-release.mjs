@@ -28,12 +28,35 @@ const defaultCli = process.platform === 'darwin' && process.arch === 'arm64' && 
 const cli = process.env.NAPPLET_CLI ? path.resolve(process.env.NAPPLET_CLI) : defaultCli;
 assert.equal(execFileSync(cli, ['--version'], {encoding:'utf8'}).trim(), 'napplet 0.17.1');
 const preview = JSON.parse(execFileSync(cli, ['deploy', '-i', '--dry-run', '--json', '--format', 'current',
-  '--name', c.app, '--no-zapstore', '--description', sidecar.content + ' Version ' + c.version + '.',
+  '--name', c.app, '--no-zapstore', '--no-screenshot', '--description', sidecar.content + ' Version ' + c.version + '.',
   ...c.relays.flatMap(r => ['--relay', r]), ...c.servers.flatMap(s => ['--server', s])],
   {cwd:dir, encoding:'utf8'}));
 assert.equal(preview.manifests.length, 1);
 const { template, files } = preview.manifests[0];
-assert.deepEqual(files, [{path:'/index.html', sha256:c.hash}]);
+const blobs = [{ hash: c.hash, type: 'text/html', data }];
+const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+for (const key of ['icon','screenshot']) {
+  const declarations = sidecar.tags.filter(tag => tag[0] === key);
+  assert.deepEqual(template.tags.filter(tag => tag[0] === key), declarations);
+  for (const tag of declarations) {
+    const hash = key === 'icon' ? tag[1] : tag.find(field => field.startsWith('x '))?.slice(2);
+    const type = key === 'icon' ? tag[2] : tag.find(field => field.startsWith('m '))?.slice(2);
+    assert(/^[a-f0-9]{64}$/.test(hash) && mediaTypes.has(type), 'Invalid presentation media');
+    let bytes;
+    if (key === 'icon') {
+      const icon = data.toString('utf8').match(/<link rel="icon" href="data:(image\/[a-z]+);base64,([A-Za-z0-9+/=]+)"/);
+      assert(icon && icon[1] === type, 'Missing embedded icon');
+      bytes = Buffer.from(icon[2], 'base64');
+    } else {
+      const file = files.find(file => file.sha256 === hash);
+      assert(file && new RegExp('^/'+hash+'\\.(webp|png|jpg|jpeg)$').test(file.path), 'Missing screenshot');
+      bytes = await readFile(path.join(dir,'dist',file.path.slice(1)));
+    }
+    assert.equal(digest(bytes), hash);
+    if (!blobs.some(blob => blob.hash === hash)) blobs.push({hash,type,data:bytes});
+  }
+}
+assert.deepEqual(new Set(files.map(file => file.sha256)),new Set(blobs.map(blob => blob.hash)));
 assert.equal(template.kind, 35129);
 const tags = (event, key) => event.tags.filter(t => t[0] === key).map(t => t[1]);
 for (const key of ['x','d','R','O','title']) assert.deepEqual(tags(template,key), tags(sidecar,key));
@@ -80,24 +103,24 @@ async function storedEvent() {
   for (const key of ['kind','tags','content']) assert.deepEqual(event[key],template[key]);
   return event;
 }
-async function readBlob(server) {
-  const res = await fetch(server+'/'+c.hash, {signal:AbortSignal.timeout(20000)});
+async function readBlob(server, blob) {
+  const res = await fetch(server+'/'+blob.hash, {signal:AbortSignal.timeout(20000)});
   if (res.status === 404) return false;
   assert(res.ok, server+' read HTTP '+res.status);
-  assert.equal(digest(Buffer.from(await res.arrayBuffer())),c.hash);
+  assert.equal(digest(Buffer.from(await res.arrayBuffer())),blob.hash);
   return true;
 }
-async function ensureBlob(server) {
-  if (await readBlob(server)) return;
-  assert.equal(mode,'publish','Missing blob on '+server);
+async function authorizeUpload(server) {
   const created = now();
-  const auth = await sign({kind:24242, created_at:created, content:'Upload '+c.guest+' '+c.version,
-    tags:[['t','upload'],['x',c.hash],['server',new URL(server).hostname],['expiration',String(created+600)]]});
+  return sign({kind:24242, created_at:created, content:'Upload '+c.guest+' '+c.version,
+    tags:[['t','upload'],...blobs.map(blob => ['x',blob.hash]),['server',new URL(server).hostname],['expiration',String(created+600)]]});
+}
+async function uploadBlob(server, blob, auth) {
   const res = await fetch(server+'/upload',{method:'PUT',redirect:'error',signal:AbortSignal.timeout(30000),
     headers:{Authorization:'Nostr '+Buffer.from(JSON.stringify(auth)).toString('base64url'),
-      'Content-Type':'text/html', 'X-SHA-256':c.hash},body:data});
+      'Content-Type':blob.type, 'X-SHA-256':blob.hash},body:blob.data});
   assert(res.ok,server+' upload HTTP '+res.status+' '+(res.headers.get('x-reason') || ''));
-  assert(await readBlob(server),'Uploaded blob unavailable at '+server);
+  assert(await readBlob(server, blob),'Uploaded blob unavailable at '+server);
 }
 async function resolveHead(relay) {
   // A fresh connection checks what a new tester can resolve after publication.
@@ -133,16 +156,22 @@ try {
   const event = await storedEvent();
   const verifiedMirrors = [];
   for (const server of c.servers) {
-    if (mode.endsWith('-available')) {
-      if (!await readBlob(server)) {
-        console.warn('Missing mirror copy',server);
-        continue;
+    let complete = true;
+    let authorization;
+    for (const blob of blobs) {
+      if (await readBlob(server, blob)) continue;
+      if (mode.endsWith('-available')) {
+        console.warn('Missing mirror copy',server,blob.hash);
+        complete = false;
+        break;
       }
-    } else {
-      await ensureBlob(server);
+      assert.equal(mode,'publish','Missing blob on '+server);
+      authorization ??= await authorizeUpload(server);
+      await uploadBlob(server,blob,authorization);
     }
+    if (!complete) continue;
     verifiedMirrors.push(server);
-    console.log('Verified HTML',server);
+    console.log('Verified release files',server);
   }
   assert(verifiedMirrors.length > 0,'No verified artifact mirror');
   for (const relay of c.relays) {
