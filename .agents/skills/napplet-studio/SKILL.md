@@ -38,3 +38,5 @@ On release preparation, check the publisher, stable identifier, required capabil
 Maintain a reader-facing `apps/<slug>/README.md` with every guest. At build handoff, document its purpose, a first useful action, required and optional shell capabilities and fallbacks, and exact build/test commands. At release, update its demo link, signed publication address when available, known bundling, shell/version evidence and meaningful limitations. Link detailed evidence and the living brief where available. Check commands and claims against the implementation. Scale the detail to the guest.
 
 Use the [gallery release convention](../../../README.md#playable-gallery) for a verified named publication. Record bundling independently for each shell. On an update, keep the publisher and identifier and check that resolving that address reaches the expected revision. Report the release evidence and any untested platform or capability.
+
+Use [Napplet Publish](../napplet-publish/SKILL.md) for ExoSquare releases and Amber connection checks.

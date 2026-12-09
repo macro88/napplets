@@ -22,12 +22,12 @@ pnpm release:local plan "$candidate"
 pnpm release:local publish "$candidate"
 ```
 
-The CLI builds the current-format manifest template from the tested files. The local publisher uses an ephemeral NIP-46 session so it can check the signed response before uploading and reuse the exact signed event on retries.
+The CLI builds the current-format manifest template from the tested files. Preview uses an unsigned temporary configuration even when the candidate contains an old signer reference. On the Studio Mac, all ExoSquare guests use the existing Napplet CLI registration `exosquare-shortwave-alpha2` stored in macOS Keychain. The name dates from its first release. The official signing key stays in Amber.
 
-1. Open the local amber-pairing.svg printed by the command. In Amber, select the official publisher account, scan the QR and allow individual requests from **ExoSquare Napplet Publisher**. Pairing expires after 15 minutes.
+1. To test the saved connection independently, run `pnpm release:local check-signer`. It sends an encrypted NIP-46 public-key request and checks Amber’s reply against the official ExoSquare key. On timeout, open Amber, check relay connectivity and retry. Only use the CLI’s interactive `keys connect --name exosquare-shortwave-alpha2` during explicitly authorized recovery on a replacement machine or after confirmed loss or revocation.
 2. Review the named release (kind 35129), version, identifier, permissions and file hash. The publisher compares the account returned by Amber with the policy and checks each signed field.
 3. Review one kind 24242 upload authorization per missing mirror. Each names the HTML and artwork hashes, server and expiration. The publisher downloads and hashes each file from each mirror before sending the saved release event to the relays.
-4. After independent readback, the candidate directory contains signed-event.json, receipt.json with the event ID and naddr, and tester.svg. Keep these with the candidate; use the naddr or tester QR for field testing. The pairing QR is private to the signing session.
+4. After independent readback, the candidate directory contains signed-event.json, receipt.json with the event ID and naddr, and tester.svg. Keep these with the candidate; use the naddr or tester QR for field testing.
 
 Run `pnpm release:local verify "$candidate"` to repeat readback. After a partial failure, rerun **publish** against the same directory. It reuses signed-event.json and skips destinations already holding the release. An interrupted process can leave a .publishing directory. Confirm the prior process has exited before removing that empty lock directory. Retain the signed event for the gallery's release record after its documented shell acceptance.
 
