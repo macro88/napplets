@@ -47,4 +47,4 @@ The retained Hypergolic v0.5.0 development browser runtime (host JS SHA-256 `97c
 
 ## Discover artwork
 
-The updated candidate embeds the Shortwave waveform icon and the coastal photographs in its offline HTML. The manifest also describes the icon and three screenshots of the running guest. The release job retains their bytes for verified Blossom upload. The signed alpha.1 record predates this artwork. Discover resolves new media when ExoSquare signs and publishes the updated named release.
+[Shortwave 0.1.0-alpha.2](releases/0.1.0-alpha.2/receipt.json) embeds the Shortwave waveform icon and the coastal photographs in its offline HTML. The manifest also describes the icon and three screenshots of the running guest. The release job retains their bytes for verified Blossom upload. ExoSquare signed the [alpha.2 release](releases/0.1.0-alpha.2/signed-event.json) on 9 December 2026. Both relays resolved the same event at the original tester address. Primal served the verified HTML, icon and all three screenshots. The nostr.build copy is incomplete. The Hypergolic v0.4.0 verifier accepted the signed manifest and HTML.
