@@ -1,0 +1,99 @@
+{
+  "content": "Group text chat in the neighbourhoods you carry, even without internet. Version 0.1.0-alpha.2.",
+  "created_at": 1796808377,
+  "id": "ed9fda7681e5189f9901279d02a63ae2ac63f781afcccecbf320cb439591fa58",
+  "kind": 35129,
+  "pubkey": "1e870530b08fe0ed2fba269105d531eb4af8c14f3a1d6dbaa283e706bf01cd09",
+  "sig": "b079daf358121c0d14a3f09aee4af8fc81fb39ded0bd42abf0a962114de400c5d5ebf5783625e35d89603dcb5943d0a56be4ca00755c0007d0b58c7ca1799595",
+  "tags": [
+    [
+      "d",
+      "nearby-group-chat"
+    ],
+    [
+      "x",
+      "9769ea8beb41c91f7010ad15b33b105f0cb17aa4f0276394e2a3a783a4944d5b"
+    ],
+    [
+      "source",
+      "https://github.com/macro88/napplets"
+    ],
+    [
+      "icon",
+      "4bbdf21689257c1e61a11230fa197dcd2212e31fd7fb99657f00df0339b708a6",
+      "image/webp"
+    ],
+    [
+      "screenshot",
+      "x 09432b5ebfbfc179cd1dbaedeb93a2aef036dbbfdf6e9719099ebb6a9d9c7341",
+      "m image/webp",
+      "dim 390x300",
+      "size 12422",
+      "alt Shortwave Chats showing the coastal header and nearby rooms"
+    ],
+    [
+      "screenshot",
+      "x 89b19eac06c4a31af7606b17fa6ecda2da3518b8e84da2d346ee35a0c7a749ad",
+      "m image/webp",
+      "dim 900x560",
+      "size 38624",
+      "alt Shortwave room list and Physics lab conversation in dark appearance"
+    ],
+    [
+      "screenshot",
+      "x 846b232433d2306da7919769d62d4ebb0764723f5121aea9288c82d159f3187a",
+      "m image/webp",
+      "dim 390x700",
+      "size 16128",
+      "alt Physics lab messages and composer in light appearance"
+    ],
+    [
+      "R",
+      "identity"
+    ],
+    [
+      "R",
+      "neighbor"
+    ],
+    [
+      "R",
+      "outbox"
+    ],
+    [
+      "R",
+      "storage"
+    ],
+    [
+      "O",
+      "theme"
+    ],
+    [
+      "title",
+      "Shortwave"
+    ],
+    [
+      "t",
+      "chat"
+    ],
+    [
+      "t",
+      "nearby"
+    ],
+    [
+      "t",
+      "groups"
+    ],
+    [
+      "server",
+      "https://blossom.primal.net"
+    ],
+    [
+      "server",
+      "https://blossom.nostr.build"
+    ],
+    [
+      "client",
+      "napplet.run"
+    ]
+  ]
+}
