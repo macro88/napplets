@@ -92,7 +92,7 @@ async function ensureBlob(server) {
   assert.equal(mode,'publish','Missing blob on '+server);
   const created = now();
   const auth = await sign({kind:24242, created_at:created, content:'Upload '+c.guest+' '+c.version,
-    tags:[['t','upload'],['x',c.hash],['server',server],['expiration',String(created+600)]]});
+    tags:[['t','upload'],['x',c.hash],['server',new URL(server).hostname],['expiration',String(created+600)]]});
   const res = await fetch(server+'/upload',{method:'PUT',redirect:'error',signal:AbortSignal.timeout(30000),
     headers:{Authorization:'Nostr '+Buffer.from(JSON.stringify(auth)).toString('base64url'),
       'Content-Type':'text/html', 'X-SHA-256':c.hash},body:data});
