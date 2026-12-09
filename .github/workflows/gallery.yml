@@ -26,9 +26,7 @@ jobs:
         with:
           name: discover-unsigned
           include-hidden-files: true
-          path: |
-            apps/discovery/dist/index.html
-            apps/discovery/dist/.nip5a-manifest.json
+          path: apps/discovery/dist/
       - name: Retain unsigned Profile candidate
         uses: actions/upload-artifact@v4
         with:

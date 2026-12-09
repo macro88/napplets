@@ -28,7 +28,9 @@ const [template, css, notices, regular, semibold, morning, night, bundle] = awai
 
 if (notices.includes('-->')) throw new Error('Third-party notices contain an HTML comment terminator.');
 const face = (weight, font) => `@font-face { font-family: Barlow; font-weight: ${weight}; font-display: swap; src: url(data:font/woff2;base64,${font.toString('base64')}) format("woff2"); }`;
-const artifact = template.replace('/* CSS */', () => [face(400, regular), face(600, semibold), css].join('\n'))
+const icon = await readFile(new URL('artwork/discover.webp', base));
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const artifact = template.replace('ICON_DATA', 'data:image/webp;base64,' + icon.toString('base64')).replace('/* CSS */', () => [face(400, regular), face(600, semibold), css].join('\n'))
   .replace('LAUNCH_MORNING', () => 'data:image/jpeg;base64,' + morning.toString('base64'))
   .replace('LAUNCH_NIGHT', () => 'data:image/jpeg;base64,' + night.toString('base64'))
   .replace('<!-- THIRD_PARTY_NOTICES -->', () => `<!--
@@ -40,13 +42,26 @@ if (bytes.length > 2 * 1024 * 1024) throw new Error('Catalog exceeds the 2 MiB a
 await mkdir(new URL('dist/', base), { recursive: true });
 await writeFile(new URL('dist/index.html', base), bytes);
 const artifactHash = createHash('sha256').update(bytes).digest('hex');
+const screenshots = [];
+for (const [file, alt] of [
+  ['directory.png', 'Discover showing search, categories and a recommended napplet'],
+  ['details.png', 'Pocket Almanac listing with its cover, description and access requirements'],
+]) {
+  const bytes = await readFile(new URL('artwork/' + file, base));
+  const hash = digest(bytes);
+  await writeFile(new URL('dist/' + hash + '.png', base), bytes);
+  screenshots.push(['screenshot', 'x ' + hash, 'm image/png',
+    'dim ' + bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20), 'size ' + bytes.length, 'alt ' + alt]);
+}
 const manifest = {
+  artifactHash,
   kind: 35129,
   created_at: Math.floor(Date.now() / 1000),
-  content: 'Find published napplets and open them in your workspace.',
+  content: 'Find napplets, see what access they need, and open them in your workspace.',
   tags: [
-    ['d', 'napplet-discovery'], ['title', 'Discover'], ['x', artifactHash], ['R', 'relay'],
-    ...['link', 'resource', 'theme', 'lists', 'outbox'].map(domain => ['O', domain]),
+    ['d', 'napplet-discovery'], ['title', 'Discover'], ['x', artifactHash], ['source', 'https://github.com/macro88/napplets'],
+    ['icon', digest(icon), 'image/webp'], ...screenshots, ['R', 'relay'],
+    ...['link', 'lists', 'outbox', 'resource', 'theme'].map(domain => ['O', domain]),
   ],
 };
 await writeFile(new URL('dist/.nip5a-manifest.json', base), JSON.stringify(manifest, null, 2) + '\n');

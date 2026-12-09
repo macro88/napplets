@@ -80,7 +80,7 @@ try {
   await chooseView("Mobile");
   assert(await selected("Mobile"));
   await shot("gallery-mobile-view");
-  await page.getByRole("link", { name: "Try Discovery", exact: true }).click();
+  await page.getByRole("link", { name: "Try Discover", exact: true }).click();
   const frame = page.frameLocator("iframe");
   await frame.locator(".community-cover img").waitFor();
   const preview = page.locator("iframe");
@@ -130,7 +130,7 @@ try {
   assert(await selected("Desktop"));
   await chooseView("Mobile");
   await shot("mobile");
-  await page.getByRole("link", { name: "Try Discovery", exact: true }).click();
+  await page.getByRole("link", { name: "Try Discover", exact: true }).click();
   await frame
     .getByRole("button", { name: "Details for Pocket Almanac" })
     .click();

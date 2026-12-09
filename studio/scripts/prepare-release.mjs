@@ -28,7 +28,7 @@ try {
   }
   assert.equal(manifest.kind, 35129);
   await mkdir(path.join(dir, '.napplet'));
-  const config = await readFile(`apps/${policy.app}/.napplet/config.yaml`, 'utf8');
+  const config = await readFile(`apps/${policy.directory ?? policy.app}/.napplet/config.yaml`, 'utf8');
   await writeFile(path.join(dir, '.napplet/config.yaml'), config);
   await writeFile(path.join(dir, 'candidate.json'), JSON.stringify({guest, version, source, ...policy, hash, size: bytes.length}, null, 2));
   await rename(dir, target);
