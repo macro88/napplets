@@ -34,7 +34,7 @@ pnpm gallery:build --use-built-guests
 pnpm gallery:verify
 ```
 
-The independently buildable guest produces `dist/index.html` and an unsigned manifest. The stable identifier is `nearby-group-chat`. There is no signed Nostr release or confirmed shell bundling for this version.
+The independently buildable guest produces `dist/index.html` and an unsigned manifest. The stable identifier is `nearby-group-chat`. ExoSquare published [0.1.0-alpha.1](releases/0.1.0-alpha.1/receipt.json) for field testing. In Hypergolic v0.4.0, paste the receipt’s `naddr` under **Settings → Open a napplet → Verify and open**. The tagged v0.4.0 verifier accepted the [signed manifest](releases/0.1.0-alpha.1/signed-event.json) and all 27,371 HTML bytes. Both configured relays returned the event. Primal serves the verified HTML. The nostr.build mirror rejected its content type. Physical acceptance and shell bundling are unconfirmed.
 
 The starter comes from [napplet/boilerplate at cbbebe9](https://github.com/napplet/boilerplate/tree/cbbebe9bd56271277b054535c0a8d720a588f61d), aligned to the workspace SDK and Vite plugin. The typed Neighbor binding follows [Hypergolic’s pinned draft](https://github.com/napplet/naps/blob/7b81774ae8d0ab5c8dc66778d5fe0aae3b4005c3/naps/NAP-NEIGHBOR.md). The Chromium and WebKit artifact scenarios use the missing-storage and successful-Outbox results from the [executable model at 635f317](https://github.com/nostrocket/Nostr-Applet-Protocol-Formal-Verification/tree/635f317d8d10581d6e7e739ad9cfb8110fd3d876/lean/traces). The test host models per-phone history, checks the room-only routing options and adapts the model receipt to that room. These examples cover observable guest behaviour. Physical radio operation is outside the browser tests.
 

@@ -31,6 +31,8 @@ The CLI builds the current-format manifest template from the tested files. The l
 
 Run `pnpm release:local verify "$candidate"` to repeat readback. After a partial failure, rerun **publish** against the same directory. It reuses signed-event.json and skips destinations already holding the release. An interrupted process can leave a .publishing directory. Confirm the prior process has exited before removing that empty lock directory. Retain the signed event for the gallery's release record after its documented shell acceptance.
 
+If a mirror refuses the file and another serves the exact bytes, use `pnpm release:local publish-available "$candidate"` to publish the saved signed event. This reads every configured mirror, tolerates a missing copy (HTTP 404), requires at least one matching hash, and records the verified mirrors in the receipt. Use `verify-available` for the same readback policy.
+
 ## Hypergolic v0.4.0 field check
 
 On both phones, while online, open **Settings → Open a napplet**, paste the naddr and choose **Verify and open**. Check the ExoSquare publisher and review Identity, Neighbor, Outbox and Storage access. Open the same neighbourhood on both phones. With Bluetooth enabled and internet access off, send a message each way. Disconnect one phone, queue another message, then reconnect and check **Sent** on the sender and the actual text on the receiver. Record the shell version, phone models and release event ID with the result.

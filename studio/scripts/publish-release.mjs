@@ -9,7 +9,7 @@ import { BunkerSigner, createNostrConnectURI } from 'nostr-tools/nip46';
 import { renderSVG } from 'uqr';
 
 const [mode, directory] = process.argv.slice(2);
-assert(['plan', 'publish', 'verify'].includes(mode) && directory, 'Expected plan|publish|verify CANDIDATE_DIRECTORY');
+assert(['plan', 'publish', 'publish-available', 'verify', 'verify-available'].includes(mode) && directory, 'Expected plan, publish, verify, publish-available or verify-available and a candidate directory');
 const dir = path.resolve(directory);
 const json = async name => JSON.parse(await readFile(path.join(dir, name), 'utf8'));
 const c = await json('candidate.json');
@@ -100,16 +100,54 @@ async function ensureBlob(server) {
   assert(await readBlob(server),'Uploaded blob unavailable at '+server);
 }
 async function resolveHead(relay) {
-  const events = await pool.querySync([relay],filter,{maxWait:10000});
-  return events.sort((a,b)=>b.created_at-a.created_at || a.id.localeCompare(b.id))[0];
+  // A fresh connection checks what a new tester can resolve after publication.
+  const socket = new WebSocket(relay);
+  let head;
+  try {
+    return await new Promise((resolve,reject) => {
+      const timer = setTimeout(() => reject(new Error('Relay query timed out: '+relay)),12000);
+      socket.onopen = () => socket.send(JSON.stringify(['REQ','release',filter]));
+      socket.onclose = socket.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error('Relay query closed: '+relay));
+      };
+      socket.onmessage = ({data}) => {
+        try {
+          const [type,id,event] = JSON.parse(data);
+          if (id !== 'release') return;
+          if (type === 'EOSE') { clearTimeout(timer); resolve(head); }
+          if (type === 'CLOSED') throw new Error('Relay refused query: '+relay);
+          if (type !== 'EVENT' || event.pubkey !== c.publisher || event.kind !== 35129 ||
+              !tags(event,'d').includes(c.app) || !verifyEvent(event)) return;
+          if (!head || event.created_at > head.created_at ||
+              (event.created_at === head.created_at && event.id < head.id)) head = event;
+        } catch (cause) { clearTimeout(timer); reject(cause); }
+      };
+    });
+  } finally {
+    socket.close();
+  }
 }
 await mkdir(lock);
 try {
   const event = await storedEvent();
-  for (const server of c.servers) { await ensureBlob(server); console.log('Verified HTML',server); }
+  const verifiedMirrors = [];
+  for (const server of c.servers) {
+    if (mode.endsWith('-available')) {
+      if (!await readBlob(server)) {
+        console.warn('Missing mirror copy',server);
+        continue;
+      }
+    } else {
+      await ensureBlob(server);
+    }
+    verifiedMirrors.push(server);
+    console.log('Verified HTML',server);
+  }
+  assert(verifiedMirrors.length > 0,'No verified artifact mirror');
   for (const relay of c.relays) {
     let head = await resolveHead(relay);
-    if (head?.id !== event.id && mode === 'publish') {
+    if (head?.id !== event.id && ['publish','publish-available'].includes(mode)) {
       assert(!head || head.created_at < event.created_at,'A newer or concurrent release exists on '+relay);
       await Promise.all(pool.publish([relay],event,{maxWait:12000}));
       head = await resolveHead(relay);
@@ -119,7 +157,7 @@ try {
   }
   const naddr = nip19.naddrEncode(address);
   await writeFile(path.join(dir,'tester.svg'),renderSVG('nostr:'+naddr,{border:4}));
-  await writeFile(path.join(dir,'receipt.json'),JSON.stringify({...c,eventId:event.id,naddr,verifiedAt:new Date().toISOString()},null,2));
+  await writeFile(path.join(dir,'receipt.json'),JSON.stringify({...c,verifiedMirrors,eventId:event.id,naddr,verifiedAt:new Date().toISOString()},null,2));
   console.log('Verified tester address:',naddr);
 } finally {
   try { await signer?.close(); } finally {
