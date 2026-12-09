@@ -1,6 +1,6 @@
 import { installProfileHost, samplePhotos } from "./profile-host.js";
 
-import { installRoomChatHost } from "./room-chat-host.js";
+import { installShortwaveHost } from "./shortwave-host.js";
 
 function installDiscoveryHost({ events, resources }) {
   window.napplet = {
@@ -52,7 +52,7 @@ async function launch(frame) {
   const events = await sample.json();
   const profile = frame.dataset.preview === "profile";
   if (profile) Object.assign(events.resources, await samplePhotos());
-  const previewHost = profile ? installProfileHost : frame.dataset.preview === "nearby-group-chat" ? installRoomChatHost : installDiscoveryHost;
+  const previewHost = profile ? installProfileHost : frame.dataset.preview === "nearby-group-chat" ? installShortwaveHost : installDiscoveryHost;
   const setup =
     "(" +
     previewHost.toString() +
@@ -75,7 +75,7 @@ async function launch(frame) {
 const frame = document.querySelector("iframe");
 const demoChat = document.querySelector("#demo-chat-connected");
 demoChat?.addEventListener("change", () => {
-  frame.contentWindow.postMessage({type:"room-chat-demo-physics",connected:demoChat.checked},"*");
+  frame.contentWindow.postMessage({type:"shortwave-demo-physics",connected:demoChat.checked},"*");
 });
 const demoProfile = document.querySelector("#demo-profile");
 if (demoProfile) {

@@ -4,7 +4,7 @@ This pnpm workspace holds independently buildable Napplet guests. Each app keeps
 
 - [Discovery catalog](apps/discovery/README.md)
 - [Profile viewer and editor](apps/profile/README.md)
-- [Room Chat](apps/nearby-group-chat/README.md)
+- [Shortwave](apps/nearby-group-chat/README.md)
 
 ## Napplet Studio
 

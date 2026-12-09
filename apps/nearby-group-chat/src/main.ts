@@ -73,7 +73,7 @@ async function current() {
 }
 function start() {
   if (!services?.neighbor || !services?.outbox || !services?.identity || !services?.storage) {
-    state('Open Room Chat in a shell with Nearby, Outbox, Identity and Storage access.');
+    state('Open Shortwave in a shell with Nearby, Outbox, Identity and Storage access.');
     return;
   }
   if (runtimeHasDomain('theme') && services.theme) {

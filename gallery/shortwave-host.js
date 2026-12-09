@@ -1,5 +1,5 @@
 // The gallery injects this self-contained demo host into the sandbox. Only the guest ships to shells.
-export function installRoomChatHost(sample) {
+export function installShortwaveHost(sample) {
   const owner = 'a'.repeat(64);
   const memory = new Map(),
     rooms = sample.rooms.map((r) => ({
@@ -94,7 +94,7 @@ export function installRoomChatHost(sample) {
     },
   };
   window.addEventListener('message', (e) => {
-    if (e.source !== window.parent || e.data?.type !== 'room-chat-demo-physics') return;
+    if (e.source !== window.parent || e.data?.type !== 'shortwave-demo-physics') return;
     const room = rooms.find((r) => r.id === 'physics');
     room.reachable = e.data.connected === true ? 3 : 0;
     notify();

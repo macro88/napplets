@@ -37,10 +37,10 @@ jobs:
           path: |
             apps/profile/dist/index.html
             apps/profile/dist/.nip5a-manifest.json
-      - name: Retain unsigned Room Chat candidate
+      - name: Retain unsigned Shortwave candidate
         uses: actions/upload-artifact@v4
         with:
-          name: room-chat-unsigned
+          name: shortwave-unsigned
           include-hidden-files: true
           path: |
             apps/nearby-group-chat/dist/index.html

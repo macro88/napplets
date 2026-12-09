@@ -9,6 +9,6 @@ signing:
   mode: interactive
 metadata:
   name: nearby-group-chat
-  title: Room Chat
+  title: Shortwave
   description: Group text chat in the neighbourhoods you carry, even without internet.
   topics: [chat, nearby, groups]
