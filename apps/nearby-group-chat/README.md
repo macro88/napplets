@@ -1,4 +1,4 @@
-# Room Chat
+# Shortwave
 
 Open a neighbourhood to talk to the people sharing it. The room list follows your active shell account. A green dot and a count show which rooms have directly reachable peers. On Hypergolic, Nearby handles Bluetooth discovery, pairing and invitations. FIPS over Bluetooth is one transport the shell can use with Wi-Fi and cellular data off.
 

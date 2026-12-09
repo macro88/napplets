@@ -1,6 +1,6 @@
-# Nearby group chat
+# Shortwave
 
-**Status** — Ready for design. Matt confirmed the full first-release recap and requested design and build on 7 December 2026. Product title: Room Chat.
+**Status** — Ready for design. Matt confirmed the full first-release recap and requested design and build on 7 December 2026. Product title: Shortwave.
 
 ## First release
 

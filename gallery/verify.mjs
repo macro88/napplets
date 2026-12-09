@@ -120,7 +120,7 @@ try {
   await shot("details");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("link", { name: "All napplets" }).click();
-  await page.getByRole("link", { name: "Try Room Chat" }).waitFor();
+  await page.getByRole("link", { name: "Try Shortwave" }).waitFor();
   await page.locator('html[data-view="desktop"] .cards').waitFor();
   assert(
     await page.evaluate(
@@ -209,17 +209,17 @@ try {
     await viewport.screenshot({ path: process.env.PROFILE_ART });
   await page.getByRole("link", {name:"All napplets"}).click();
   await chooseView("Mobile");
-  await page.getByRole("link", {name:"Try Room Chat"}).click();
+  await page.getByRole("link", {name:"Try Shortwave"}).click();
   const chat = page.frameLocator("iframe");
   await chat.getByRole("button", {name:/Physics lab/}).waitFor();
-  await shot("room-chat-playground");
+  await shot("shortwave-playground");
   await chat.getByRole("button", {name:/Physics lab/}).click();
   await page.getByLabel("Physics lab connected").uncheck();
   await chat.locator(".room-head").getByText("None reachable").waitFor();
   await chat.getByRole("textbox",{name:"Message",exact:true}).fill("Meet at the lab.");
   await chat.getByRole("button",{name:"Send message"}).click();
   await chat.getByText("Waiting for a connection",{exact:true}).waitFor();
-  await shot("room-chat-queued");
+  await shot("shortwave-queued");
   await page.getByLabel("Physics lab connected").check();
   await chat.getByText("Sent",{exact:true}).waitFor();
   await chat.getByRole("button",{name:"Back to chats"}).click();
@@ -227,7 +227,7 @@ try {
   await chat.getByRole("textbox",{name:"Room name"}).fill("Flight deck");
   await chat.getByRole("button",{name:"Create room",exact:true}).click();
   await chat.getByRole("heading",{name:"Flight deck"}).waitFor();
-  console.log("Discovery, Profile and Room Chat playable flows passed.");
+  console.log("Discovery, Profile and Shortwave playable flows passed.");
 } finally {
   await browser?.close();
   server.close();
