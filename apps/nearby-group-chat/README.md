@@ -44,3 +44,7 @@ The starter comes from [napplet/boilerplate at cbbebe9](https://github.com/nappl
 On 7 December 2026 the tested HTML was 27,371 bytes with SHA-256 `d2fe3d4d96da9c5f8dbf93b190a80a5ee868ec93c87d2a56cceaf2760264f574`. Chromium and WebKit exercised queue recovery, stable retries after an uncertain or refused send, identity and storage failures, live deduplication, and three simulated phones retrieving history after the sender left. Both appearances were exercised at 200×160, 320×560, 900×600 and 2400×1200.
 
 The retained Hypergolic v0.5.0 development browser runtime (host JS SHA-256 `97c912d3318548d14d97d04845dc98202509eb24e7e834731f3ec379bd621f0b`) opened these bytes inside its guest sandbox and exercised a room read and declined send against a simulated native bridge. The gallery exercises creation and reconnect in an opaque-origin iframe. Physical two-phone FIPS acceptance remains open for this artifact. The upstream conformance runner passed its eight unsigned-guest checks, skipped five signed-manifest checks and did not measure lifecycle teardown.
+
+## Discover artwork
+
+The updated candidate embeds the Shortwave waveform icon and the coastal photographs in its offline HTML. The manifest also describes the icon and three screenshots of the running guest. The release job retains their bytes for verified Blossom upload. The signed alpha.1 record predates this artwork. Discover resolves new media when ExoSquare signs and publishes the updated named release.

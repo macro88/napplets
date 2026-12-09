@@ -26,12 +26,12 @@ The CLI builds the current-format manifest template from the tested files. The l
 
 1. Open the local amber-pairing.svg printed by the command. In Amber, select the official publisher account, scan the QR and allow individual requests from **ExoSquare Napplet Publisher**. Pairing expires after 15 minutes.
 2. Review the named release (kind 35129), version, identifier, permissions and file hash. The publisher compares the account returned by Amber with the policy and checks each signed field.
-3. Review one kind 24242 upload authorization per missing mirror. Each names the file hash, server and expiration. The publisher downloads and hashes the file from each mirror before sending the saved release event to the relays.
+3. Review one kind 24242 upload authorization per missing mirror. Each names the HTML and artwork hashes, server and expiration. The publisher downloads and hashes each file from each mirror before sending the saved release event to the relays.
 4. After independent readback, the candidate directory contains signed-event.json, receipt.json with the event ID and naddr, and tester.svg. Keep these with the candidate; use the naddr or tester QR for field testing. The pairing QR is private to the signing session.
 
 Run `pnpm release:local verify "$candidate"` to repeat readback. After a partial failure, rerun **publish** against the same directory. It reuses signed-event.json and skips destinations already holding the release. An interrupted process can leave a .publishing directory. Confirm the prior process has exited before removing that empty lock directory. Retain the signed event for the gallery's release record after its documented shell acceptance.
 
-If a mirror refuses the file and another serves the exact bytes, use `pnpm release:local publish-available "$candidate"` to publish the saved signed event. This reads every configured mirror, tolerates a missing copy (HTTP 404), requires at least one matching hash, and records the verified mirrors in the receipt. Use `verify-available` for the same readback policy.
+If a mirror refuses the file and another serves the exact bytes, use `pnpm release:local publish-available "$candidate"` to publish the saved signed event. This reads every configured mirror, tolerates a missing copy (HTTP 404), requires one mirror to serve every declared file with its matching hash, and records the verified mirrors in the receipt. Use `verify-available` for the same readback policy.
 
 ## Hypergolic v0.4.0 field check
 

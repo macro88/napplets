@@ -43,7 +43,6 @@ function hue(key: string) {
 export function badge(room: Room) {
   const badge = el('span', 'room-art art-' + hue(room.name));
   badge.setAttribute('aria-hidden', 'true');
-  badge.append(el('i', 'sun'), el('i', 'ridge'), el('i', 'shore'));
   return badge;
 }
 export function presence(room: Room) {
