@@ -1,0 +1,36 @@
+# Publish a named napplet with Amber
+
+A release policy in this directory identifies the guest, the unsigned artifact produced by the Playable gallery workflow, the publisher's public key, two relays, and two Blossom servers. Shortwave uses the official ExoSquare account listed at [exosquare.com](https://exosquare.com/.well-known/nostr.json?name=_).
+
+## Prepare the tested build
+
+In GitHub Actions, run **Prepare napplet release** on main. Select the guest and enter the release version and the successful **Playable gallery** main push run ID. Download the resulting release-candidate artifact into the ignored `.local-release/` directory. Its top-level guest-version directory contains the exact HTML, unsigned manifest, config and candidate receipt.
+
+Alternatively, from the repository root, prepare the same directory directly with GitHub CLI access. For the first Shortwave alpha use the following command.
+
+```sh
+pnpm release:prepare shortwave 0.1.0-alpha.1 48218848624
+```
+
+## Sign and publish
+
+Install the repository's pinned dependencies with pnpm. Use the [Napplet CLI 0.17.1 standalone release](https://github.com/napplet/napplet/releases/tag/%40napplet%2Fcli%400.17.1) for your platform and verify the downloaded executable against its SHA256SUMS. Set NAPPLET_CLI to the executable path if it is outside PATH.
+
+```sh
+candidate=.local-release/shortwave-0.1.0-alpha.1
+pnpm release:local plan "$candidate"
+pnpm release:local publish "$candidate"
+```
+
+The CLI builds the current-format manifest template from the tested files. The local publisher uses an ephemeral NIP-46 session so it can check the signed response before uploading and reuse the exact signed event on retries.
+
+1. Open the local amber-pairing.svg printed by the command. In Amber, select the official publisher account, scan the QR and allow individual requests from **ExoSquare Napplet Publisher**. Pairing expires after 15 minutes.
+2. Review the named release (kind 35129), version, identifier, permissions and file hash. The publisher compares the account returned by Amber with the policy and checks each signed field.
+3. Review one kind 24242 upload authorization per missing mirror. Each names the file hash, server and expiration. The publisher downloads and hashes the file from each mirror before sending the saved release event to the relays.
+4. After independent readback, the candidate directory contains signed-event.json, receipt.json with the event ID and naddr, and tester.svg. Keep these with the candidate; use the naddr or tester QR for field testing. The pairing QR is private to the signing session.
+
+Run `pnpm release:local verify "$candidate"` to repeat readback. After a partial failure, rerun **publish** against the same directory. It reuses signed-event.json and skips destinations already holding the release. An interrupted process can leave a .publishing directory. Confirm the prior process has exited before removing that empty lock directory. Retain the signed event for the gallery's release record after its documented shell acceptance.
+
+## Hypergolic v0.4.0 field check
+
+On both phones, while online, open **Settings → Open a napplet**, paste the naddr and choose **Verify and open**. Check the ExoSquare publisher and review Identity, Neighbor, Outbox and Storage access. Open the same neighbourhood on both phones. With Bluetooth enabled and internet access off, send a message each way. Disconnect one phone, queue another message, then reconnect and check **Sent** on the sender and the actual text on the receiver. Record the shell version, phone models and release event ID with the result.

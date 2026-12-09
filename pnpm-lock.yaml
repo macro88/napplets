@@ -17,9 +17,15 @@ importers:
       aislop:
         specifier: 0.16.0
         version: 0.16.0
+      nostr-tools:
+        specifier: 2.24.0
+        version: 2.24.0(typescript@6.0.3)
       playwright:
         specifier: 1.63.0
         version: 1.63.0
+      uqr:
+        specifier: 0.1.2
+        version: 0.1.2
 
   apps/discovery:
     dependencies:
