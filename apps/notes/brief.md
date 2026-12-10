@@ -10,14 +10,16 @@ The primary reader is someone who already follows people on Nostr. They open Not
 
 On 10 December 2026, Matt chose “catch up with people you follow” as the most important job for the first release. The scope of discovery, composing and replying is still open.
 
+When a reader reopens Notes, restore the passage they left. If newer notes have arrived, show a tappable cue with the number of new notes.
+
 ## Research input
 
-Primal’s new-post cue shows one way to let a reader know more notes are available while they finish the current one. Readers of X and Bluesky described losing their place after reopening or refreshing a feed. These observations informed the interview. The default return position is an open product decision.
+Primal’s new-post cue shows one way to let a reader know more notes are available while they finish the current one. Readers of X and Bluesky described losing their place after reopening or refreshing a feed.
 
 ## Acceptance examples
 
-Discuss this case next. A reader leaves halfway through a note. Twenty newer notes from people they follow arrive before they reopen Notes. The expected first view and how the reader reaches the new notes are awaiting Matt’s decision.
+A reader closes Notes halfway through a long post. Twenty newer notes from people they follow arrive. When they reopen Notes, the sentence they were reading is still visible and a tappable **20 new notes** cue is present. They can finish the passage without scrolling back to find it.
 
 ## Next interview question
 
-Where should Notes put that returning reader by default — at the passage they left, the first new note they missed, or the newest note?
+When the reader taps **20 new notes**, should they land on the oldest of those 20 or the newest?
