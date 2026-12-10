@@ -4,11 +4,11 @@
 
 ## First release
 
-The primary reader is someone who already follows people on Nostr. They open Notes to catch up on what those people have posted.
+The primary reader is someone who already follows people on Nostr. They open Notes to catch up on what those people have posted. From Following, they can open a note and send a public reply directly from its thread.
 
 ## Decisions
 
-On 10 December 2026, Matt chose “catch up with people you follow” as the most important job for the first release. The scope of discovery, composing and replying is still open.
+On 10 December 2026, Matt chose “catch up with people you follow” as the most important job for the first release. Public replies from a thread are in scope. Discovery and composing standalone notes remain open.
 
 When a reader reopens Notes, restore the passage they left. If newer notes have arrived, show a tappable cue with the number of new notes. Tapping the cue takes the reader to the oldest of those new notes.
 
@@ -34,6 +34,8 @@ In a fresh session, Maya reposts a previously unseen standalone note by Lee. The
 
 If Jules also reposts Lee’s note before the reader returns, Following shows Lee’s note once with **Maya and Jules reposted** above it. The new-notes count still increases by one in total.
 
+The reader opens Lee’s note from that grouped repost and writes “Which route did you take?” in the thread. After a successful send, the question appears as a public reply to Lee’s original note under the reader’s identity.
+
 ## Next interview question
 
-When the reader opens Lee’s note from Following, should they be able to send Lee a public reply from the thread in the first release?
+If the reader cancels signing a reply to Lee and closes Notes, should their text be waiting in Lee’s thread when they reopen it with the same account?
