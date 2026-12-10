@@ -30,11 +30,15 @@ A repost from someone the reader follows can bring a note from another author in
 
 When two followed people repost the same previously unseen note before the reader returns, group their names above a single entry. Count that note once.
 
+On someone else’s note, offer **Repost**, **Bookmark** and **React** alongside **Reply**. Matt chose to drop **Zap** from the first release if sending one required shell work. Hypergolic currently meets that condition.
+
 ## Research input
 
 Primal’s new-post cue shows one way to let a reader know more notes are available while they finish the current one. Readers of X and Bluesky described losing their place after reopening or refreshing a feed.
 
 Nostr defines shareable starter packs as kind 39089 events listing the recommended profiles. These are the existing follow packs readers can open from **Find people**. [NIP-51 starter packs](https://github.com/nostr-protocol/nips/blob/master/51.md#sets)
+
+The NAP-VALUE draft covers shell-mediated zaps. Hypergolic v0.4.0 omits the `value` domain from its supported capabilities, as does the v0.5.0 development checkout reviewed on 10 December 2026. Sending a zap through Hypergolic would require shell payment support. [NAP-VALUE proposal](https://github.com/napplet/naps/pull/30) · [Hypergolic v0.4.0 capability list](https://github.com/nostrocket/hypergolic/blob/v0.4.0/src/runtime/capability-protocol.ts#L12)
 
 ## Acceptance examples
 
@@ -56,6 +60,8 @@ In a fresh session, Maya reposts a previously unseen standalone note by Lee. The
 
 If Jules also reposts Lee’s note before the reader returns, Following shows Lee’s note once with **Maya and Jules reposted** above it. The new-notes count still increases by one in total.
 
+When Maya reposts Lee’s note, the reader can reply to, repost, bookmark or react to Lee’s original note. For example, choosing **Bookmark** saves Lee’s note so the reader can find it again later.
+
 The reader opens Lee’s note from that grouped repost and writes “Which route did you take?” in the thread. After a successful send, the question appears as a public reply to Lee’s original note under the reader’s identity.
 
 While reading Lee’s note in Following, the reader chooses **New note** and writes “I’m walking the ridge on Sunday.” After a successful send, it appears under their identity as the start of its own conversation. Their place in Following is preserved.
@@ -75,4 +81,4 @@ The reader signs a reply to Lee. A relay accepts it, but the connection drops be
 
 ## Next interview question
 
-Besides replying, which actions on someone else’s note belong in the first release: reposting, bookmarking, reacting or zapping?
+If a reader bookmarks Lee’s note on their phone, should they also find it when they open Notes on a second device with the same account, or is saving it on the phone enough for the first release?
