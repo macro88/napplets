@@ -1,6 +1,6 @@
 # Notes
 
-**Status** — Awaiting confirmation
+**Status** — Ready for design. On 10 December 2026 Matt confirmed the first-release recap and asked to proceed into Design.
 
 ## First release
 
@@ -91,6 +91,6 @@ With that two-line reply still unsent, the reader switches to a second account t
 
 The reader signs a reply to Lee. A relay accepts it, but the connection drops before its acknowledgement reaches Notes. Notes shows **Delivery unconfirmed**. On reconnect, the retry uses the same event ID without asking the reader to sign or send again. After acknowledgement, the unconfirmed status clears and Lee’s thread contains one copy of the reply.
 
-## Next interview question
+## Design handoff
 
-Does this brief capture the first release Matt wants to take into Design?
+The [build spec](build-spec.md) maps these examples to screens and shell capabilities. The [phone study](design/following-thread.png) proposes the layout for Following and a restored reply draft. Matt has confirmed the behavior. The visual treatment is proposed for review.
