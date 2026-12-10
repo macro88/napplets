@@ -14,6 +14,8 @@ When a reader reopens Notes, restore the passage they left. If newer notes have 
 
 For the first release, a reply appears in Following and counts toward new notes only when the reader follows both the person replying and the author of the note they directly answered.
 
+A repost from someone the reader follows can bring a note from another author into Following. Show who reposted it above the note and keep the original author visible.
+
 ## Research input
 
 Primal’s new-post cue shows one way to let a reader know more notes are available while they finish the current one. Readers of X and Bluesky described losing their place after reopening or refreshing a feed.
@@ -26,6 +28,8 @@ In that same case, the new notes arrived a minute apart from 09:01 through 09:20
 
 The reader follows Maya and Jules. Lee is outside their follow list. While the reader is away, Maya replies to Jules, Maya replies to Lee, and Lee replies to Maya. Of those three replies, only Maya’s reply to Jules appears in Following. The new-notes count increases by one.
 
+In a fresh session, Maya reposts a previously unseen standalone note by Lee. The new-notes count increases by one. Following shows **Maya reposted** above the note, with Lee identified as its author.
+
 ## Next interview question
 
-When someone the reader follows reposts a note by an author outside their follow list, should that repost appear in Following and count toward new notes?
+If Maya and Jules both repost the same previously unseen note before the reader returns, should Following group those reposts into one entry and count one new note, or show and count each repost separately?
