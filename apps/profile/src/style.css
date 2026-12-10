@@ -4,7 +4,7 @@
 :root {
   --bg: #211e1d;
   --ink: #f7efe6;
-  --accent: #aadbc3;
+  --accent: #f5a04b;
   --on-accent: #121c18;
   --muted: color-mix(in srgb, var(--ink) 70%, var(--bg));
   --line: color-mix(in srgb, var(--ink) 25%, var(--bg));
@@ -17,6 +17,9 @@
   color: var(--ink);
   background: var(--bg);
   color-scheme: light dark;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f5f2e9; --ink: #252c29; --accent: #aa4708; --on-accent: #fffdf6; }
 }
 body {
   margin: 0;
@@ -35,6 +38,7 @@ p {
   margin: 0;
 }
 h1 {
+  font-family: Georgia, "Times New Roman", serif;
   font-size: clamp(1.65rem, 5.5vw, 2.45rem);
   letter-spacing: -0.045em;
   line-height: 1.12;

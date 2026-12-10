@@ -1,0 +1,70 @@
+{
+  "id": "af875f144325f7ed70e6f67920353b1a2d4043c18d19f4c3cd74db232917ff32",
+  "pubkey": "1e870530b08fe0ed2fba269105d531eb4af8c14f3a1d6dbaa283e706bf01cd09",
+  "created_at": 1796804235,
+  "kind": 35129,
+  "tags": [
+    [
+      "d",
+      "nearby-group-chat"
+    ],
+    [
+      "x",
+      "df6cbd5911288af08f02dc065717fd838d720c531f46d862b787b0d0306ae657"
+    ],
+    [
+      "source",
+      "https://github.com/macro88/napplets"
+    ],
+    [
+      "R",
+      "identity"
+    ],
+    [
+      "R",
+      "neighbor"
+    ],
+    [
+      "R",
+      "outbox"
+    ],
+    [
+      "R",
+      "storage"
+    ],
+    [
+      "O",
+      "theme"
+    ],
+    [
+      "title",
+      "Shortwave"
+    ],
+    [
+      "t",
+      "chat"
+    ],
+    [
+      "t",
+      "nearby"
+    ],
+    [
+      "t",
+      "groups"
+    ],
+    [
+      "server",
+      "https://blossom.primal.net"
+    ],
+    [
+      "server",
+      "https://blossom.nostr.build"
+    ],
+    [
+      "client",
+      "napplet.run"
+    ]
+  ],
+  "content": "Group text chat in the neighbourhoods you carry, even without internet. Version 0.1.0-alpha.1.",
+  "sig": "27bacd7404fbd63a15e4820792767ba5b3c78e32e7c5212ba49e0abaff4b4254a8d4ff7d2b06f47d4e8c4282a9c052eb28b829793e999941205303bab6c3657a"
+}

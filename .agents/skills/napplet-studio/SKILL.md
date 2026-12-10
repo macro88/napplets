@@ -13,6 +13,12 @@ For each new napplet or update, create a feature branch from current `main` or r
 
 Before merging, verify that the [Playable gallery workflow](../../../.github/workflows/gallery.yml) ran on the PR's latest commit and its `build` job succeeded, along with any other required checks. Keep the PR open while results are missing or pending. If CI fails, fix it on the same branch and wait for CI again. Merge the commit that passed using GitHub's expected head SHA check (for example, `gh pr merge --match-head-commit <tested-sha>`). Signing and publication follow the user's release authorization.
 
+## First-party visual design
+
+Read [the Studio family direction](family-design.md) and the guest brief before choosing artwork. Bring a distinct subject and icon to each napplet. Show the design images before development when the author requests a visual review. Record the selected direction in the brief.
+
+For a Discover release, include an icon and at least one screenshot of the working guest. Verify the actual Discover feed and detail views with the candidate event, including small-screen cropping and a failed media fetch. During the release dry run check the media declarations and byte hashes. Before relay publication, download and verify the HTML and every referenced artwork blob from at least one common mirror.
+
 ## Design and build
 
 After Understand, read the [pinned upstream design skill](../../../studio/upstream/napplet-web/skills/napplet-design/SKILL.md) with the confirmed brief. Use its build spec as the handoff. During implementation read [build](../../../studio/upstream/napplet-web/skills/napplet-build/SKILL.md), [UI](../../../studio/upstream/napplet-web/skills/napplet-ui/SKILL.md) for interface work, and [SDK](../../../studio/upstream/napplet-web/skills/napplet-sdk/SKILL.md) when making shell calls. Read [interop](../../../studio/upstream/napplet-web/skills/napplet-interop/SKILL.md) for cross-guest behavior. For ports, icon work or migration, select the relevant specialist from the [pinned skill tree](../../../studio/upstream/napplet-web/skills/). Follow the agreed scope and the guest's installed API when upstream examples assume a newer SDK.
@@ -32,3 +38,5 @@ On release preparation, check the publisher, stable identifier, required capabil
 Maintain a reader-facing `apps/<slug>/README.md` with every guest. At build handoff, document its purpose, a first useful action, required and optional shell capabilities and fallbacks, and exact build/test commands. At release, update its demo link, signed publication address when available, known bundling, shell/version evidence and meaningful limitations. Link detailed evidence and the living brief where available. Check commands and claims against the implementation. Scale the detail to the guest.
 
 Use the [gallery release convention](../../../README.md#playable-gallery) for a verified named publication. Record bundling independently for each shell. On an update, keep the publisher and identifier and check that resolving that address reaches the expected revision. Report the release evidence and any untested platform or capability.
+
+Use [Napplet Publish](../napplet-publish/SKILL.md) for ExoSquare releases and Amber connection checks.

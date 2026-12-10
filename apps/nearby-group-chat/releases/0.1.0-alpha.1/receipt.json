@@ -1,0 +1,31 @@
+{
+  "guest": "shortwave",
+  "version": "0.1.0-alpha.1",
+  "source": {
+    "conclusion": "success",
+    "event": "push",
+    "headBranch": "main",
+    "headSha": "a6462f76c4ad2ad422e7a86b993805cdbabe4259",
+    "url": "https://github.com/macro88/napplets/actions/runs/48218848624",
+    "workflowName": "Playable gallery"
+  },
+  "app": "nearby-group-chat",
+  "artifact": "shortwave-unsigned",
+  "publisher": "1e870530b08fe0ed2fba269105d531eb4af8c14f3a1d6dbaa283e706bf01cd09",
+  "relays": [
+    "wss://relay.damus.io",
+    "wss://nos.lol"
+  ],
+  "servers": [
+    "https://blossom.primal.net",
+    "https://blossom.nostr.build"
+  ],
+  "hash": "df6cbd5911288af08f02dc065717fd838d720c531f46d862b787b0d0306ae657",
+  "size": 27371,
+  "verifiedMirrors": [
+    "https://blossom.primal.net"
+  ],
+  "eventId": "af875f144325f7ed70e6f67920353b1a2d4043c18d19f4c3cd74db232917ff32",
+  "naddr": "naddr1qvzqqqyf8ypzq858q5ctprlqa5hm5f53qh2nr662lrq57wsadka29ql8q6lsrngfqy28wumn8ghj7un9d3shjtnyv9kh2uewd9hszrthwden5te0dehhxtnvdakqqytwv4shycne94nhymm4wqkkx6rpwspj5e5d",
+  "verifiedAt": "2026-12-09T08:30:32.626Z"
+}

@@ -1,0 +1,10 @@
+# First-party napplet design
+
+Use the current [brand guide](</Users/macro/repos/notes/1-projects/nostr-shell/napplet-brand-directions/profile-led-directions.md>) and compare with Profile and Discover at phone size. The guide records the selected family and superseding accent decisions alongside earlier studies.
+
+- **Two Horizons** pairs charcoal surfaces and warm off-white type with Hypergolic orange (#F5A04B). **Coast Journal** pairs warm paper and dark ink with rust (#AA4708). Use the accent for primary actions, selection and keyboard focus. Communicate reachability, warnings and delivery in words as well as colour.
+- Use a restrained editorial serif for headings and a readable system sans for messages, controls and metadata. Use rounded fields, inset images, cards and sheets, with a clear hierarchy and enough space for touch and text enlargement.
+- Choose a subject that expresses what this particular guest does. Make a square, text-free icon with a strong silhouette. Inspect it at 24 and 48 pixels against both appearances. Use original or licensed imagery whose source is recorded. Photography can anchor discovery, a room list or a reading surface. Leave room for text, forms and trusted review prompts.
+- Design the listing, the first useful action and that action’s result together. Inspect the actual artifact in narrow, wide and minimum supported frames. Exercise focus, theme changes, empty states and the task’s failure or offline state. Keep essential controls reachable when artwork is hidden or unavailable.
+- Keep the icon and presentation screenshots with the guest. Capture screenshots from the current build using representative sample content. Include a descriptive alt field and a useful first screenshot at card size. Check the actual feed and detail with the signed metadata format and the shell Resource path.
+- Configure the build to derive icon and screenshot hashes from their exact bytes. Retain the images with the tested CI candidate. Inspect the release template, upload each exact blob with its MIME type, and verify readback. A gallery image alone only supplies artwork to the website.

@@ -32,7 +32,7 @@ await mkdir(out, { recursive: true });
 await cp(path.join(root, "gallery/assets"), path.join(out, "assets"), {
   recursive: true,
 });
-for (const name of ["style.css", "preview.js", "profile-host.js", "room-chat-host.js"])
+for (const name of ["style.css", "preview.js", "profile-host.js", "shortwave-host.js"])
   await cp(path.join(root, "gallery", name), path.join(out, name));
 const cards = [];
 const catalog = [];
@@ -96,7 +96,7 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
       player +=
         '<p class="hint">Try a sample account. Changes last until you reload.</p><label class="demo-account">Demo profile <select disabled id="demo-profile"><option value="owner">Your profile</option><option value="visitor">Visiting Mira</option></select></label>';
     } else if (slug === "nearby-group-chat") {
-      await cp(path.join(root, "gallery/room-chat-sample.json"), path.join(target, "sample.json"));
+      await cp(path.join(root, "gallery/shortwave-sample.json"), path.join(target, "sample.json"));
       player += '<p class="hint">Sample rooms and messages. Disconnect Physics lab to try queueing a message, then reconnect to send it.</p><label class="demo-account"><input id="demo-chat-connected" type="checkbox" checked> Physics lab connected</label>';
     } else {
       const events = JSON.parse(await read("gallery/discovery-sample.json"));

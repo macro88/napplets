@@ -46,3 +46,5 @@ The stable identifier is `profile`. At signing time choose the publisher, artifa
 - Hypergolic browser runtime 0.1.0, host JS SHA-256 `cd7ba8fc08826e547ad9b360dd892fa111e6c9b6810e0b03751fb8aef380b4cd`, opened the guest with only the required capabilities. Chromium exercised owner view, Replies, a declined edit with draft retention and the relay editor. With optional capabilities enabled, the same flow passed after retrying a query when the shell’s startup operation limit expired. The native bridge supplied local responses. Physical-device acceptance and live relay publication remain open.
 
 [Agreed brief](brief.md) · [Approved mobile concept](design/mobile-profile-v1.png)
+
+The release icon is an original Studio identity card generated from the Shortwave family reference. The listing screenshots in `artwork/` show the built guest with the gallery’s sample Mira Vale profile. CI retains the HTML, unsigned manifest and content-addressed screenshots for the ExoSquare publisher.

@@ -9,11 +9,17 @@
     "gallery:build": "node gallery/build.mjs",
     "gallery:verify": "node gallery/verify.mjs",
     "guests:verify": "node studio/scripts/verify-guests.mjs",
-    "guests:quality": "node studio/scripts/guest-quality.mjs"
+    "guests:quality": "node studio/scripts/guest-quality.mjs",
+    "release:prepare": "node studio/scripts/prepare-release.mjs",
+    "release:local": "node studio/scripts/publish-release.mjs"
   },
   "devDependencies": {
     "@napplet/conformance-cli": "0.7.8",
+    "@scure/base": "2.0.0",
     "aislop": "0.16.0",
-    "playwright": "1.63.0"
+    "nostr-tools": "2.24.0",
+    "playwright": "1.63.0",
+    "uqr": "0.1.2",
+    "yaml": "2.9.1"
   }
 }

@@ -1,0 +1,42 @@
+name: Prepare napplet release
+on:
+  workflow_dispatch:
+    inputs:
+      guest:
+        description: Release policy
+        required: true
+        type: choice
+        options: [shortwave, discover, profile]
+      version:
+        description: Release version
+        required: true
+        type: string
+      run:
+        description: Successful Playable gallery main push run ID
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Prepare tested bytes and receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GUEST: ${{ inputs.guest }}
+          VERSION: ${{ inputs.version }}
+          RUN: ${{ inputs.run }}
+        run: node studio/scripts/prepare-release.mjs "$GUEST" "$VERSION" "$RUN"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate
+          path: .local-release/
+          include-hidden-files: true

@@ -26,25 +26,20 @@ jobs:
         with:
           name: discover-unsigned
           include-hidden-files: true
-          path: |
-            apps/discovery/dist/index.html
-            apps/discovery/dist/.nip5a-manifest.json
+          path: apps/discovery/dist/
       - name: Retain unsigned Profile candidate
         uses: actions/upload-artifact@v4
         with:
           name: profile-unsigned
           include-hidden-files: true
-          path: |
-            apps/profile/dist/index.html
-            apps/profile/dist/.nip5a-manifest.json
-      - name: Retain unsigned Room Chat candidate
+          path: apps/profile/dist/
+      - name: Retain unsigned Shortwave candidate
         uses: actions/upload-artifact@v4
         with:
-          name: room-chat-unsigned
+          name: shortwave-unsigned
           include-hidden-files: true
           path: |
-            apps/nearby-group-chat/dist/index.html
-            apps/nearby-group-chat/dist/.nip5a-manifest.json
+            apps/nearby-group-chat/dist/
       - name: Report guest source quality
         run: pnpm guests:quality "$RUNNER_TEMP/guest-quality.json"
       - uses: actions/upload-artifact@v4

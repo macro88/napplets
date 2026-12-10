@@ -4,7 +4,7 @@ This pnpm workspace holds independently buildable Napplet guests. Each app keeps
 
 - [Discovery catalog](apps/discovery/README.md)
 - [Profile viewer and editor](apps/profile/README.md)
-- [Room Chat](apps/nearby-group-chat/README.md)
+- [Shortwave](apps/nearby-group-chat/README.md)
 
 ## Napplet Studio
 
@@ -42,3 +42,7 @@ Each app has a permanent page keyed by its directory under `apps/`. Optional `ga
 To list a published napplet, commit the publisher's signed kind-35129 event as `apps/<slug>/release.json`. The gallery validates its signature and manifest and derives the address, reviewed event ID, and artifact hash. The RocketShell launch link resolves the latest revision at the named address. Verify compatibility in RocketShell before adding a release. The gallery makes no relay writes.
 
 Keep one source for each first-party napplet here. For a given release, use the same verified HTML bytes in the gallery, the Hypergolic bundle and its signed named publication. A shell may ship a bundled starting version and later resolve updates at the same publisher and identifier. The gallery exports signed release records and an informational `catalog.json` index. A consuming shell owns its trusted address, manifest and artifact verification, capability review, and fallback to the working bundle.
+
+## Publishing with Amber
+
+The [release workflow](studio/releases/README.md) prepares a tested CI artifact, pairs with Amber locally, and verifies the signed release at its download servers and relays.

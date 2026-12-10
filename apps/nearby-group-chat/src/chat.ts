@@ -270,7 +270,7 @@ export class Chat {
         this.records.delete(m.token);
       }
     } catch {
-      this.notice = 'Could not update the send queue. Reopen Room Chat to recover saved messages.';
+      this.notice = 'Could not update the send queue. Reopen Shortwave to recover saved messages.';
       this.update();
     } finally {
       this.draining = false;
