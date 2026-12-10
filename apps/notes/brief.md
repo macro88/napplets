@@ -32,11 +32,15 @@ When two followed people repost the same previously unseen note before the reade
 
 On someone else’s note, offer **Repost**, **Bookmark** and **React** alongside **Reply**. Matt chose to drop **Zap** from the first release if sending one required shell work. Hypergolic currently meets that condition.
 
+Bookmarks follow the reader’s Nostr account across devices. A note saved on the phone must also be available in Notes on another device signed in to that account.
+
 ## Research input
 
 Primal’s new-post cue shows one way to let a reader know more notes are available while they finish the current one. Readers of X and Bluesky described losing their place after reopening or refreshing a feed.
 
 Nostr defines shareable starter packs as kind 39089 events listing the recommended profiles. These are the existing follow packs readers can open from **Find people**. [NIP-51 starter packs](https://github.com/nostr-protocol/nips/blob/master/51.md#sets)
+
+NIP-51 defines account bookmarks as kind 10003. It supports public entries and entries encrypted for the account owner. Hypergolic’s current identity interface exposes public bookmark entries. Private bookmark sync would need shell support for reading and updating the encrypted entries. Bookmark visibility is still open. [NIP-51 lists](https://github.com/nostr-protocol/nips/blob/master/51.md) · [Hypergolic capability profile](https://github.com/nostrocket/hypergolic/blob/v0.4.0/src/runtime/support-report.ts)
 
 The NAP-VALUE draft covers shell-mediated zaps. Hypergolic v0.4.0 omits the `value` domain from its supported capabilities, as does the v0.5.0 development checkout reviewed on 10 December 2026. Sending a zap through Hypergolic would require shell payment support. [NAP-VALUE proposal](https://github.com/napplet/naps/pull/30) · [Hypergolic v0.4.0 capability list](https://github.com/nostrocket/hypergolic/blob/v0.4.0/src/runtime/capability-protocol.ts#L12)
 
@@ -60,7 +64,7 @@ In a fresh session, Maya reposts a previously unseen standalone note by Lee. The
 
 If Jules also reposts Lee’s note before the reader returns, Following shows Lee’s note once with **Maya and Jules reposted** above it. The new-notes count still increases by one in total.
 
-When Maya reposts Lee’s note, the reader can reply to, repost, bookmark or react to Lee’s original note. For example, choosing **Bookmark** saves Lee’s note so the reader can find it again later.
+When Maya reposts Lee’s note, the reader can reply to, repost, bookmark or react to Lee’s original note. The reader bookmarks it on their phone, then opens Notes on a second device signed in to the same Nostr account. After sync, the reader can find Lee’s note in their bookmarks and open the original without saving it again.
 
 The reader opens Lee’s note from that grouped repost and writes “Which route did you take?” in the thread. After a successful send, the question appears as a public reply to Lee’s original note under the reader’s identity.
 
@@ -81,4 +85,4 @@ The reader signs a reply to Lee. A relay accepts it, but the connection drops be
 
 ## Next interview question
 
-If a reader bookmarks Lee’s note on their phone, should they also find it when they open Notes on a second device with the same account, or is saving it on the phone enough for the first release?
+Should only the reader be able to see which notes they bookmark, even if private sync needs shell work, or are publicly visible bookmarks acceptable for the first release?
