@@ -4,11 +4,11 @@
 
 ## First release
 
-The primary reader is someone who already follows people on Nostr. They open Notes to catch up on what those people have posted. From Following, they can open a note and send a public reply directly from its thread.
+The primary reader is someone who already follows people on Nostr. They open Notes to catch up on what those people have posted. From Following, they can open a note and reply in its thread, or choose **New note** to start a public conversation of their own.
 
 ## Decisions
 
-On 10 December 2026, Matt chose “catch up with people you follow” as the most important job for the first release. Public replies from a thread are in scope. Discovery and composing standalone notes remain open.
+On 10 December 2026, Matt chose “catch up with people you follow” as the most important job for the first release. Public replies from a thread and standalone public text notes from Following are in scope. Discovery remains open.
 
 Canceling a reply’s signing request leaves the reply unpublished. When the writer closes Notes and later reopens the thread with the same account, restore the exact draft text with the note being answered visible above it.
 
@@ -40,6 +40,8 @@ If Jules also reposts Lee’s note before the reader returns, Following shows Le
 
 The reader opens Lee’s note from that grouped repost and writes “Which route did you take?” in the thread. After a successful send, the question appears as a public reply to Lee’s original note under the reader’s identity.
 
+While reading Lee’s note in Following, the reader chooses **New note** and writes “I’m walking the ridge on Sunday.” After a successful send, it appears under their identity as the start of its own conversation. Their place in Following is preserved.
+
 In a separate attempt, the reader types these two lines in reply to Lee:
 
 ```text
@@ -53,4 +55,4 @@ With that two-line reply still unsent, the reader switches to a second account t
 
 ## Next interview question
 
-Should someone reading Following be able to start a new conversation by publishing a standalone public text note in the first release?
+When a signed-in reader follows nobody yet, what should Following offer to help them get started?
