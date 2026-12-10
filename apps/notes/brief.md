@@ -12,6 +12,8 @@ On 10 December 2026, Matt chose “catch up with people you follow” as the mos
 
 When a signed-in reader follows nobody yet, Following shows “Posts from people you follow will appear here” and a **Find people** action. Readers can open an existing Nostr follow pack, follow an individual member, or use **Follow all** with the member count to follow everyone currently in the pack.
 
+Find people presents **Featured packs**, chosen by Studio, first. Below that, **Browse more packs** lets the reader discover packs from their connected relays.
+
 Canceling a reply’s signing request leaves the reply unpublished. When the writer closes Notes and later reopens the thread with the same account, restore the exact draft text with the note being answered visible above it.
 
 Reply drafts belong to the account that wrote them. An account opening the same thread with no draft of its own sees an empty reply box. Switching back to the original account restores its draft beneath the note it answers.
@@ -33,6 +35,8 @@ Nostr defines shareable starter packs as kind 39089 events listing the recommend
 ## Acceptance examples
 
 A signed-in reader opens Following after their follow list has loaded with zero people. They see **Posts from people you follow will appear here** and can select **Find people**.
+
+Studio has featured a photography pack. A reader’s connected relay also carries a walking pack outside the Studio selection. On opening Find people, the reader sees the photography pack under **Featured packs** first and can reach the walking pack through **Browse more packs** below it.
 
 The reader opens a pack of 12 people, including Maya. Choosing **Follow** beside Maya adds only Maya to their follows. In a separate run, choosing **Follow all 12** adds all 12 distinct members and preserves any existing follows.
 
@@ -63,4 +67,4 @@ With that two-line reply still unsent, the reader switches to a second account t
 
 ## Next interview question
 
-Which packs should a newcomer see first in Find people — a Studio selection, packs discovered through their connected relays, or both?
+If the reader signs a reply and loses their connection before delivery is confirmed, should Notes retry automatically on reconnect or wait for the reader to tap Retry?
