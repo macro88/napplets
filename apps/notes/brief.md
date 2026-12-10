@@ -24,6 +24,8 @@ When a reader reopens Notes, restore the passage they left. If newer notes have 
 
 For the first release, a reply appears in Following and counts toward new notes only when the reader follows both the person replying and the author of the note they directly answered.
 
+Opening a note’s thread shows all available public replies, including replies from people the reader does not follow. The follow rule still determines which replies enter Following and its new-notes count.
+
 A repost from someone the reader follows can bring a note from another author into Following. Show who reposted it above the note and keep the original author visible.
 
 When two followed people repost the same previously unseen note before the reader returns, group their names above a single entry. Count that note once.
@@ -48,6 +50,8 @@ In that same case, the new notes arrived a minute apart from 09:01 through 09:20
 
 The reader follows Maya and Jules. Lee is outside their follow list. While the reader is away, Maya replies to Jules, Maya replies to Lee, and Lee replies to Maya. Of those three replies, only Maya’s reply to Jules appears in Following. The new-notes count increases by one.
 
+Maya reposts Lee’s note. Robin, whom the reader does not follow, replies to Lee. Once Robin’s reply is available, the reader can see it by opening Lee’s thread. That reply adds zero to the new-notes count in Following.
+
 In a fresh session, Maya reposts a previously unseen standalone note by Lee. The new-notes count increases by one. Following shows **Maya reposted** above the note, with Lee identified as its author.
 
 If Jules also reposts Lee’s note before the reader returns, Following shows Lee’s note once with **Maya and Jules reposted** above it. The new-notes count still increases by one in total.
@@ -71,4 +75,4 @@ The reader signs a reply to Lee. A relay accepts it, but the connection drops be
 
 ## Next interview question
 
-When the reader opens Lee’s note, should the thread also show available public replies from people the reader does not follow?
+Besides replying, which actions on someone else’s note belong in the first release: reposting, bookmarking, reacting or zapping?
