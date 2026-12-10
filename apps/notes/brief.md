@@ -12,6 +12,8 @@ On 10 December 2026, Matt chose “catch up with people you follow” as the mos
 
 Canceling a reply’s signing request leaves the reply unpublished. When the writer closes Notes and later reopens the thread with the same account, restore the exact draft text with the note being answered visible above it.
 
+Reply drafts belong to the account that wrote them. An account opening the same thread with no draft of its own sees an empty reply box. Switching back to the original account restores its draft beneath the note it answers.
+
 When a reader reopens Notes, restore the passage they left. If newer notes have arrived, show a tappable cue with the number of new notes. Tapping the cue takes the reader to the oldest of those new notes.
 
 For the first release, a reply appears in Following and counts toward new notes only when the reader follows both the person replying and the author of the note they directly answered.
@@ -47,6 +49,8 @@ I’m planning a walk there on Sunday.
 
 They cancel signing, close Notes, and reopen Lee’s thread with the same account. Lee’s original note is visible above the editable draft. Both lines, their punctuation and the line break are intact. No public reply has been sent.
 
+With that two-line reply still unsent, the reader switches to a second account that has no draft for Lee’s note. Lee’s thread opens with an empty reply box. Switching back to the original account shows both lines exactly as written beneath Lee’s note.
+
 ## Next interview question
 
-If the writer switches accounts before sending, should Notes keep the draft private to the original account and restore it when they switch back?
+Should someone reading Following be able to start a new conversation by publishing a standalone public text note in the first release?
