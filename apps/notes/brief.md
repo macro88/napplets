@@ -1,6 +1,6 @@
 # Notes
 
-**Status** — Clarifying
+**Status** — Awaiting confirmation
 
 ## First release
 
@@ -32,11 +32,15 @@ When two followed people repost the same previously unseen note before the reade
 
 On someone else’s note, offer **Repost**, **Bookmark** and **React** alongside **Reply**. Matt chose to drop **Zap** from the first release if sending one required shell work. Hypergolic currently meets that condition.
 
+Tapping the heart on a note sends the standard Nostr like (`+`). Pressing and holding the heart opens an emoji picker. Choosing an emoji sends that reaction to the note.
+
 Bookmarks are private to the reader’s Nostr account and sync across devices. Only the account owner can see which notes they saved. Matt requires this for the first release, including the shell work needed for private sync. If private sync is unavailable, Notes must never publish the bookmark as a public entry.
 
 ## Research input
 
 Primal’s new-post cue shows one way to let a reader know more notes are available while they finish the current one. Readers of X and Bluesky described losing their place after reopening or refreshing a feed.
+
+Damus puts its default reaction on tap and emoji selection on long press. NIP-25 distinguishes a standard like from a specific emoji reaction. [Damus reaction gestures](https://github.com/damus-io/damus/blob/4a94f666d7e159e380e10b4dbbb2967d1688709e/damus/Features/Actions/ActionBar/Views/EventActionBar.swift#L411-L459) · [NIP-25 reactions](https://github.com/nostr-protocol/nips/blob/master/25.md)
 
 Nostr defines shareable starter packs as kind 39089 events listing the recommended profiles. These are the existing follow packs readers can open from **Find people**. [NIP-51 starter packs](https://github.com/nostr-protocol/nips/blob/master/51.md#sets)
 
@@ -68,6 +72,8 @@ When Maya reposts Lee’s note, the reader can reply to, repost, bookmark or rea
 
 In that two-device example, an observer reading the bookmark event from the relay sees no readable reference to Lee’s note. Switching the phone to another account with no bookmarks shows an empty bookmark list. Switching back shows Lee’s note again.
 
+In one run, the reader taps the heart under Lee’s note. After approval, a Nostr client reading the note receives one `+` reaction from that reader. In a fresh run, the reader holds the heart and chooses 🔥. The client receives exactly one reaction from the reader, containing 🔥. Dismissing the picker without making a choice sends nothing.
+
 The reader opens Lee’s note from that grouped repost and writes “Which route did you take?” in the thread. After a successful send, the question appears as a public reply to Lee’s original note under the reader’s identity.
 
 While reading Lee’s note in Following, the reader chooses **New note** and writes “I’m walking the ridge on Sunday.” After a successful send, it appears under their identity as the start of its own conversation. Their place in Following is preserved.
@@ -87,4 +93,4 @@ The reader signs a reply to Lee. A relay accepts it, but the connection drops be
 
 ## Next interview question
 
-When the reader taps **React** on Lee’s note, should one tap send a heart, or should it open an emoji picker first?
+Does this brief capture the first release Matt wants to take into Design?
