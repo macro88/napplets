@@ -16,6 +16,8 @@ For the first release, a reply appears in Following and counts toward new notes 
 
 A repost from someone the reader follows can bring a note from another author into Following. Show who reposted it above the note and keep the original author visible.
 
+When two followed people repost the same previously unseen note before the reader returns, group their names above a single entry. Count that note once.
+
 ## Research input
 
 Primal’s new-post cue shows one way to let a reader know more notes are available while they finish the current one. Readers of X and Bluesky described losing their place after reopening or refreshing a feed.
@@ -30,6 +32,8 @@ The reader follows Maya and Jules. Lee is outside their follow list. While the r
 
 In a fresh session, Maya reposts a previously unseen standalone note by Lee. The new-notes count increases by one. Following shows **Maya reposted** above the note, with Lee identified as its author.
 
+If Jules also reposts Lee’s note before the reader returns, Following shows Lee’s note once with **Maya and Jules reposted** above it. The new-notes count still increases by one in total.
+
 ## Next interview question
 
-If Maya and Jules both repost the same previously unseen note before the reader returns, should Following group those reposts into one entry and count one new note, or show and count each repost separately?
+When the reader opens Lee’s note from Following, should they be able to send Lee a public reply from the thread in the first release?
