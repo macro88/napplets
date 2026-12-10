@@ -18,6 +18,8 @@ Canceling a reply’s signing request leaves the reply unpublished. When the wri
 
 Reply drafts belong to the account that wrote them. An account opening the same thread with no draft of its own sees an empty reply box. Switching back to the original account restores its draft beneath the note it answers.
 
+After the reader signs a reply, if connectivity drops before a relay confirms acceptance, show **Delivery unconfirmed**. When connectivity returns, automatically retry the same signed event with its original event ID. The reader’s initial send authorizes this retry.
+
 When a reader reopens Notes, restore the passage they left. If newer notes have arrived, show a tappable cue with the number of new notes. Tapping the cue takes the reader to the oldest of those new notes.
 
 For the first release, a reply appears in Following and counts toward new notes only when the reader follows both the person replying and the author of the note they directly answered.
@@ -65,6 +67,8 @@ They cancel signing, close Notes, and reopen Lee’s thread with the same accoun
 
 With that two-line reply still unsent, the reader switches to a second account that has no draft for Lee’s note. Lee’s thread opens with an empty reply box. Switching back to the original account shows both lines exactly as written beneath Lee’s note.
 
+The reader signs a reply to Lee. A relay accepts it, but the connection drops before its acknowledgement reaches Notes. Notes shows **Delivery unconfirmed**. On reconnect, the retry uses the same event ID without asking the reader to sign or send again. After acknowledgement, the unconfirmed status clears and Lee’s thread contains one copy of the reply.
+
 ## Next interview question
 
-If the reader signs a reply and loses their connection before delivery is confirmed, should Notes retry automatically on reconnect or wait for the reader to tap Retry?
+When the reader opens Lee’s note, should the thread also show available public replies from people the reader does not follow?
