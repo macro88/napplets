@@ -10,6 +10,8 @@ The primary reader is someone who already follows people on Nostr. They open Not
 
 On 10 December 2026, Matt chose “catch up with people you follow” as the most important job for the first release. Public replies from a thread are in scope. Discovery and composing standalone notes remain open.
 
+Canceling a reply’s signing request leaves the reply unpublished. When the writer closes Notes and later reopens the thread with the same account, restore the exact draft text with the note being answered visible above it.
+
 When a reader reopens Notes, restore the passage they left. If newer notes have arrived, show a tappable cue with the number of new notes. Tapping the cue takes the reader to the oldest of those new notes.
 
 For the first release, a reply appears in Following and counts toward new notes only when the reader follows both the person replying and the author of the note they directly answered.
@@ -36,6 +38,15 @@ If Jules also reposts Lee’s note before the reader returns, Following shows Le
 
 The reader opens Lee’s note from that grouped repost and writes “Which route did you take?” in the thread. After a successful send, the question appears as a public reply to Lee’s original note under the reader’s identity.
 
+In a separate attempt, the reader types these two lines in reply to Lee:
+
+```text
+Which route did you take?
+I’m planning a walk there on Sunday.
+```
+
+They cancel signing, close Notes, and reopen Lee’s thread with the same account. Lee’s original note is visible above the editable draft. Both lines, their punctuation and the line break are intact. No public reply has been sent.
+
 ## Next interview question
 
-If the reader cancels signing a reply to Lee and closes Notes, should their text be waiting in Lee’s thread when they reopen it with the same account?
+If the writer switches accounts before sending, should Notes keep the draft private to the original account and restore it when they switch back?
