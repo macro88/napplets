@@ -8,7 +8,9 @@ The primary reader is someone who already follows people on Nostr. They open Not
 
 ## Decisions
 
-On 10 December 2026, Matt chose “catch up with people you follow” as the most important job for the first release. Public replies from a thread and standalone public text notes from Following are in scope. Discovery remains open.
+On 10 December 2026, Matt chose “catch up with people you follow” as the most important job for the first release. Public replies from a thread and standalone public text notes from Following are in scope.
+
+When a signed-in reader follows nobody yet, Following shows “Posts from people you follow will appear here” and a **Find people** action. The discovery experience behind that action is still being discussed.
 
 Canceling a reply’s signing request leaves the reply unpublished. When the writer closes Notes and later reopens the thread with the same account, restore the exact draft text with the note being answered visible above it.
 
@@ -26,7 +28,11 @@ When two followed people repost the same previously unseen note before the reade
 
 Primal’s new-post cue shows one way to let a reader know more notes are available while they finish the current one. Readers of X and Bluesky described losing their place after reopening or refreshing a feed.
 
+Matt asked about showing existing Nostr follow packs in **Find people**. Nostr defines shareable starter packs as kind 39089 events listing the recommended profiles. This is a candidate source for discovery. [NIP-51 starter packs](https://github.com/nostr-protocol/nips/blob/master/51.md#sets)
+
 ## Acceptance examples
+
+A signed-in reader opens Following after their follow list has loaded with zero people. They see **Posts from people you follow will appear here** and can select **Find people**.
 
 A reader closes Notes halfway through a long post. Twenty newer notes from people they follow arrive. When they reopen Notes, the sentence they were reading is still visible and a tappable **20 new notes** cue is present. They can finish the passage without scrolling back to find it.
 
@@ -55,4 +61,4 @@ With that two-line reply still unsent, the reader switches to a second account t
 
 ## Next interview question
 
-When a signed-in reader follows nobody yet, what should Following offer to help them get started?
+Should Find people let a reader open a Nostr follow pack, follow individual members, and optionally follow everyone currently in it?
