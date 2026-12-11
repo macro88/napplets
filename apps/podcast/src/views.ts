@@ -1,0 +1,425 @@
+import type { LibraryStore } from "./library.ts";
+import type { Player } from "./player.ts";
+import {
+  durationLabel,
+  formatTime,
+  type Episode,
+  type Feed,
+  type Passage,
+} from "./catalog.ts";
+import {
+  button as btn,
+  cover,
+  empty,
+  escape as esc,
+  heading,
+  icon,
+  row,
+} from "./presentation.ts";
+export type View =
+  | "home"
+  | "queue"
+  | "library"
+  | "player"
+  | "episode"
+  | "feed"
+  | "show"
+  | "chapters"
+  | "transcript"
+  | "bookmarks"
+  | "downloads"
+  | "share"
+  | "controls";
+export type Route = { view: View; id?: string };
+export type ShareDraft = {
+  ep: Episode;
+  time: number;
+  content: string;
+  tags: string[][];
+  state: "ready" | "sending" | "uncertain";
+};
+export interface ScreenState {
+  route: Route;
+  recent: Episode[];
+  catalogStatus: string;
+  current: () => Episode | undefined;
+  find: (id?: string | null) => Episode | undefined;
+  where: () => number;
+  lib: LibraryStore;
+  player: Player;
+  feed?: Feed;
+  feedUrl: string;
+  feedError: string;
+  feedLoading: boolean;
+  readingStatus: string;
+  passages: Passage[];
+  search: string;
+  draft?: ShareDraft;
+  initialized: boolean;
+}
+const actions = (...items: string[]) =>
+  '<div class="actions">' + items.join("") + "</div>";
+export function nav(state: ScreenState) {
+  const { route } = state;
+  return (
+    '<nav aria-label="Main">' +
+    (["home", "queue", "library"] as const)
+      .map((v) => {
+        const label = v[0]!.toUpperCase() + v.slice(1);
+        const active =
+          v === route.view ||
+          (v === "library" && ["downloads", "bookmarks"].includes(route.view));
+        return `<button data-action="tab" data-id="${v}" ${active ? 'aria-current="page"' : ""}>${icon(v)}<span>${label}</span></button>`;
+      })
+      .join("") +
+    "</nav>"
+  );
+}
+function home(state: ScreenState) {
+  const { current, recent, catalogStatus, where, initialized } = state;
+  const ep = current();
+  const featured = ep ?? recent[0];
+  const list = recent.filter((e) => e.id !== featured?.id);
+  return (
+    heading(
+      ep ? "Continue listening" : "Recent on Nostr",
+      '<span class="homeAdd">' +
+        btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" }) +
+        "</span>",
+    ) +
+    (featured
+      ? `<article class="feature">${cover(featured, true)}<div class="featureWords"><div class="sub">${esc(featured.show)}${featured.duration ? " · " + durationLabel(featured.duration) : ""}</div>
+    <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${btn(ep ? "resume" : "play", ep ? "Resume at " + formatTime(where()) : "Play episode", { id: featured.id, style: "primary", icon: "play", text: ep ? "Resume at " + formatTime(where()) : "Play episode" })}</div></article>`
+      : "") +
+    '<div class="homeFeed">' +
+    (ep && list.length ? "<h2>Recent on Nostr</h2>" : "") +
+    list.map((e) => row(e)).join("") +
+    (catalogStatus ? empty(catalogStatus) : "") +
+    (catalogStatus && initialized ? btn("refresh", "Refresh episodes") : "") +
+    "</div>"
+  );
+}
+export function queueView(state: ScreenState, side = false) {
+  const { lib, current, find } = state;
+  const l = lib.data,
+    ep = current(),
+    returnEp = find(l.returning);
+  return (
+    (side ? "<h2>Up next</h2>" : heading("Queue")) +
+    (!side && ep
+      ? "<h3>Current episode</h3>" +
+        row(ep, btn("player", "Open player", { icon: "next", style: "quiet" }))
+      : "") +
+    (returnEp
+      ? `<div class="return"><strong>Returns to</strong><h2>${esc(returnEp.title)}</h2>${btn("return", "Resume at " + formatTime(l.positions[returnEp.id] ?? 0), { id: returnEp.id, style: "inline" })}</div>`
+      : "") +
+    (!side && l.queue.length ? "<h3>Then, in your queue</h3>" : "") +
+    l.queue
+      .flatMap((id, i) => {
+        const e = find(id);
+        return e
+          ? [
+              row(
+                e,
+                side
+                  ? btn("queued", "Play " + e.title, {
+                      id,
+                      icon: "play",
+                      style: "circle",
+                    })
+                  : actions(
+                      btn("queued", "Play " + e.title, {
+                        id,
+                        icon: "play",
+                        style: "quiet",
+                      }),
+                      btn("up", "Move " + e.title + " up", {
+                        id,
+                        icon: "up",
+                        disabled: i === 0,
+                        style: "quiet",
+                      }),
+                      btn("down", "Move " + e.title + " down", {
+                        id,
+                        icon: "down",
+                        disabled: i === l.queue.length - 1,
+                        style: "quiet",
+                      }),
+                      btn("unqueue", "Remove " + e.title, {
+                        id,
+                        icon: "remove",
+                        style: "quiet",
+                      }),
+                    ),
+              ),
+            ]
+          : [];
+      })
+      .join("") +
+    (!l.queue.length
+      ? empty(
+          "Your queue is empty. Open an episode and choose Play next or Add last.",
+        )
+      : "")
+  );
+}
+function collection(state: ScreenState) {
+  const { lib } = state;
+  const links = actions(
+    btn("downloads", "Downloads", { icon: "download", text: "Downloads" }),
+    btn("bookmarks", "Bookmarks", { icon: "mark", text: "Bookmarks" }),
+  );
+  return (
+    heading(
+      "Library",
+      btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" }),
+    ) +
+    links +
+    "<h2>Followed shows</h2>" +
+    (Object.entries(lib.data.followed).length
+      ? Object.entries(lib.data.followed)
+          .map(([id, title]) =>
+            btn("open-show", title, { id, text: title, style: "listLink" }),
+          )
+          .join("")
+      : empty("Open a show and choose Follow show to keep it here."))
+  );
+}
+function episode(state: ScreenState, e: Episode) {
+  const { lib } = state;
+  return (
+    heading("Episode", "", true) +
+    cover(e, true) +
+    `<div class="sub">${esc(e.show)}</div><h2 class="episodeTitle">${esc(e.title)}</h2>` +
+    (e.description ? '<p class="reading">' + esc(e.description) + "</p>" : "") +
+    actions(
+      btn("play", "Play episode", {
+        id: e.id,
+        icon: "play",
+        text: "Play episode",
+        style: "primary",
+      }),
+      btn("next", "Play next", { id: e.id }),
+      btn("last", "Add last", { id: e.id }),
+    ) +
+    actions(
+      btn("download-info", "Download", {
+        id: e.id,
+        icon: "download",
+        text: "Download",
+      }),
+      btn(
+        "follow",
+        lib.data.followed[e.showId] ? "Unfollow show" : "Follow show",
+        { id: e.id },
+      ),
+    ) +
+    readingLinks(e)
+  );
+}
+function readingLinks(e: Episode) {
+  return actions(
+    e.chapters ? btn("chapters", "Chapters", { id: e.id }) : "",
+    e.transcript ? btn("transcript", "Transcript", { id: e.id }) : "",
+  );
+}
+function playerView(state: ScreenState) {
+  const { current, player, where } = state;
+  const e = current();
+  if (!e)
+    return (
+      heading("Now playing", "", true) +
+      empty("Choose an episode to start listening.")
+    );
+  const active = player.status === "Playing",
+    len = player.duration || e.duration || 0;
+  return (
+    heading(
+      "Now playing",
+      btn("tab", "Open queue", { id: "queue", icon: "queue", style: "quiet" }),
+      true,
+    ) +
+    cover(e, true) +
+    `<div class="sub">${esc(e.show)}</div><h2 class="episodeTitle">${esc(e.title)}</h2><div class="playerState">${esc(player.connected ? player.status : "Ready to resume")}${player.status === "Awaiting player" ? " · Use Play on the shell player." : ""}</div>
+    ${player.restoringPosition === undefined ? "" : `<div class="sub">Saved position ${formatTime(player.restoringPosition)} · ${player.actions.includes("seek") ? "Waiting for seek confirmation." : "Waiting for the player to allow seeking."}</div>`}
+    <label class="seek"><span class="sr">Seek in episode</span><input id="scrub" type="range" min="0" max="${len || 1}" value="${where()}" step="1" ${len && player.actions.includes("seek") ? "" : "disabled"}></label>
+    <div class="times"><span data-position>${formatTime(where())}</span><span>${len ? formatTime(len) : "Duration unavailable"}</span></div>` +
+    '<div class="transport">' +
+    btn("rewind", "Back 15 seconds", {
+      icon: "rewind",
+      text: "15s",
+      disabled: !player.actions.includes("seek"),
+    }) +
+    btn("toggle", active ? "Pause" : "Resume", {
+      icon: active ? "pause" : "play",
+      style: "heroControl",
+    }) +
+    btn("mark", "Bookmark this moment", { icon: "mark", text: "Bookmark" }) +
+    "</div>" +
+    actions(
+      btn("controls", "Speed and sleep timer", {
+        icon: "clock",
+        text: "Speed & sleep",
+      }),
+      btn("share", "Share moment", { icon: "share", text: "Share moment" }),
+    ) +
+    readingLinks(e)
+  );
+}
+export function marks(state: ScreenState, side = false) {
+  const { lib, find } = state;
+  const all = lib.data.bookmarks;
+  return (
+    (side
+      ? "<h2>Private bookmarks</h2>"
+      : heading("Bookmarks", "", true) + empty("Private on this device.")) +
+    (all.length
+      ? all
+          .slice(0, side ? 3 : all.length)
+          .map((m, i) => {
+            const ep = find(m.id);
+            return ep
+              ? row(
+                  ep,
+                  actions(
+                    btn("moment", "Play at " + formatTime(m.time), {
+                      id: String(i),
+                      text: formatTime(m.time),
+                    }),
+                    side
+                      ? ""
+                      : btn("unmark", "Remove bookmark", {
+                          id: String(i),
+                          icon: "remove",
+                          style: "quiet",
+                        }),
+                  ),
+                )
+              : "";
+          })
+          .join("")
+      : empty("Tap Bookmark while listening to keep a moment here."))
+  );
+}
+export function content(state: ScreenState) {
+  const {
+    find,
+    route,
+    lib,
+    feed,
+    feedLoading,
+    feedUrl,
+    feedError,
+    passages,
+    search,
+    readingStatus,
+    draft,
+    player,
+  } = state;
+  const e = find(route.id);
+  switch (route.view) {
+    case "home":
+      return home(state);
+    case "queue":
+      return queueView(state);
+    case "library":
+      return collection(state);
+    case "player":
+      return playerView(state);
+    case "bookmarks":
+      return marks(state);
+    case "episode":
+      return e
+        ? episode(state, e)
+        : heading("Episode", "", true) + empty("This episode is unavailable.");
+    case "downloads":
+      return (
+        heading("Downloads", "", true) +
+        `<div class="setting"><label><input type="checkbox" id="wifi" ${lib.data.wifi ? "checked" : ""}> Download my queue on Wi-Fi</label></div>` +
+        empty(
+          "This shell has no durable episode-download service. Your preference is saved. Streaming and bookmarks remain available.",
+        )
+      );
+    case "controls":
+      return (
+        heading("Playback controls", "", true) +
+        empty(
+          "The current media connection does not provide playback speed or a sleep timer that can run with the screen locked.",
+        ) +
+        btn("back", "Return to player")
+      );
+    case "feed":
+      return (
+        heading("Add RSS feed", "", true) +
+        `<div class="feedForm"><label for="feedURL">Public feed URL</label><input id="feedURL" type="url" required autocomplete="off" value="${esc(feedUrl)}"><p class="sub">Open a public podcast feed from its publisher.</p><button type="button" data-action="preview-feed" class="primary" ${feedLoading ? "disabled" : ""}>${feedLoading ? "Opening feed…" : "Preview feed"}</button></div>` +
+        (feedError ? empty(feedError) : "")
+      );
+    case "show":
+      return (
+        heading("Show", "", true) +
+        (feed
+          ? `<h2 class="episodeTitle">${esc(feed.title)}</h2>` +
+            btn(
+              "follow-show",
+              lib.data.followed[feed.id] ? "Unfollow show" : "Follow show",
+              { style: "primary" },
+            ) +
+            "<h3>Episodes</h3>" +
+            (feed.episodes.map((e) => row(e)).join("") ||
+              empty("This show has no playable episodes."))
+          : "")
+      );
+    case "chapters":
+    case "transcript": {
+      const matches = passages
+        .map((p, i) => ({ ...p, i }))
+        .filter((p) => p.text.toLowerCase().includes(search.toLowerCase()));
+      return (
+        heading(
+          route.view === "chapters" ? "Chapters" : "Transcript",
+          "",
+          true,
+        ) +
+        `<h2>${esc(e?.title)}</h2>` +
+        (route.view === "transcript"
+          ? `<label for="findText">Find a phrase</label><input type="search" id="findText" value="${esc(search)}">`
+          : "") +
+        (readingStatus
+          ? empty(readingStatus)
+          : matches.length
+            ? matches
+                .map(
+                  (p) =>
+                    `<div class="passage">${p.time !== undefined ? btn("cue", "Play from " + formatTime(p.time), { id: String(p.i), text: formatTime(p.time), style: "cue", disabled: e?.id === lib.data.current && player.connected && !player.actions.includes("seek") }) : ""}<p>${esc(p.text)}</p></div>`,
+                )
+                .join("")
+            : empty("No matching passages."))
+      );
+    }
+    case "share":
+      return (
+        heading("Share moment", "", true) +
+        (draft
+          ? `<div class="sub">Audience</div><h2>Public on Nostr</h2><div class="shareBody">${esc(draft.content)}</div>` +
+            (draft.tags.length
+              ? `<p class="sub">Public episode identifier · ${esc(draft.tags[0]?.[1])}</p>`
+              : "") +
+            actions(
+              btn(
+                "post",
+                draft.state === "sending"
+                  ? "Waiting for review…"
+                  : "Review post in shell",
+                { style: "primary", disabled: draft.state !== "ready" },
+              ),
+              btn("cancel-share", "Cancel"),
+            ) +
+            (draft.state === "uncertain"
+              ? empty(
+                  "Delivery is unconfirmed. Check your public posts before sharing again.",
+                )
+              : "")
+          : empty("No public episode selected."))
+      );
+  }
+}

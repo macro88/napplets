@@ -1,0 +1,667 @@
+import {
+  outbox,
+  keys,
+  themeGet,
+  themeOnChanged,
+  type Theme,
+  type Subscription,
+  type NostrEvent,
+} from "@napplet/sdk";
+import { runtimeHasDomain } from "./domain-availability.ts";
+import {
+  formatTime,
+  https,
+  nostrEpisodes,
+  parseFeed,
+  parsePassages,
+  shareRef,
+  publicReferenceTags,
+  type Episode,
+  type Feed,
+  type Passage,
+} from "./catalog.ts";
+import { LibraryStore, lineUp, move } from "./library.ts";
+import { Player } from "./player.ts";
+import {
+  button as btn,
+  empty,
+  escape as esc,
+  mini,
+  mountView,
+  row,
+} from "./presentation.ts";
+import { readText, Covers } from "./material.ts";
+import {
+  nav,
+  content,
+  marks,
+  queueView,
+  type ScreenState,
+  type View,
+  type Route,
+  type ShareDraft,
+} from "./views.ts";
+import "./styles.css";
+
+const root = document.getElementById("app")!,
+  notice = document.getElementById("notice")!;
+const lib = new LibraryStore(),
+  covers = new Covers(root);
+const subs: Subscription[] = [];
+let route: Route = { view: "home" },
+  history: Route[] = [],
+  recent: Episode[] = [],
+  catalog = new Map<string, Episode>(),
+  feed: Feed | undefined;
+let catalogStatus = "Looking for recent episodes…",
+  feedUrl = "",
+  feedError = "",
+  feedLoading = false,
+  passages: Passage[] = [],
+  readingStatus = "",
+  search = "",
+  readingRequest = 0;
+let draft: ShareDraft | undefined;
+let initialized = false,
+  disposed = false,
+  locked = false,
+  initFailure = "",
+  lastSignature = "",
+  messageTimer = 0;
+function say(text: string) {
+  notice.textContent = text;
+  clearTimeout(messageTimer);
+  messageTimer = window.setTimeout(() => (notice.textContent = ""), 5500);
+}
+const player = new Player(lib, playerUpdate, say);
+const find = (id?: string | null) =>
+  id ? (catalog.get(id) ?? lib.data.episodes[id]) : undefined;
+const current = () => find(lib.data.current);
+const where = () =>
+  player.connected
+    ? player.position
+    : (lib.data.positions[lib.data.current ?? ""] ?? 0);
+const back = () => {
+  route = history.pop() ?? { view: "home" };
+  render();
+};
+function go(view: View, id?: string, tab = false) {
+  if (tab) history = [];
+  else if (route.view !== view || route.id !== id) history.push(route);
+  route = { view, id };
+  render();
+  root
+    .querySelector<HTMLElement>("[data-main] h1")
+    ?.focus({ preventScroll: true });
+}
+function playerUpdate() {
+  const signature = [
+    player.status,
+    player.connected,
+    player.restoringPosition,
+    player.actions.join(),
+    lib.data.current,
+    Math.ceil(player.duration),
+  ].join("/");
+  if (signature !== lastSignature) {
+    lastSignature = signature;
+    render();
+    return;
+  }
+  root
+    .querySelectorAll<HTMLElement>("[data-position]")
+    .forEach((el) => (el.textContent = formatTime(where())));
+  const slider = root.querySelector<HTMLInputElement>("#scrub");
+  if (slider && slider !== document.activeElement)
+    slider.value = String(where());
+}
+function viewState(): ScreenState {
+  return {
+    route,
+    recent,
+    catalogStatus,
+    current,
+    find,
+    where,
+    lib,
+    player,
+    feed,
+    feedUrl,
+    feedError,
+    feedLoading,
+    readingStatus,
+    passages,
+    search,
+    draft,
+    initialized,
+  };
+}
+function render() {
+  const state = viewState();
+  if (disposed) return;
+  const before = root.querySelector<HTMLElement>("[data-main]");
+  const scroll = before?.scrollTop ?? 0;
+  const routeKey = route.view + "-" + (route.id ?? "");
+  const same = before?.dataset.route === routeKey;
+  const active = document.activeElement as HTMLInputElement | null;
+  const restore =
+    same && active && root.contains(active)
+      ? {
+          id: active.id,
+          action: active.dataset.action,
+          key: active.dataset.id,
+          start:
+            active.type === "search" || active.type === "text"
+              ? active.selectionStart
+              : null,
+        }
+      : null;
+  if (!initialized) {
+    mountView(
+      root,
+      empty(initFailure || "Opening your library…") +
+        (initFailure ? btn("retry-init", "Try again") : ""),
+    );
+    return;
+  }
+  const tiny = current() ?? recent[0];
+  mountView(
+    root,
+    `<div class="tiny">${tiny ? `<div class="sub">${current() ? "Continue listening" : esc(tiny.show)}</div><h2>${esc(tiny.title)}</h2>${btn(current() ? "toggle" : "play", player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", { id: tiny.id, icon: player.status === "Playing" ? "pause" : "play", text: player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", style: "primary" })}` : route.view === "feed" ? "" : btn("feed", "Add RSS feed")}</div>
+  <div class="layout ${["feed", "show", "episode"].includes(route.view) ? "feedOpen" : ""}"><aside class="browse"><h2>Recent on Nostr</h2>${btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" })}${recent.map((e) => row(e)).join("")}${catalogStatus ? empty(catalogStatus) + btn("refresh", "Refresh episodes") : ""}</aside>
+  <section class="center"><div data-main data-route="${esc(routeKey)}">${content(state)}</div>${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}${nav(state)}</section>
+  <aside class="asideQueue">${route.view === "queue" ? "" : queueView(state, true)}${route.view === "bookmarks" ? "" : marks(state, true)}</aside></div>`,
+  );
+  const main = root.querySelector<HTMLElement>("[data-main]")!;
+  if (same) main.scrollTop = scroll;
+  const h = main.querySelector("h1");
+  if (h) h.tabIndex = -1;
+  if (restore) {
+    const target = restore.id
+      ? document.getElementById(restore.id)
+      : Array.from(main.querySelectorAll<HTMLElement>("[data-action]")).find(
+          (n) =>
+            n.dataset.action === restore.action && n.dataset.id === restore.key,
+        );
+    target?.focus({ preventScroll: true });
+    if (target instanceof HTMLInputElement && restore.start !== null)
+      target.setSelectionRange(restore.start, restore.start);
+  }
+  covers.refresh();
+}
+let refreshing = false,
+  feedRequest = 0;
+async function refresh() {
+  if (refreshing) return;
+  if (!runtimeHasDomain("outbox")) {
+    catalogStatus =
+      "Nostr discovery is unavailable. You can still open a public feed.";
+    render();
+    return;
+  }
+  refreshing = true;
+  catalogStatus = "Looking for recent episodes…";
+  render();
+  try {
+    const result = await outbox.query([{ kinds: [54], limit: 45 }], {
+      timeoutMs: 6500,
+    });
+    const events = result.events
+      .map((x) => x.event)
+      .filter((e) => e.kind === 54)
+      .slice(0, 45);
+    const authors = [...new Set(events.map((e) => e.pubkey))];
+    let shows: NostrEvent[] = [];
+    if (authors.length) {
+      try {
+        const r = await outbox.query(
+          [{ kinds: [10154], authors, limit: authors.length }],
+          { timeoutMs: 4500 },
+        );
+        shows = r.events.map((x) => x.event);
+      } catch {
+        /* Episode titles remain available. */
+      }
+    }
+    if (disposed) return;
+    recent = nostrEpisodes(events, shows);
+    for (const ep of recent) catalog.set(ep.id, ep);
+    catalogStatus =
+      result.incomplete || result.error
+        ? "Relay results are incomplete. Refresh to try again."
+        : recent.length
+          ? ""
+          : "No recent episodes found. Add an RSS feed or refresh.";
+  } catch {
+    catalogStatus =
+      "Could not reach the episode catalog. Your library is still available.";
+  } finally {
+    refreshing = false;
+    render();
+  }
+}
+async function openFeed(input: string) {
+  const url = https(input);
+  if (!url) throw Error("Enter a public HTTPS feed URL.");
+  const request = ++feedRequest;
+  feedUrl = input;
+  feedLoading = true;
+  feedError = "";
+  render();
+  try {
+    const parsed = parseFeed(await readText(url), url);
+    if (disposed || request !== feedRequest || route.view !== "feed") return;
+    feed = parsed;
+    for (const e of parsed.episodes) catalog.set(e.id, e);
+    go("show");
+  } catch {
+    if (request === feedRequest)
+      feedError =
+        "Could not read this public feed. Check the URL and try again. Some shells restrict RSS files.";
+  } finally {
+    if (request === feedRequest) feedLoading = false;
+    render();
+  }
+}
+async function readExtra(e: Episode, kind: "transcript" | "chapters") {
+  const n = ++readingRequest;
+  passages = [];
+  search = "";
+  readingStatus = "Opening publisher text…";
+  go(kind, e.id);
+  try {
+    const url = e[kind];
+    if (!url) throw Error("The publisher has not supplied this material.");
+    const parsed = parsePassages(await readText(url), kind);
+    if (disposed || n !== readingRequest) return;
+    passages = parsed;
+    readingStatus = parsed.length ? "" : "The publisher supplied no entries.";
+  } catch {
+    if (n === readingRequest)
+      readingStatus =
+        "Could not open the publisher’s text. Return to the episode to try again.";
+  } finally {
+    if (n === readingRequest) render();
+  }
+}
+async function handle(action: string, id: string) {
+  const ep = find(id) ?? current();
+  switch (action) {
+    case "retry-init":
+      await init();
+      return;
+    case "refresh":
+      await refresh();
+      return;
+    case "tab":
+      go(id as View, undefined, true);
+      return;
+    case "back":
+      if (route.view === "share") draft = undefined;
+      back();
+      return;
+    case "preview-feed":
+      if (!feedLoading) await openFeed(feedUrl);
+      return;
+    case "feed":
+      feedError = "";
+      go("feed");
+      return;
+    case "detail":
+      go("episode", id);
+      return;
+    case "player":
+      go("player");
+      return;
+    case "resume":
+    case "play":
+    case "queued":
+    case "return":
+      if (ep) {
+        await player.play(
+          ep,
+          action === "queued"
+            ? "queue"
+            : action === "return"
+              ? "next"
+              : "discover",
+        );
+        go("player");
+      }
+      return;
+    case "toggle":
+      await player.toggle();
+      return;
+    case "rewind":
+      player.seek(where() - 15);
+      return;
+    case "mark": {
+      const e = current();
+      if (!e) return;
+      const time = Math.floor(where());
+      await lib.change((l) => {
+        if (!l.bookmarks.some((m) => m.id === e.id && m.time === time))
+          l.bookmarks.unshift({ id: e.id, time });
+        l.episodes[e.id] = e;
+      });
+      say("Saved at " + formatTime(time));
+      break;
+    }
+    case "moment": {
+      const m = lib.data.bookmarks[Number(id)];
+      const e = m && find(m.id);
+      if (m && e) {
+        await player.play(e, "discover", m.time);
+        go("player");
+      }
+      return;
+    }
+    case "unmark":
+      await lib.change((l) => {
+        l.bookmarks.splice(Number(id), 1);
+      });
+      break;
+    case "next":
+    case "last":
+      if (ep) {
+        await lib.change((l) => lineUp(l, ep, action === "next"));
+        say("Queue updated.");
+      }
+      break;
+    case "up":
+    case "down":
+      await lib.change((l) => move(l.queue, id, action === "up" ? -1 : 1));
+      break;
+    case "unqueue":
+      await lib.change((l) => {
+        l.queue = l.queue.filter((k) => k !== id);
+      });
+      break;
+    case "follow":
+    case "follow-show": {
+      const showId = action === "follow-show" ? feed?.id : ep?.showId,
+        title = action === "follow-show" ? feed?.title : ep?.show;
+      if (!showId || !title) return;
+      await lib.change((l) => {
+        if (l.followed[showId]) delete l.followed[showId];
+        else l.followed[showId] = title;
+      });
+      say(
+        lib.data.followed[showId]
+          ? "Show followed privately."
+          : "Show removed from followed shows.",
+      );
+      break;
+    }
+    case "open-show": {
+      if (id.startsWith("rss:")) {
+        go("feed");
+        await openFeed(id.slice(4));
+        return;
+      }
+      const title = lib.data.followed[id] || "Nostr podcast";
+      let items = [
+        ...catalog.values(),
+        ...Object.values(lib.data.episodes),
+      ].filter((e) => e.showId === id);
+      if (runtimeHasDomain("outbox")) {
+        try {
+          const result = await outbox.query(
+            [{ kinds: [54], authors: [id.slice(6)], limit: 70 }],
+            { timeoutMs: 4500 },
+          );
+          const fresh = nostrEpisodes(
+            result.events
+              .map((r) => r.event)
+              .filter((e) => e.pubkey === id.slice(6)),
+            [],
+          ).map((e) => ({ ...e, show: title }));
+          items = [...fresh, ...items];
+        } catch {
+          say("Showing episodes already in your library.");
+        }
+      }
+      feed = {
+        id,
+        title,
+        episodes: [...new Map(items.map((e) => [e.id, e])).values()],
+      };
+      for (const e of feed.episodes) catalog.set(e.id, e);
+      go("show");
+      return;
+    }
+    case "bookmarks":
+    case "downloads":
+    case "controls":
+      go(action);
+      return;
+    case "download-info":
+      go("downloads");
+      return;
+    case "chapters":
+    case "transcript":
+      if (ep) await readExtra(ep, action);
+      return;
+    case "cue": {
+      const e = find(route.id),
+        p = passages[Number(id)];
+      if (e && p?.time !== undefined) {
+        await player.play(e, "discover", p.time);
+        go("player");
+      }
+      return;
+    }
+    case "share": {
+      const e = current();
+      if (!e) return;
+      const ref = shareRef(e);
+      if (!ref) {
+        say("This episode has no safe public link. You can still bookmark it.");
+        return;
+      }
+      if (!runtimeHasDomain("outbox")) {
+        say("This shell has not granted public posting.");
+        return;
+      }
+      const time = Math.floor(where());
+      draft = {
+        ep: e,
+        time,
+        content: e.title + "\nStart at " + formatTime(time) + "\n" + ref,
+        tags: publicReferenceTags(e),
+        state: "ready",
+      };
+      go("share");
+      return;
+    }
+    case "cancel-share":
+      draft = undefined;
+      back();
+      return;
+    case "post": {
+      if (!draft || draft.state !== "ready") return;
+      const item = draft;
+      item.state = "sending";
+      render();
+      try {
+        const result = await outbox.publish({
+          kind: 1,
+          content: item.content,
+          tags: item.tags,
+          created_at: Math.floor(Date.now() / 1000),
+        });
+        if (disposed) return;
+        if (
+          !result.ok ||
+          !result.event ||
+          result.event.kind !== 1 ||
+          result.event.content !== item.content ||
+          (result.relays && !Object.values(result.relays).some(Boolean))
+        ) {
+          if (/declin|denied|cancel|refus/i.test(result.error ?? "")) {
+            item.state = "ready";
+            say("Post declined. Your bookmark and playback are unchanged.");
+          } else {
+            item.state = "uncertain";
+            say("Delivery is unconfirmed.");
+          }
+        } else {
+          say("Moment shared on Nostr.");
+          if (draft === item) {
+            draft = undefined;
+            back();
+          }
+        }
+      } catch {
+        item.state = "uncertain";
+        say("Delivery is unconfirmed.");
+      }
+      break;
+    }
+  }
+  render();
+}
+root.addEventListener("click", (event) => {
+  const target = (event.target as Element).closest<HTMLButtonElement>(
+    "button[data-action]",
+  );
+  if (!target || target.disabled || locked) return;
+  // Keep command order predictable even on double taps.
+  locked = true;
+  void handle(target.dataset.action!, target.dataset.id ?? "")
+    .catch((e) =>
+      say(
+        e instanceof Error
+          ? e.message
+          : "The shell could not complete that action.",
+      ),
+    )
+    .finally(() => {
+      locked = false;
+    });
+});
+root.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.target as Element).id === "feedURL") {
+    e.preventDefault();
+    if (!feedLoading) void openFeed(feedUrl).catch((e) => say(e.message));
+  }
+});
+root.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.id === "feedURL") feedUrl = el.value;
+  if (el.id === "findText") {
+    search = el.value;
+    render();
+  }
+});
+root.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.id === "scrub") player.seek(Number(el.value));
+  if (el.id === "wifi") {
+    const enabled = el.checked;
+    void lib
+      .change((l) => {
+        l.wifi = enabled;
+      })
+      .then(() => say("Download preference saved."))
+      .catch((e) => say(e.message))
+      .finally(render);
+  }
+});
+function applyTheme(t: Theme) {
+  if (disposed || !t.colors) return;
+  for (const [key, v] of Object.entries({
+    bg: t.colors.background,
+    ink: t.colors.text,
+    accent: t.colors.primary,
+  })) {
+    if (typeof v === "string" && CSS.supports("color", v))
+      document.documentElement.style.setProperty("--" + key, v);
+  }
+  if (
+    typeof t.colors.primary === "string" &&
+    CSS.supports("color", t.colors.primary)
+  ) {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = getComputedStyle(
+        document.documentElement,
+      ).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      ctx.fillStyle = t.colors.primary;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (v) => {
+        const n = v / 255;
+        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+      });
+      const light = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      document.documentElement.style.setProperty(
+        "--on",
+        light > 0.179 ? "#000" : "#fff",
+      );
+    }
+  }
+}
+async function init() {
+  try {
+    await lib.load();
+    initialized = true;
+    render();
+    void refresh();
+  } catch {
+    initFailure =
+      "Podcast could not open the saved library. Allow storage in the shell, then try again.";
+    render();
+  }
+}
+if (runtimeHasDomain("theme")) {
+  void themeGet()
+    .then(applyTheme)
+    .catch(() => {});
+  try {
+    subs.push(themeOnChanged(applyTheme));
+  } catch {
+    /* local theme fallback */
+  }
+}
+const shortcuts = ["toggle", "rewind", "mark"] as const;
+const registered: string[] = [];
+if (runtimeHasDomain("keys"))
+  for (const [i, act] of shortcuts.entries()) {
+    const name = "podcast." + act;
+    void keys
+      .registerAction({
+        id: name,
+        label: ["Play or pause", "Back 15 seconds", "Bookmark moment"][i]!,
+      })
+      .then(() => {
+        if (disposed) {
+          keys.unregisterAction(name);
+          return;
+        }
+        registered.push(name);
+        subs.push(
+          keys.onAction(name, () => {
+            void handle(act, "").catch((e) => say(e.message));
+          }),
+        );
+      })
+      .catch(() => {});
+  }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) player.checkpoint();
+});
+window.addEventListener(
+  "pagehide",
+  (e) => {
+    player.checkpoint();
+    if (e.persisted) return;
+    disposed = true;
+    player.close();
+    covers.close();
+    for (const s of subs) s.close();
+    for (const id of registered) keys.unregisterAction(id);
+  },
+  { once: false },
+);
+void init();

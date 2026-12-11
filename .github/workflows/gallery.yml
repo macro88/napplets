@@ -40,6 +40,12 @@ jobs:
           include-hidden-files: true
           path: |
             apps/nearby-group-chat/dist/
+      - name: Retain unsigned Podcast candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-unsigned
+          include-hidden-files: true
+          path: apps/podcast/dist/
       - name: Report guest source quality
         run: pnpm guests:quality "$RUNNER_TEMP/guest-quality.json"
       - uses: actions/upload-artifact@v4

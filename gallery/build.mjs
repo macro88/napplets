@@ -9,6 +9,8 @@ import {
   verifySignedEvent,
 } from "../apps/discovery/src/catalog.ts";
 
+import { podcastSample } from "./podcast-sample.mjs";
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 const out = path.join(root, "gallery/dist");
 const read = (file) => readFile(path.join(root, file), "utf8");
@@ -32,7 +34,7 @@ await mkdir(out, { recursive: true });
 await cp(path.join(root, "gallery/assets"), path.join(out, "assets"), {
   recursive: true,
 });
-for (const name of ["style.css", "preview.js", "profile-host.js", "shortwave-host.js"])
+for (const name of ["style.css", "preview.js", "profile-host.js", "shortwave-host.js", "podcast-host.js"])
   await cp(path.join(root, "gallery", name), path.join(out, name));
 const cards = [];
 const catalog = [];
@@ -71,7 +73,7 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
     );
     player = `<a class="action" href="${escape(url)}">Try in RocketShell</a><details><summary>Release details</summary><p>Nostr address</p><code>${escape(release.address)}</code><p><button data-copy="${escape(release.address)}">Copy Nostr address</button></p><p>Reviewed event</p><code>${release.signed.event.id}</code><p>Artifact SHA-256</p><code>${release.artifactHash}</code></details>`;
   }
-  if (["discovery", "profile", "nearby-group-chat"].includes(slug) && meta.preview === slug) {
+  if (["discovery", "profile", "nearby-group-chat", "podcast"].includes(slug) && meta.preview === slug) {
     if (!process.argv.includes("--use-built-guests")) {
       execFileSync("pnpm", ["run", "build"], {
         cwd: path.join(root, dir),
@@ -80,7 +82,12 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
     }
     const bytes = await readFile(path.join(root, dir, "dist/index.html"));
     await writeFile(path.join(target, "guest.txt"), bytes);
-    if (slug === "profile") {
+    if (slug === "podcast") {
+      await cp(path.join(root, dir, "artwork/podcast-playing.png"), path.join(out, "assets/podcast-playing.png"));
+      await cp(path.join(root, dir, "dist/.nip5a-manifest.json"), path.join(target, "unsigned-manifest.json"));
+      await writeFile(path.join(target, "sample.json"), JSON.stringify(await podcastSample()));
+      player += '<p class="hint">Three original 24-second sound studies. Try a bookmark or add the sample feed <code>https://fieldnotes.example/feed.xml</code>. Preview changes last until reload.</p>';
+    } else if (slug === "profile") {
       await cp(
         path.join(root, "gallery/profile-sample.json"),
         path.join(target, "sample.json"),
