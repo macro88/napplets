@@ -602,7 +602,8 @@ test("search the singular show name and play a publisher's audio note", async ({
     window.napplet.outbox.query = async (filters, options) => {
       const filter = filters[0];
       const common = {pubkey: author, created_at: 1, tags: []};
-      if (filter.search === "no solution" && options.relays[0] === "wss://search.nos.today")
+      if (filter.search === "no solution") return {events:[],incomplete:true};
+      if (filter.search === "nosolution" && options.relays[0] === "wss://search.nos.today")
         return {events:[{event:{...common,kind:0,id:"c".repeat(64),content:JSON.stringify({display_name:"No Solutions"})}}]};
       if (options?.authors?.includes(author) && filter.kinds.includes(1))
         return {events:[{event:{...common,kind:1,id:"d".repeat(64),content:"30: Napplets w/ Sandwich\\nhttps://example.org/episode.m4a\\n#NoSolutions"}}]};

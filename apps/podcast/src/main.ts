@@ -126,41 +126,53 @@ async function searchShows() {
   searchStatus = term ? "Searching Nostr…" : "Enter a show name.";
   render();
   if (!term) return;
-  try {
-    const filter = { kinds: [0, 10154], search: term, limit: 100 };
-    const result = await outbox.query([filter], {
-      relays: ["wss://search.nos.today"],
-      timeoutMs: 10000,
-    });
-    if (ticket !== searchRequest || disposed) return;
-    for (const { event } of result.events) {
-      let title: unknown;
-      if (event.kind === 10154)
-        title = event.tags.find((t) => t[0] === "title")?.[1];
-      else if (event.kind === 0) {
-        try {
-          const profile = JSON.parse(event.content);
-          title = profile.display_name || profile.displayName || profile.name;
-        } catch {
-          continue;
+  const accountName = term.replace(/\s/g, "");
+  const terms = new Set([term, accountName]);
+  let incomplete = false;
+  for (const query of terms) {
+    try {
+      const filter = { kinds: [0, 10154], search: query, limit: 32 };
+      const result = await outbox.query(
+        [filter],
+        {
+          relays: ["wss://search.nos.today"],
+          timeoutMs: 10000,
+        },
+      );
+      if (ticket !== searchRequest || disposed) return;
+      for (const { event } of result.events) {
+        let title: unknown;
+        if (event.kind === 10154)
+          title = event.tags.find((t) => t[0] === "title")?.[1];
+        else if (event.kind === 0) {
+          try {
+            const profile = JSON.parse(event.content);
+            title = profile.display_name || profile.displayName || profile.name;
+          } catch {
+            continue;
+          }
         }
+        if (
+          typeof title === "string" &&
+          title
+            .toLowerCase()
+            .replace(/\s/g, "")
+            .includes(term.replace(/\s/g, ""))
+        )
+          showMatches.set("nostr:" + event.pubkey, title.slice(0, 200));
       }
-      if (
-        typeof title === "string" &&
-        title.toLowerCase().replace(/\s/g, "").includes(term.replace(/\s/g, ""))
-      )
-        showMatches.set("nostr:" + event.pubkey, title.slice(0, 200));
+      incomplete ||= Boolean(result.error || result.incomplete);
+      if (showMatches.size) break;
+    } catch {
+      incomplete = true;
     }
-    searchStatus =
-      result.error || result.incomplete
-        ? "Results may be incomplete. Try searching again."
-        : showMatches.size
-          ? "Select a publisher to see its episodes."
-          : "No matching publishers found.";
-  } catch {
-    if (ticket === searchRequest)
-      searchStatus = "Show search is unavailable. Try again.";
+    if (ticket !== searchRequest || disposed) return;
   }
+  searchStatus = showMatches.size
+    ? "Select a publisher to see its episodes."
+    : incomplete
+      ? "Results may be incomplete. Try searching again."
+      : "No matching publishers found.";
   if (!disposed && ticket === searchRequest) render();
 }
 function viewState(): ScreenState {
