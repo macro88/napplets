@@ -181,52 +181,63 @@ export async function follow(keys: string[], remove = false) {
   if (!result.ok) throw Error(result.error || 'Follow change was declined.');
 }
 type LocalWrite = { data: string };
-const unsaved = new Map<string, Map<string, LocalWrite>>();
+// Sessions that use the same account share its pending writes, including during a switch back.
+const unsaved = new Map<string, LocalWrite>();
+const writing = new Map<string, { entry: LocalWrite; done: Promise<boolean> }>();
+
+async function storeEntry(key: string, entry: LocalWrite) {
+  try {
+    await storage.setItem(key, entry.data);
+    if (unsaved.get(key) === entry) unsaved.delete(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export class SavedState {
-  private pending: Map<string, LocalWrite>;
-  private writes = new Map<string, Promise<boolean>>();
   constructor(
     private account: string,
     private active: () => boolean,
     private failed: () => void,
-  ) {
-    this.pending = unsaved.get(account) ?? new Map();
-    unsaved.set(account, this.pending);
-  }
+  ) {}
   async read<T>(key: string, fallback: T): Promise<T> {
-    const local = this.pending.get(key);
+    const path = this.account + '/' + key;
+    const local = unsaved.get(path);
     if (local) {
-      void this.flush(key);
+      void this.flush(path);
       return JSON.parse(local.data) as T;
     }
-    const value = await storage.getItem(this.account + '/' + key);
+    const value = await storage.getItem(path);
     if (value == null) return fallback;
     return (typeof value === 'string' ? JSON.parse(value) : value) as T;
   }
   write(key: string, value: unknown): Promise<boolean> {
-    this.pending.set(key, { data: JSON.stringify(value) });
-    return this.flush(key);
+    const path = this.account + '/' + key;
+    unsaved.set(path, { data: JSON.stringify(value) });
+    return this.flush(path);
   }
-  private flush(key: string): Promise<boolean> {
-    const inflight = this.writes.get(key);
-    if (inflight) return inflight;
-    const drain = async () => {
-      while (this.active()) {
-        const entry = this.pending.get(key);
-        if (!entry) return true;
-        try {
-          await storage.setItem(this.account + '/' + key, entry.data);
-        } catch {
-          this.failed();
-          return false;
-        }
-        if (this.pending.get(key) === entry) this.pending.delete(key);
+  retryPending() {
+    const prefix = this.account + '/';
+    for (const path of unsaved.keys()) {
+      if (path.startsWith(prefix)) void this.flush(path);
+    }
+  }
+  private async flush(path: string): Promise<boolean> {
+    while (this.active()) {
+      const entry = unsaved.get(path);
+      if (!entry) return true;
+      let job = writing.get(path);
+      if (!job) {
+        const done = storeEntry(path, entry).finally(() => writing.delete(path));
+        job = { entry, done };
+        writing.set(path, job);
       }
-      return false;
-    };
-    const operation = drain().finally(() => this.writes.delete(key));
-    this.writes.set(key, operation);
-    return operation;
+      if (!(await job.done) && unsaved.get(path) === job.entry) {
+        if (this.active()) this.failed();
+        return false;
+      }
+    }
+    return false;
   }
 }

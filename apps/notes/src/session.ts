@@ -159,6 +159,8 @@ export class Session {
       else if (!notes.length) stream.append(state('No public notes found on your relays.'));
       return;
     }
+    document.addEventListener('visibilitychange', this.visibilityChanged);
+    window.addEventListener('pagehide', this.flush);
     const cached = await this.store.read('reading', emptySnapshot);
     if (!this.live) return;
     this.started = cached.since;
@@ -196,12 +198,15 @@ export class Session {
     if (resume && !this.route) void this.open(resume);
     stream.parentElement!.addEventListener('scroll', this.track, { passive: true, capture: true });
     window.addEventListener('online', this.reconnect);
-    window.addEventListener('pagehide', this.flush);
   }
   private reconnect = () => {
     void this.refresh();
   };
+  private visibilityChanged = () => {
+    if (document.visibilityState === 'hidden') this.flush();
+  };
   private flush = () => {
+    this.store.retryPending();
     this.remember();
     this.persist();
   };
@@ -1203,6 +1208,7 @@ export class Session {
     window.clearTimeout(this.noticeTimer);
     stream.parentElement!.removeEventListener('scroll', this.track, true);
     window.removeEventListener('online', this.reconnect);
+    document.removeEventListener('visibilitychange', this.visibilityChanged);
     window.removeEventListener('pagehide', this.flush);
     for (const sub of this.subs) sub.close();
     this.threadSub?.close();
