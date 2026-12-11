@@ -204,6 +204,7 @@ export class Session {
   };
   private visibilityChanged = () => {
     if (document.visibilityState === 'hidden') this.flush();
+    else this.store.retryPending();
   };
   private flush = () => {
     this.store.retryPending();

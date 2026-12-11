@@ -8,7 +8,7 @@ Notes uses Identity, Outbox and account-scoped Storage. Common enables follows a
 
 The Bookmarks view shows confirmed saves from this device for the current account. Notes requests private kind 10003 entries only when the shell advertises them. Otherwise it shows **Private bookmarks unavailable in this shell**. The pinned API has no cross-device private bookmark read.
 
-Notes saves draft edits in order for each account. If the shell temporarily refuses a save, Notes tries the pending edit again when you leave the app.
+Notes saves draft edits in order for each account. If the shell temporarily refuses a save, Notes tries the pending edit again when you leave or return to the app.
 
 If a post or reply may have reached a relay, Notes shows **Delivery unconfirmed**, keeps the draft and blocks another submission of it. The pinned Outbox API has no subsequent delivery receipt. Reopening Notes or reconnecting keeps the same draft and status.
 

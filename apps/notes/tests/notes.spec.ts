@@ -128,35 +128,43 @@ test('the latest edit survives a slow draft save, switching accounts and a fresh
   await expect(page.locator('#content article').first()).toContainText('First light on the ridge.');
 });
 
-test('a temporary storage refusal is recovered when the cancelled draft is backgrounded', async ({page}) => {
-  await open(page, `
-    window.storageAvailable = false;
-    const save = napplet.storage.setItem;
-    napplet.storage.setItem = async (key, value) => {
-      if (key.includes('/draft/') && !storageAvailable) throw Error('Temporarily unavailable');
-      return save(key, value);
-    };`);
-  await page.getByRole('button', {name: 'Reply to Lee Park'}).click();
-  const text = 'I have the route.\nMeet at the north entrance.';
-  await page.getByLabel('Replying to Lee Park').fill(text);
-  await expect(page.locator('#notice')).toHaveText('Could not save on this device.');
-  await run(page, 'notesDemo.decline()');
-  await page.locator('form button').click();
-  await expect(page.locator('form')).toContainText('Draft kept');
-  await run(page, `
-    storageAvailable = true;
-    Object.defineProperty(document, 'visibilityState', {configurable: true, value: 'hidden'});
-    document.dispatchEvent(new Event('visibilitychange'));
-  `);
-  await expect.poll(() => run(page,
-    "JSON.parse(notesDemo.memory.get(notesDemo.owner+'/draft/'+notesDemo.original.id) ?? 'null')")).toBe(text);
-  const saved = await run(page, '[...notesDemo.memory]');
-  await page.unroute('https://notes.test/');
-  await open(page, 'for (const [key, value] of ' + JSON.stringify(saved) + ') notesDemo.memory.set(key, value);');
-  await expect(page.getByLabel('Replying to Lee Park')).toHaveValue(text);
-  await expect(page.locator('form button')).toBeEnabled();
-  expect(await run(page, 'notesDemo.events.filter(e => e.kind === 1 && e.pubkey === notesDemo.owner).length')).toBe(0);
-});
+for (const recovery of ['hidden', 'visible']) {
+  test(`a cancelled draft survives storage becoming available when ${recovery}`, async ({page}) => {
+    await open(page, `
+      window.storageAvailable = false;
+      const save = napplet.storage.setItem;
+      napplet.storage.setItem = async (key, value) => {
+        if (key.includes('/draft/') && !storageAvailable) throw Error('Temporarily unavailable');
+        return save(key, value);
+      };`);
+    await page.getByRole('button', {name: 'Reply to Lee Park'}).click();
+    const text = 'I have the route.\nMeet at the north entrance.';
+    await page.getByLabel('Replying to Lee Park').fill(text);
+    await expect(page.locator('#notice')).toHaveText('Could not save on this device.');
+    await run(page, 'notesDemo.decline()');
+    await page.locator('form button').click();
+    await expect(page.locator('form')).toContainText('Draft kept');
+    await run(page, `
+      window.visibility = state => {
+        Object.defineProperty(document, 'visibilityState', {configurable: true, value: state});
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      storageAvailable = ${recovery === 'hidden'};
+      visibility('hidden');
+    `);
+    if (recovery === 'visible') {
+      await run(page, "storageAvailable = true; visibility('visible');");
+    }
+    await expect.poll(() => run(page,
+      "JSON.parse(notesDemo.memory.get(notesDemo.owner+'/draft/'+notesDemo.original.id) ?? 'null')")).toBe(text);
+    const saved = await run(page, '[...notesDemo.memory]');
+    await page.unroute('https://notes.test/');
+    await open(page, 'for (const [key, value] of ' + JSON.stringify(saved) + ') notesDemo.memory.set(key, value);');
+    await expect(page.getByLabel('Replying to Lee Park')).toHaveValue(text);
+    await expect(page.locator('form button')).toBeEnabled();
+    expect(await run(page, 'notesDemo.events.filter(e => e.kind === 1 && e.pubkey === notesDemo.owner).length')).toBe(0);
+  });
+}
 
 test('a lost acknowledgement never becomes a second submission', async ({
   page,
