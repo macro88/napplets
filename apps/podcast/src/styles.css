@@ -486,9 +486,8 @@ input:not([type="range"]):not([type="checkbox"]) {
   overflow: hidden;
   clip-path: inset(50%);
 }
-@media (pointer: coarse) {
-  button:not(.rowTitle):not(.titleLink),
-  nav button,
+@media (any-pointer: coarse) {
+  button[data-action],
   .rowActions .quiet {
     min-height: 48px;
     min-width: 48px;

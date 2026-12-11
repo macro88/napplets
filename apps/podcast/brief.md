@@ -28,6 +28,8 @@ Keep show-associated live audio for a later release. A station directory, genera
 
 - Open Podcast with an empty library and recent Nostr episodes available. Choose Play on a listed episode and hear that episode after any required shell approval. On a separate first launch, choose Add RSS feed directly from Home and paste a public feed.
 - Discover a show on Nostr, add one of its episodes to the queue, then paste a public RSS feed and append an episode from that show. Opening the queue shows the two episodes in the chosen order.
+- Queue an RSS episode, then reopen its feed after the publisher changes the audio URL for the same item. Close and reopen Podcast. Play from Queue uses the new audio and resumes at the saved position. The bookmark and queue order survive.
+- On a touch screen, open an episode from its Home or Queue title and return to the player from its mini-player title. Each title offers at least 48 × 48 CSS pixels of tappable space, including short titles.
 - With episode A playing at 20:00 and B then C queued, tap Play on discovery D. Let D finish. A resumes at its saved position around 20:00. When A finishes, B plays, followed by C.
 - Start either episode, listen partway, then leave and reopen Podcast. Home identifies the episode and Resume continues from the saved position. Repeat with the other source.
 - Download a full episode while connected and wait for completion. Close Podcast, enable airplane mode, then reopen it. Find the downloaded episode, start it, seek beyond the opening minutes and hear playback continue from that point. Exercise this journey on Android and iPhone.

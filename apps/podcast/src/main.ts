@@ -250,16 +250,22 @@ async function openFeed(input: string) {
   feedLoading = true;
   feedError = "";
   render();
+  const stillOpen = () =>
+    !disposed && request === feedRequest && route.view === "feed";
+  let failure =
+    "Could not read this public feed. Check the URL and try again. Some shells restrict RSS files.";
   try {
     const parsed = parseFeed(await readText(url), url);
-    if (disposed || request !== feedRequest || route.view !== "feed") return;
+    if (!stillOpen()) return;
+    failure =
+      "Could not save the updated episodes to your library. Try opening the feed again.";
+    await lib.refreshEpisodes(parsed.episodes);
+    if (!stillOpen()) return;
     feed = parsed;
     for (const e of parsed.episodes) catalog.set(e.id, e);
     go("show");
   } catch {
-    if (request === feedRequest)
-      feedError =
-        "Could not read this public feed. Check the URL and try again. Some shells restrict RSS files.";
+    if (stillOpen()) feedError = failure;
   } finally {
     if (request === feedRequest) feedLoading = false;
     render();
