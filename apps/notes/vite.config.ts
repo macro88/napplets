@@ -30,7 +30,7 @@ export default defineConfig({
       ],
       topics: ['nostr', 'notes', 'following'],
       requires: { infer: false, explicit: ['identity', 'outbox', 'storage'] },
-      optional: ['common', 'lists', 'resource', 'theme'],
+      optional: ['common', 'lists', 'relay', 'resource', 'theme'],
     }),
   ],
 });

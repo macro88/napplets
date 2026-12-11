@@ -7,6 +7,7 @@ import {
   type EventTemplate,
   type NostrFilter,
 } from '@napplet/sdk';
+import { newDeliveryId, readDelivery } from './host-delivery.js';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Sources, SavedState, query, batches, follow } from './gateway.js';
 import {
@@ -48,7 +49,7 @@ type Snapshot = {
   since: number;
   route?: Route;
 };
-type Pending = { id?: string; draft: string };
+type Pending = { id?: string; draft: string; deliveryId?: string; retrying?:boolean };
 const emptySnapshot: Snapshot = { events: [], visible: [], since: 0 };
 export class Session {
   source = new Sources();
@@ -58,6 +59,10 @@ export class Session {
   private threadSub?: { close(): void };
   private bookmarkIds = new Set<string>();
   private privateLists = false;
+  private privateRead = false;
+  private bookmarkReadFailed = false;
+  private receiptTimer?: number;
+  private checkingReceipts = false;
   private live = true;
   private loaded = false;
   private started = 0;
@@ -136,6 +141,9 @@ export class Session {
     const resume = thread ?? cached.route;
     if (resume && !this.route) void this.open(resume);
     stream.addEventListener('scroll', this.track, { passive: true });
+    this.receiptTimer=window.setInterval(()=>{
+      if (document.visibilityState==='visible' && [...this.uncertain.values()].some(s=>s.deliveryId)) void this.reconcile();
+    },10000);
     window.addEventListener('online', this.reconnect);
     window.addEventListener('pagehide', this.flush);
   }
@@ -575,16 +583,31 @@ export class Session {
   }
   private async checkBookmarks() {
     this.privateLists = false;
+    this.privateRead = false;
+    this.bookmarkReadFailed = false;
     if (!runtimeHasDomain('lists')) return;
     try {
       const support = await lists.supported();
       if (!this.live) return;
-      this.privateLists = support.some(
+      const bookmark = support.find(
         (s) =>
           s.kind === 10003 &&
           s.privateItems === true &&
           (!s.supportedItemTypes || s.supportedItemTypes.includes('event')),
       );
+      this.privateLists = Boolean(bookmark);
+      if (bookmark && 'privateReadSelector' in bookmark && bookmark.privateReadSelector === 'bookmarks.private.v1') {
+        this.privateRead = true;
+        try {
+          const references = await identity.getList('bookmarks.private.v1');
+          if (!this.live) return;
+          if (!Array.isArray(references)) throw Error('Unavailable bookmark list');
+          this.bookmarkIds = new Set(references.filter(id=>typeof id==='string' && /^[a-f0-9]{64}$/.test(id)));
+        } catch {
+          this.bookmarkIds.clear();
+          this.bookmarkReadFailed = true;
+        }
+      }
     } catch {
       this.privateLists = false;
     }
@@ -595,6 +618,7 @@ export class Session {
       if (!this.live) return;
       if (!this.privateLists)
         throw Error('Private bookmarks unavailable in this shell');
+      if (this.bookmarkReadFailed) throw Error('Could not read your private bookmarks.');
       const item = {
           itemType: 'event' as const,
           value: note.id,
@@ -608,7 +632,7 @@ export class Session {
       if (!this.live) return;
       if (saved) this.bookmarkIds.delete(note.id);
       else this.bookmarkIds.add(note.id);
-      await this.store.write('private-saves', [...this.bookmarkIds]);
+      if (!this.privateRead) await this.store.write('private-saves', [...this.bookmarkIds]);
       if (!this.live) return;
       this.renderFeed();
       if (this.route?.page === 'bookmarks') void this.open(this.route);
@@ -679,6 +703,10 @@ export class Session {
           );
           return;
         }
+        if (this.bookmarkReadFailed) {
+          content.replaceChildren(state('Could not read your private bookmarks.'));
+          return;
+        }
         const records = await Promise.all(
           [...this.bookmarkIds].map((id) => this.source.get(id)),
         );
@@ -687,9 +715,7 @@ export class Session {
         await this.source.profiles([...new Set(notes.map((e) => e.pubkey))]);
         if (!active()) return;
         content.replaceChildren(
-          state(
-            'This shell can save privately. It can only show bookmarks saved on this device.',
-          ),
+          ...(this.privateRead ? [] : [state('This shell can save privately. It can only show bookmarks saved on this device.')]),
           ...notes.map((note) =>
             this.card({ note, at: note.created_at, reposts: [] }),
           ),
@@ -699,7 +725,7 @@ export class Session {
             state(
               this.bookmarkIds.size
                 ? 'Saved notes could not be loaded.'
-                : 'No bookmarks saved on this device yet.',
+                : this.privateRead ? 'No private bookmarks yet.' : 'No bookmarks saved on this device yet.',
             ),
           );
         return;
@@ -839,7 +865,7 @@ export class Session {
     const pending = el(
       'span',
       'muted',
-      this.uncertain.has(key) ? 'Delivery unconfirmed' : '',
+      this.uncertain.get(key)?.retrying ? 'Saved for redelivery' : this.uncertain.has(key) ? 'Delivery unconfirmed' : '',
     );
     const send = el('button', 'primary', note ? 'Reply' : 'Post');
     send.type = 'button';
@@ -870,7 +896,8 @@ export class Session {
           created_at: Math.floor(Date.now() / 1000),
         };
         if (!active()) return;
-        this.uncertain.set(key, { draft: value });
+        const deliveryId = newDeliveryId();
+        this.uncertain.set(key, { draft: value, deliveryId });
         const recorded = await this.store.write(
           'unconfirmed',
           Object.fromEntries(this.uncertain),
@@ -890,10 +917,8 @@ export class Session {
         }
         let result;
         try {
-          result = await outbox.publish(
-            template,
-            note ? { toInboxes: [note.pubkey] } : undefined,
-          );
+          const options = {...(note ? {toInboxes:[note.pubkey]} : {}), ...(deliveryId ? {deliveryId} : {})};
+          result = await outbox.publish(template, note || deliveryId ? options : undefined);
         } catch {
           result = { ok: false, error: 'publication result unknown' };
         }
@@ -906,8 +931,10 @@ export class Session {
             ) ||
             ('relays' in result &&
               Object.values(result.relays ?? {}).some(Boolean));
-          if (uncertain)
-            this.uncertain.set(key, { id: result.eventId, draft: value });
+          if (uncertain) {
+            this.uncertain.set(key, { id: result.eventId, draft: value, deliveryId });
+            if (deliveryId) void this.reconcile();
+          }
           await this.store.write(
             'unconfirmed',
             Object.fromEntries(this.uncertain),
@@ -938,18 +965,41 @@ export class Session {
     };
   }
   private async reconcile() {
+    if (this.checkingReceipts || !this.live) return;
+    this.checkingReceipts=true;
+    try {await this.checkReceipts();} finally {this.checkingReceipts=false;}
+  }
+  private async checkReceipts() {
     for (const [key, send] of this.uncertain) {
-      // Reading a copy from a relay cannot acknowledge the directed inboxes of a reply.
-      if (key !== 'new' || !send.id) continue;
       try {
-        const e = await this.source.get(send.id);
-        if (!this.live || !e || e.pubkey !== this.account) continue;
+        let delivered = true;
+        if (send.deliveryId) {
+          const receipt = await readDelivery(send.deliveryId);
+          if (!this.live || this.uncertain.get(key)!==send || !receipt || (send.id && send.id!==receipt.eventId)) continue;
+          if (receipt.state==='pending' || receipt.state==='unconfirmed') {
+            const retrying = receipt.state==='pending';
+            if (send.retrying!==retrying) {
+              this.uncertain.set(key,{...send,retrying,id:receipt.eventId});
+              await this.store.write('unconfirmed',Object.fromEntries(this.uncertain));
+              if (this.live && this.route && (this.route.id ?? 'new')===key) await this.open(this.route);
+            }
+            continue;
+          }
+          // Cancellation ends retries. The original publication may still have arrived.
+          if (receipt.state==='cancelled') continue;
+          delivered = receipt.state==='delivered';
+        } else {
+          // A public copy does not acknowledge the directed inboxes of a reply.
+          if (key !== 'new' || !send.id) continue;
+          const e = await this.source.get(send.id);
+          if (!this.live || this.uncertain.get(key)!==send || !e || e.pubkey!==this.account) continue;
+        }
         this.uncertain.delete(key);
         await this.store.write(
           'unconfirmed',
           Object.fromEntries(this.uncertain),
         );
-        if (
+        if (delivered &&
           (this.drafts.get(key) ??
             (await this.store.read('draft/' + key, ''))) === send.draft
         ) {
@@ -1095,6 +1145,7 @@ export class Session {
     }
   }
   stop() {
+    window.clearInterval(this.receiptTimer);
     window.clearTimeout(this.batchTimer);
     this.incoming.clear();
     this.live = false;

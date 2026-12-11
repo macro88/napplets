@@ -290,3 +290,36 @@ test('opens the new conversation from the modeled successful Outbox response', a
   );
   await expect(page.getByLabel('Replying to You')).toBeVisible();
 });
+
+test('a fresh device reads private bookmarks through the advertised owner-approved selector',async({page})=>{
+  await open(page,`
+    const available = napplet.lists.supported;
+    napplet.lists.supported=async()=> (await available()).map(list=>({...list,privateReadSelector:'bookmarks.private.v1'}));
+    napplet.identity.getList=async selector=>{if(selector!=='bookmarks.private.v1') throw Error('Wrong list'); return [notesDemo.original.id];};`);
+  await page.getByRole('button',{name:'Open bookmarks'}).click();
+  await expect(page.locator('#content .body')).toContainText('First light');
+  await expect(page.locator('#content')).not.toContainText('saved on this device');
+});
+test('directed reply after a lost acknowledgement uses one persisted delivery ID, then clears the matching draft on confirmation',async({page})=>{
+  await open(page,`
+    let sent=0, key, eventId, delivered=false;
+    const publish=napplet.outbox.publish;
+    napplet.outbox.publish=async(template,options)=>{
+      sent++; key=options?.deliveryId;
+      await publish(template,options);
+      eventId=notesDemo.events.find(e=>e.content===template.content)?.id;
+      return {ok:false,error:'publication result unknown',eventId};
+    };
+    window.hypergolicOutboxDelivery={version:1,status:async(id)=>id===key&&eventId?{profile:'hypergolic.outbox-delivery/1',deliveryId:key,eventId,state:delivered?'delivered':'pending'}:null};
+    window.confirmDelivery=()=>{delivered=true;window.dispatchEvent(new Event('online'));};
+    window.replySend=()=>({sent,key});`);
+  await page.getByRole('button',{name:'Reply to Lee Park'}).click();
+  await page.locator('textarea').fill('Durable test reply');
+  await page.locator('form button').click();
+  await expect(page.locator('form')).toContainText('Saved for redelivery');
+  await expect(page.locator('form button')).toBeDisabled();
+  expect(await run(page,'replySend()')).toEqual({sent:1,key:expect.stringMatching(/^[0-9a-f]{32}$/)});
+  await run(page,'confirmDelivery()');
+  await expect(page.locator('textarea')).toHaveValue('');
+  expect(await run(page,'replySend().sent')).toBe(1);
+});
