@@ -1,6 +1,6 @@
 # Notes
 
-**Status** — Ready for design. On 10 December 2026 Matt confirmed the first-release recap and asked to proceed into Design.
+**Status** — In Build. Matt confirmed the first-release recap on 10 December 2026 and approved the phone layout on 11 December 2026.
 
 ## First release
 
@@ -93,4 +93,4 @@ The reader signs a reply to Lee. A relay accepts it, but the connection drops be
 
 ## Design handoff
 
-The [build spec](build-spec.md) maps these examples to screens and shell capabilities. The [phone study](design/following-thread.png) proposes the layout for Following and a restored reply draft. Matt has confirmed the behavior. The visual treatment is proposed for review.
+The [build spec](build-spec.md) maps these examples to screens and shell capabilities. The [phone study](design/following-thread.png) proposes the layout for Following and a restored reply draft. Matt approved the behavior and this visual treatment. The [guest README](README.md) records the working implementation and its limits.

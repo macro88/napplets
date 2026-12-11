@@ -28,7 +28,7 @@ requires: [identity, outbox, storage]
 optional: [common, lists, resource, theme]
 SDK baseline: "@napplet/sdk 0.39.0, @napplet/nap 0.45.0, @napplet/vite-plugin 0.18.0"
 SDK helpers:
-  identity: [getPublicKey, onChanged, getFollows, getList]
+  identity: [getPublicKey, onChanged, getFollows]
   outbox: [query, subscribe, getEvent, publish]
   storage: [getItem, setItem, removeItem]
   common: [getProfile, follow, react]

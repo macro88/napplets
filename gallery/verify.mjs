@@ -227,7 +227,16 @@ try {
   await chat.getByRole("textbox",{name:"Room name"}).fill("Flight deck");
   await chat.getByRole("button",{name:"Create room",exact:true}).click();
   await chat.getByRole("heading",{name:"Flight deck"}).waitFor();
-  console.log("Discovery, Profile and Shortwave playable flows passed.");
+  await page.getByRole("link", {name:"All napplets"}).click();
+  await page.getByRole("link", {name:"Try Notes"}).click();
+  const notes = page.frameLocator("iframe");
+  await notes.getByRole("button", {name:"↑ 20 new notes"}).click();
+  await notes.locator("#stream article:focus").getByText("Field note 1 from the coast path.").waitFor();
+  await notes.getByRole("button", {name:"Reply to Lee Park"}).click();
+  await notes.getByLabel("Replying to Lee Park").fill("Which route did you take?");
+  await notes.locator("form").getByRole("button", {name:"Reply", exact:true}).click();
+  await notes.locator("#content .body").filter({hasText:"Which route did you take?"}).waitFor();
+  console.log("Discover, Profile, Shortwave and Notes playable flows passed.");
 } finally {
   await browser?.close();
   server.close();

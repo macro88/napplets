@@ -1,0 +1,1112 @@
+import {
+  identity,
+  outbox,
+  common,
+  lists,
+  type NostrEvent,
+  type EventTemplate,
+  type NostrFilter,
+} from '@napplet/sdk';
+import { runtimeHasDomain } from './domain-availability.js';
+import { Sources, SavedState, query, batches, follow } from './gateway.js';
+import {
+  feedRows,
+  featured,
+  members,
+  newestPacks,
+  packTitle,
+  replyTags,
+  references,
+  tag,
+  type Entry,
+} from './model.js';
+import {
+  el,
+  btn,
+  iconButton,
+  age,
+  state,
+  media,
+  readingAnchor,
+  restore,
+  type Anchor,
+} from './view.js';
+
+const stream = document.querySelector<HTMLElement>('#stream')!;
+const content = document.querySelector<HTMLElement>('#content')!;
+const detail = document.querySelector<HTMLElement>('#detail')!;
+const arrival = document.querySelector<HTMLElement>('#arrival')!;
+const picker = document.querySelector<HTMLDialogElement>('#picker')!;
+type Route = {
+  page: 'thread' | 'compose' | 'bookmarks' | 'people' | 'pack';
+  id?: string;
+};
+type Snapshot = {
+  events: NostrEvent[];
+  visible: string[];
+  anchor?: Anchor;
+  since: number;
+  route?: Route;
+};
+type Pending = { id?: string; draft: string };
+const emptySnapshot: Snapshot = { events: [], visible: [], since: 0 };
+export class Session {
+  source = new Sources();
+  follows = new Set<string>();
+  visible = new Set<string>();
+  private subs: { close(): void }[] = [];
+  private threadSub?: { close(): void };
+  private bookmarkIds = new Set<string>();
+  private privateLists = false;
+  private live = true;
+  private loaded = false;
+  private started = 0;
+  private historyUntil?: number;
+  private partial = false;
+  private route?: Route;
+  private routeGeneration = 0;
+  private savedAnchor?: Anchor;
+  private currentFocus = '';
+  private noticeTimer?: number;
+  private saveTimer?: number;
+  private busy = new Set<string>();
+  private reacted = new Map<string, string>();
+  private packs: NostrEvent[] = [];
+  private browsing = false;
+  private drafts = new Map<string, string>();
+  private uncertain = new Map<string, Pending>();
+  private store: SavedState;
+  private loading = false;
+  private paintedFeed = '';
+  private incoming = new Map<string, NostrEvent>();
+  private batchTimer?: number;
+  private enqueue(event: NostrEvent) {
+    if (!this.live || this.source.events.has(event.id)) return;
+    this.incoming.set(event.id, event);
+    if (this.batchTimer !== undefined) return;
+    this.batchTimer = window.setTimeout(() => {
+      this.batchTimer = undefined;
+      const records = [...this.incoming.values()];
+      this.incoming.clear();
+      void this.receive(records);
+    }, 40);
+  }
+  constructor(readonly account: string) {
+    this.store = new SavedState(
+      account,
+      () => this.live,
+      () => this.notice('Could not save on this device.'),
+    );
+  }
+  notice(s: string) {
+    if (!this.live) return;
+    const box = document.querySelector('#notice')!;
+    box.textContent = s;
+    window.clearTimeout(this.noticeTimer);
+    this.noticeTimer = window.setTimeout(() => {
+      box.textContent = '';
+    }, 6000);
+  }
+  async start(thread?: Route) {
+    const cached = await this.store.read('reading', emptySnapshot);
+    if (!this.live) return;
+    this.started = cached.since;
+    this.savedAnchor = cached.anchor;
+    this.visible = new Set(cached.visible);
+    if (cached.events.length)
+      this.historyUntil = Math.min(
+        ...cached.events
+          .filter((e) => this.visible.has(e.id))
+          .map((e) => e.created_at),
+      );
+    if (!Number.isFinite(this.historyUntil)) this.historyUntil = undefined;
+    for (const e of cached.events) this.source.events.set(e.id, e);
+    const pending = await this.store.read<Record<string, Pending>>(
+      'unconfirmed',
+      {},
+    );
+    if (!this.live) return;
+    this.uncertain = new Map(Object.entries(pending));
+    this.bookmarkIds = new Set(
+      await this.store.read<string[]>('private-saves', []),
+    );
+    if (!this.live) return;
+    await this.refresh();
+    if (!this.live) return;
+    const resume = thread ?? cached.route;
+    if (resume && !this.route) void this.open(resume);
+    stream.addEventListener('scroll', this.track, { passive: true });
+    window.addEventListener('online', this.reconnect);
+    window.addEventListener('pagehide', this.flush);
+  }
+  private reconnect = () => {
+    void this.refresh();
+    void this.reconcile();
+  };
+  private flush = () => {
+    this.remember();
+    this.persist();
+  };
+  private track = () => {
+    if (!this.live || !stream.clientHeight) return;
+    this.remember();
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => this.persist(), 120);
+  };
+  private remember() {
+    if (stream.clientHeight)
+      this.savedAnchor = readingAnchor(stream) ?? this.savedAnchor;
+  }
+  private persist() {
+    if (!this.live || !this.loaded) return;
+    const rows = this.rows(),
+      index = Math.max(
+        0,
+        rows.findIndex((r) => r.note.id === this.savedAnchor?.id),
+      );
+    const ids = new Set(
+      rows.slice(Math.max(0, index - 12), index + 30).map((r) => r.note.id),
+    );
+    const parents = new Set(
+      [...ids].map((id) => references(this.source.events.get(id)!).parent),
+    );
+    const events: NostrEvent[] = [];
+    let size = 0;
+    for (const e of this.source.events.values()) {
+      if (!ids.has(e.id) && !ids.has(tag(e, 'e')) && !parents.has(e.id))
+        continue;
+      const bytes = JSON.stringify(e).length;
+      if (size + bytes > 36000) continue;
+      size += bytes;
+      events.push(e);
+    }
+    void this.store.write('reading', {
+      events,
+      visible: [...this.visible].slice(-1300),
+      since: this.started,
+      anchor: this.savedAnchor,
+      route: this.route,
+    });
+  }
+  private rows() {
+    return feedRows(this.source.events, this.follows);
+  }
+  async refresh() {
+    if (this.loading || !this.live) return;
+    this.loading = true;
+    try {
+      const follows = await identity.getFollows();
+      if (!this.live) return;
+      this.follows = new Set(follows);
+      const initial = !this.started;
+      const from = this.started || Math.floor(Date.now() / 1000);
+      if (!this.loaded && this.source.events.size) {
+        this.renderFeed();
+        restore(stream, this.savedAnchor);
+      }
+      this.partial = false;
+      for (const sub of this.subs) sub.close();
+      this.subs = [];
+      for (const authors of batches([...this.follows], 32)) {
+        const filter = { authors, kinds: [1, 6], limit: 80 };
+        const sub = outbox.subscribe([{ ...filter, since: from }], { authors });
+        this.subs.push(sub);
+        sub.on('event', ({ event }) => {
+          this.enqueue(event);
+        });
+        sub.on('closed', () => {
+          if (this.live && !this.loading) {
+            this.partial = true;
+            this.renderFeed();
+          }
+        });
+        let until: number | undefined;
+        // Reopening can span several relay pages. Include the boundary second on the next request.
+        while (this.live) {
+          const page = await query(
+            [
+              {
+                ...filter,
+                ...(until !== undefined ? { until } : {}),
+                ...(initial ? {} : { since: from }),
+              },
+            ],
+            authors,
+          );
+          if (!this.live) return;
+          await this.source.ingest(page.rows);
+          this.partial ||= page.partial;
+          if (!page.rows.length) break;
+          const oldest = Math.min(...page.rows.map((e) => e.created_at));
+          this.historyUntil = Math.min(this.historyUntil ?? Infinity, oldest);
+          if (initial || page.rows.length < filter.limit || oldest <= from)
+            break;
+          if (oldest === until) {
+            this.partial = true;
+            break;
+          }
+          until = oldest;
+        }
+      }
+      if (!this.live) return;
+      if (initial) {
+        for (const r of this.rows()) this.visible.add(r.note.id);
+        this.started = from;
+      }
+      this.loaded = true;
+      this.renderFeed();
+      restore(stream, this.savedAnchor);
+      this.persist();
+      void this.reconcile();
+    } catch {
+      if (this.live) {
+        this.partial = true;
+        this.renderFeed(true);
+      }
+    } finally {
+      this.loading = false;
+    }
+  }
+  private async receive(events: NostrEvent[]) {
+    try {
+      await this.source.ingest(events);
+      if (this.live && this.loaded) this.renderFeed();
+    } catch {
+      if (this.live) {
+        this.partial = true;
+        this.renderFeed();
+      }
+    }
+  }
+  private async older() {
+    if (!this.historyUntil || this.loading) return;
+    this.loading = true;
+    const before = this.historyUntil;
+    try {
+      for (const authors of batches([...this.follows], 32)) {
+        const page = await query(
+          [{ authors, kinds: [1, 6], until: before - 1, limit: 64 }],
+          authors,
+        );
+        if (!this.live) return;
+        await this.source.ingest(page.rows);
+        for (const r of this.rows())
+          if (r.at < before) this.visible.add(r.note.id);
+        if (page.rows.length)
+          this.historyUntil = Math.min(
+            this.historyUntil ?? before,
+            ...page.rows.map((e) => e.created_at),
+          );
+      }
+      if (before === this.historyUntil) this.historyUntil = undefined;
+      this.renderFeed();
+    } catch {
+      this.notice('Older notes could not be loaded.');
+    } finally {
+      this.loading = false;
+    }
+  }
+  renderFeed(failed = false) {
+    if (!this.live) return;
+    const anchor = readingAnchor(stream) ?? this.savedAnchor;
+    const rows = this.rows();
+    const fresh = rows.filter((r) => !this.visible.has(r.note.id));
+    arrival.replaceChildren();
+    if (fresh.length && this.started) {
+      const cue = btn(
+        '↑ ' + fresh.length + ' new ' + (fresh.length === 1 ? 'note' : 'notes'),
+        () => {
+          const oldest = fresh.at(-1)!;
+          for (const r of fresh) this.visible.add(r.note.id);
+          this.started = Math.max(this.started, ...fresh.map((r) => r.at));
+          this.renderFeed();
+          const target = stream.querySelector<HTMLElement>(
+            '[data-note="' + oldest.note.id + '"]',
+          );
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView({ block: 'start' });
+          this.remember();
+          this.persist();
+        },
+        'cue',
+      );
+      arrival.append(cue);
+    }
+    const items = rows.filter((r) => this.visible.has(r.note.id));
+    // Keep the actual reading nodes when the only change is an arrival above the passage.
+    const projection = JSON.stringify([
+      failed,
+      this.partial,
+      this.follows.size,
+      !!this.historyUntil,
+      items.map((r) => [
+        r.note.id,
+        this.source.name(r.note.pubkey),
+        r.reposts.map((k) => [k, this.source.name(k)]),
+        this.reacted.get(r.note.id),
+        this.bookmarkIds.has(r.note.id),
+      ]),
+    ]);
+    if (this.paintedFeed === projection) return;
+    this.paintedFeed = projection;
+    const fragment = document.createDocumentFragment();
+    if (this.partial || failed)
+      fragment.append(
+        state(
+          'Some notes could not be loaded.',
+          btn('Retry', () => void this.refresh()),
+        ),
+      );
+    if (!failed && !this.follows.size)
+      fragment.append(
+        state(
+          'Posts from people you follow will appear here',
+          btn('Find people', () => void this.open({ page: 'people' })),
+        ),
+      );
+    else if (!items.length && !this.partial)
+      fragment.append(state('No notes here yet.'));
+    for (const r of items) fragment.append(this.card(r));
+    if (this.historyUntil && items.length)
+      fragment.append(btn('Load older notes', () => void this.older(), 'pack'));
+    const focused = document.activeElement as HTMLElement | null;
+    const focusId = focused?.closest<HTMLElement>('[data-note]')?.dataset.note;
+    const label = focused?.getAttribute('aria-label');
+    stream.replaceChildren(fragment);
+    if (anchor) restore(stream, anchor);
+    if (focusId) {
+      const row = stream.querySelector<HTMLElement>(
+        '[data-note="' + focusId + '"]',
+      );
+      const target = label
+        ? [...(row?.querySelectorAll('button') ?? [])].find(
+            (b) => b.getAttribute('aria-label') === label,
+          )
+        : row;
+      target?.focus({ preventScroll: true });
+    }
+  }
+  private card(row: Entry, inThread = false) {
+    const note = row.note,
+      name = this.source.name(note.pubkey);
+    const art = el('article', 'note');
+    art.dataset.note = note.id;
+    art.tabIndex = -1;
+    if (row.reposts.length)
+      art.append(
+        el(
+          'p',
+          'credit',
+          '⇄ ' +
+            new Intl.ListFormat('en').format(
+              row.reposts.map((k) => this.source.name(k)),
+            ) +
+            ' reposted',
+        ),
+      );
+    const header = el('div', 'byline'),
+      pic = el('span', 'portrait', name.slice(0, 1)),
+      identityBox = el('div');
+    const photo = this.source.people.get(note.pubkey)?.picture;
+    if (photo && runtimeHasDomain('resource')) {
+      const image = el('img');
+      image.hidden = true;
+      image.alt = '';
+      pic.replaceChildren(image);
+      void this.source.paint(photo, image).then(() => {
+        if (image.hidden) pic.textContent = name.slice(0, 1);
+      });
+    }
+    identityBox.append(
+      el('strong', '', name),
+      el('small', '', age(note.created_at)),
+    );
+    header.append(pic, identityBox);
+    const imageUrl = media(note);
+    const body = el(
+      'p',
+      'body',
+      imageUrl ? note.content.replace(imageUrl, '').trim() : note.content,
+    );
+    const show = () => {
+      if (!inThread) {
+        this.currentFocus = note.id;
+        void this.open({ page: 'thread', id: note.id });
+      }
+    };
+    if (!inThread) {
+      body.addEventListener('click', show);
+      art.addEventListener('keydown', (e) => {
+        if (e.target === art && e.key === 'Enter') show();
+      });
+    }
+    art.append(header, body);
+    if (imageUrl && runtimeHasDomain('resource')) {
+      const img = el('img', 'attachment');
+      img.hidden = true;
+      img.alt = tag(note, 'alt') || 'Image attached by ' + name;
+      art.append(img);
+      void this.source.paint(imageUrl, img);
+    }
+    const actions = el('div', 'actions');
+    const reply = iconButton('reply', 'Reply to ' + name, () => {
+      this.currentFocus = note.id;
+      void this.open({ page: 'thread', id: note.id }, true);
+    });
+    const repost = iconButton(
+      'repost',
+      'Repost ' + name + '’s note',
+      () => void this.repost(note),
+    );
+    let held = false,
+      timer = 0;
+    const heart = iconButton('heart', 'Like ' + name + '’s note', () => {
+      if (!held) void this.react(note, '+');
+      held = false;
+    });
+    heart.setAttribute('aria-pressed', String(this.reacted.has(note.id)));
+    heart.setAttribute('aria-haspopup', 'dialog');
+    const options = () => {
+      held = true;
+      this.pick(note);
+    };
+    heart.onpointerdown = (e) => {
+      held = false;
+      if (e.button === 0) timer = window.setTimeout(options, 480);
+    };
+    heart.onpointerup =
+      heart.onpointercancel =
+      heart.onpointerleave =
+        () => clearTimeout(timer);
+    heart.oncontextmenu = (e) => {
+      e.preventDefault();
+      clearTimeout(timer);
+      options();
+    };
+    heart.onkeydown = (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        this.pick(note);
+      }
+    };
+    const saved = this.bookmarkIds?.has(note.id) ?? false;
+    const mark = iconButton(
+      'bookmark',
+      (saved ? 'Remove bookmark from ' : 'Bookmark ') + name + '’s note',
+      () => void this.bookmark(note),
+    );
+    mark.setAttribute('aria-pressed', String(saved));
+    actions.append(reply, repost, heart, mark);
+    art.append(actions);
+    if (inThread) {
+      const extra = btn('More reactions', () => this.pick(note), 'extra');
+      art.append(extra);
+    }
+    return art;
+  }
+  private pick(e: NostrEvent) {
+    picker.replaceChildren(el('strong', '', 'Choose a reaction'));
+    const group = el('div', 'picker-actions');
+    for (const emoji of ['🔥', '❤️', '🤙', '👏', '😂', '🎉', '💜', '👍'])
+      group.append(
+        btn(emoji, () => {
+          picker.close();
+          void this.react(e, emoji);
+        }),
+      );
+    const custom = el('input');
+    custom.placeholder = 'Another emoji';
+    custom.setAttribute('aria-label', 'Another emoji');
+    custom.maxLength = 32;
+    picker.append(
+      group,
+      custom,
+      btn('React', () => {
+        const v = custom.value.trim();
+        if (!v) return;
+        picker.close();
+        void this.react(e, v);
+      }),
+      btn('Cancel', () => picker.close()),
+    );
+    if (!picker.open) picker.showModal();
+  }
+  private async action(key: string, run: () => Promise<void>) {
+    if (this.busy.has(key) || !this.live) return;
+    this.busy.add(key);
+    try {
+      await run();
+    } catch (e) {
+      this.notice(
+        e instanceof Error ? e.message : 'Action could not be completed.',
+      );
+    } finally {
+      this.busy.delete(key);
+    }
+  }
+  private async react(note: NostrEvent, reaction: string) {
+    if (!runtimeHasDomain('common')) {
+      this.notice('Reactions are unavailable in this shell.');
+      return;
+    }
+    await this.action('react/' + note.id, async () => {
+      const r = await common.react(note.id, reaction);
+      if (!r.ok) throw Error(r.error || 'Reaction declined.');
+      if (!this.live) return;
+      this.reacted.set(note.id, reaction);
+      this.renderFeed();
+      this.notice(reaction === '+' ? 'Liked' : 'Reacted ' + reaction);
+    });
+  }
+  private async repost(note: NostrEvent) {
+    await this.action('repost/' + note.id, async () => {
+      const r = await outbox.publish({
+        kind: 6,
+        created_at: Math.floor(Date.now() / 1000),
+        content: JSON.stringify(note),
+        tags: [
+          ['e', note.id],
+          ['p', note.pubkey],
+        ],
+      });
+      if (!r.ok) throw Error(r.error || 'Repost declined.');
+      this.notice('Reposted');
+    });
+  }
+  private async checkBookmarks() {
+    this.privateLists = false;
+    if (!runtimeHasDomain('lists')) return;
+    try {
+      const support = await lists.supported();
+      if (!this.live) return;
+      this.privateLists = support.some(
+        (s) =>
+          s.kind === 10003 &&
+          s.privateItems === true &&
+          (!s.supportedItemTypes || s.supportedItemTypes.includes('event')),
+      );
+    } catch {
+      this.privateLists = false;
+    }
+  }
+  private async bookmark(note: NostrEvent) {
+    await this.action('bookmark/' + note.id, async () => {
+      await this.checkBookmarks();
+      if (!this.live) return;
+      if (!this.privateLists)
+        throw Error('Private bookmarks unavailable in this shell');
+      const item = {
+          itemType: 'event' as const,
+          value: note.id,
+          visibility: 'private' as const,
+        },
+        saved = this.bookmarkIds.has(note.id);
+      const r = saved
+        ? await lists.remove({ kind: 10003 }, [item])
+        : await lists.add({ kind: 10003 }, [item], { create: true });
+      if (!r.ok) throw Error(r.reason || r.error || 'Bookmark was not saved.');
+      if (!this.live) return;
+      if (saved) this.bookmarkIds.delete(note.id);
+      else this.bookmarkIds.add(note.id);
+      await this.store.write('private-saves', [...this.bookmarkIds]);
+      if (!this.live) return;
+      this.renderFeed();
+      if (this.route?.page === 'bookmarks') void this.open(this.route);
+      else if (this.route?.page === 'thread')
+        content
+          .querySelector('.actions button:last-child')
+          ?.setAttribute('aria-pressed', String(!saved));
+      this.notice(saved ? 'Bookmark removed' : 'Bookmarked privately');
+    });
+  }
+  selectedThread() {
+    return this.route?.page === 'thread' ? this.route : undefined;
+  }
+  closeDetail() {
+    if (this.route?.page === 'pack') {
+      void this.open({ page: 'people' });
+      return;
+    }
+    this.routeGeneration++;
+    this.threadSub?.close();
+    this.route = undefined;
+    detail.hidden = true;
+    document.querySelector('#app')!.classList.remove('detail-open');
+    content.replaceChildren();
+    restore(stream, this.savedAnchor);
+    if (this.currentFocus)
+      stream
+        .querySelector<HTMLElement>('[data-note="' + this.currentFocus + '"]')
+        ?.focus({ preventScroll: true });
+    this.persist();
+  }
+  async open(route: Route, focusDraft = false) {
+    if (!this.live) return;
+    if (!this.route) this.remember();
+    const turn = ++this.routeGeneration;
+    this.threadSub?.close();
+    this.threadSub = undefined;
+    this.route = route;
+    detail.hidden = false;
+    document.querySelector('#app')!.classList.add('detail-open');
+    const names = {
+      thread: 'Thread',
+      compose: 'New note',
+      bookmarks: 'Bookmarks',
+      people: 'Find people',
+      pack: 'Follow pack',
+    };
+    document.querySelector('#view-title')!.textContent = names[route.page];
+    document.querySelector('#back')!.textContent =
+      route.page === 'pack' ? '‹ Find people' : '‹ Following';
+    content.replaceChildren(state('Loading…'));
+    content.scrollTop = 0;
+    this.persist();
+    if (route.page === 'bookmarks')
+      content.replaceChildren(state('Loading bookmarks…'));
+    const active = () => this.live && turn === this.routeGeneration;
+    try {
+      if (route.page === 'compose') {
+        await this.editor(undefined, active, true);
+        return;
+      }
+      if (route.page === 'bookmarks') {
+        await this.checkBookmarks();
+        if (!active()) return;
+        if (!this.privateLists) {
+          content.replaceChildren(
+            state('Private bookmarks unavailable in this shell'),
+          );
+          return;
+        }
+        const records = await Promise.all(
+          [...this.bookmarkIds].map((id) => this.source.get(id)),
+        );
+        if (!active()) return;
+        const notes = records.filter((e): e is NostrEvent => e?.kind === 1);
+        await this.source.profiles([...new Set(notes.map((e) => e.pubkey))]);
+        if (!active()) return;
+        content.replaceChildren(
+          state(
+            'This shell can save privately. It can only show bookmarks saved on this device.',
+          ),
+          ...notes.map((note) =>
+            this.card({ note, at: note.created_at, reposts: [] }),
+          ),
+        );
+        if (!notes.length)
+          content.append(
+            state(
+              this.bookmarkIds.size
+                ? 'Saved notes could not be loaded.'
+                : 'No bookmarks saved on this device yet.',
+            ),
+          );
+        return;
+      }
+      if (route.page === 'people') {
+        await this.people(active);
+        return;
+      }
+      if (route.page === 'pack') {
+        await this.pack(route.id!, active);
+        return;
+      }
+      const note = await this.source.get(route.id!);
+      if (!active()) return;
+      if (!note) {
+        content.replaceChildren(
+          state(
+            'This note is unavailable.',
+            btn('Retry', () => void this.open(route)),
+          ),
+        );
+        return;
+      }
+      await this.source.profiles([note.pubkey]);
+      if (!active()) return;
+      content.replaceChildren();
+      const { parent, root } = references(note);
+      if (parent) {
+        const context = el('div');
+        content.append(context);
+        if (root && root !== parent)
+          context.append(
+            btn(
+              'View thread root',
+              () => void this.open({ page: 'thread', id: root }),
+            ),
+          );
+        const loadParent = async () => {
+          const event = await this.source.get(parent);
+          if (!active()) return;
+          context.replaceChildren(
+            ...(root && root !== parent
+              ? [
+                  btn(
+                    'View thread root',
+                    () => void this.open({ page: 'thread', id: root }),
+                  ),
+                ]
+              : []),
+          );
+          context.append(
+            event
+              ? btn(
+                  'Replying to ' +
+                    this.source.name(event.pubkey) +
+                    ' · ' +
+                    event.content.slice(0, 100),
+                  () => void this.open({ page: 'thread', id: parent }),
+                )
+              : state(
+                  'Earlier note unavailable',
+                  btn('Load earlier note', () => void loadParent()),
+                ),
+          );
+        };
+        void loadParent().catch(() => {
+          if (active()) context.textContent = 'Earlier note unavailable';
+        });
+      }
+      content.append(
+        this.card({ note, at: note.created_at, reposts: [] }, true),
+      );
+      await this.editor(note, active, focusDraft);
+      if (!active()) return;
+      const replies = el('div');
+      content.append(replies);
+      const showReplies = () => {
+        if (!active()) return;
+        const notes = [...this.source.events.values()]
+          .filter((e) => e.kind === 1 && references(e).parent === note.id)
+          .sort(
+            (a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id),
+          );
+        replies.replaceChildren(
+          ...notes.map((n) =>
+            this.card({ note: n, at: n.created_at, reposts: [] }),
+          ),
+        );
+      };
+      const filter: NostrFilter = { kinds: [1], '#e': [note.id], limit: 120 };
+      const sub = outbox.subscribe([filter]);
+      this.threadSub = sub;
+      sub.on('event', ({ event }) => {
+        if (active())
+          void this.source
+            .ingest([event])
+            .then(showReplies)
+            .catch(() => {});
+      });
+      const page = await query([filter]);
+      if (!active()) return;
+      await this.source.ingest(page.rows);
+      showReplies();
+      if (active() && page.partial)
+        replies.append(state('Some replies could not be loaded.'));
+    } catch {
+      if (active())
+        content.append(
+          state(
+            'Could not finish loading.',
+            btn('Retry', () => void this.open(route)),
+          ),
+        );
+    }
+  }
+  private async editor(
+    note: NostrEvent | undefined,
+    active: () => boolean,
+    focus: boolean,
+  ) {
+    const key = note?.id ?? 'new';
+    const value =
+      this.drafts.get(key) ?? (await this.store.read('draft/' + key, ''));
+    if (!active()) return;
+    if (!note) content.replaceChildren();
+    const box = el('form', 'editor'),
+      label = el(
+        'label',
+        'label',
+        note ? 'Replying to ' + this.source.name(note.pubkey) : 'Public note',
+      );
+    const input = el('textarea');
+    input.id = 'draft';
+    label.htmlFor = input.id;
+    input.value = value;
+    this.drafts.set(key, value);
+    const pending = el(
+      'span',
+      'muted',
+      this.uncertain.has(key) ? 'Delivery unconfirmed' : '',
+    );
+    const send = el('button', 'primary', note ? 'Reply' : 'Post');
+    send.type = 'button';
+    send.disabled =
+      !value.trim() || this.uncertain.has(key) || this.busy.has('send/' + key);
+    input.oninput = () => {
+      this.drafts.set(key, input.value);
+      void this.store.write('draft/' + key, input.value);
+      send.disabled =
+        !input.value.trim() ||
+        this.uncertain.has(key) ||
+        this.busy.has('send/' + key);
+    };
+    box.append(label, input, pending, send);
+    content.append(box);
+    if (focus) input.focus();
+    box.onsubmit = (event) => event.preventDefault();
+    send.onclick = () => {
+      const value = input.value;
+      if (!value.trim() || this.uncertain.has(key)) return;
+      void this.action('send/' + key, async () => {
+        send.disabled = true;
+        pending.textContent = 'Waiting for signing…';
+        const template: EventTemplate = {
+          kind: 1,
+          tags: note ? replyTags(note) : [],
+          content: value,
+          created_at: Math.floor(Date.now() / 1000),
+        };
+        if (!active()) return;
+        this.uncertain.set(key, { draft: value });
+        const recorded = await this.store.write(
+          'unconfirmed',
+          Object.fromEntries(this.uncertain),
+        );
+        if (!this.live) return;
+        if (!recorded) {
+          this.uncertain.delete(key);
+          void this.store.write(
+            'unconfirmed',
+            Object.fromEntries(this.uncertain),
+          );
+          if (active()) {
+            pending.textContent = 'Could not save this send. Draft kept.';
+            send.disabled = false;
+          }
+          return;
+        }
+        let result;
+        try {
+          result = await outbox.publish(
+            template,
+            note ? { toInboxes: [note.pubkey] } : undefined,
+          );
+        } catch {
+          result = { ok: false, error: 'publication result unknown' };
+        }
+        if (!this.live) return;
+        this.uncertain.delete(key);
+        if (!result.ok) {
+          const uncertain =
+            /unknown|unconfirmed|timeout|timed out|connection/i.test(
+              result.error ?? '',
+            ) ||
+            ('relays' in result &&
+              Object.values(result.relays ?? {}).some(Boolean));
+          if (uncertain)
+            this.uncertain.set(key, { id: result.eventId, draft: value });
+          await this.store.write(
+            'unconfirmed',
+            Object.fromEntries(this.uncertain),
+          );
+          if (active()) {
+            pending.textContent = uncertain
+              ? 'Delivery unconfirmed'
+              : 'Draft kept · ' + (result.error || 'Send declined');
+            send.disabled = uncertain || !input.value.trim();
+          }
+          return;
+        }
+        await this.store.write(
+          'unconfirmed',
+          Object.fromEntries(this.uncertain),
+        );
+        if (this.drafts.get(key) === value) {
+          this.drafts.set(key, '');
+          await this.store.write('draft/' + key, '');
+        }
+        if (result.event) this.source.events.set(result.event.id, result.event);
+        if (!active()) return;
+        const target = note?.id ?? result.eventId ?? result.event?.id;
+        if (target) await this.open({ page: 'thread', id: target });
+        else this.closeDetail();
+        this.notice(note ? 'Reply sent' : 'Note posted');
+      });
+    };
+  }
+  private async reconcile() {
+    for (const [key, send] of this.uncertain) {
+      // Reading a copy from a relay cannot acknowledge the directed inboxes of a reply.
+      if (key !== 'new' || !send.id) continue;
+      try {
+        const e = await this.source.get(send.id);
+        if (!this.live || !e || e.pubkey !== this.account) continue;
+        this.uncertain.delete(key);
+        await this.store.write(
+          'unconfirmed',
+          Object.fromEntries(this.uncertain),
+        );
+        if (
+          (this.drafts.get(key) ??
+            (await this.store.read('draft/' + key, ''))) === send.draft
+        ) {
+          this.drafts.set(key, '');
+          await this.store.write('draft/' + key, '');
+        }
+        if (this.route && (this.route.id ?? 'new') === key)
+          await this.open(this.route);
+      } catch {
+        /* A relay may still have no acknowledgement. Keep the original identity. */
+      }
+    }
+  }
+  private async people(active: () => boolean) {
+    const curated = await Promise.all(
+      featured.map(
+        async (p) =>
+          (
+            await query(
+              [
+                {
+                  kinds: [39089],
+                  authors: [p.author],
+                  '#d': [p.identifier],
+                  limit: 1,
+                },
+              ],
+              [p.author],
+            ).catch(() => ({ rows: [] }))
+          ).rows,
+      ),
+    );
+    const other = this.browsing
+      ? (await query([{ kinds: [39089], limit: 80 }])).rows
+      : [];
+    if (!active()) return;
+    const first = newestPacks(curated.flat()),
+      keys = new Set(first.map((e) => e.pubkey + ':' + tag(e, 'd')));
+    const rest = newestPacks(other).filter(
+      (e) => !keys.has(e.pubkey + ':' + tag(e, 'd')),
+    );
+    this.packs = [...first, ...rest];
+    await this.source.profiles(this.packs.map((e) => e.pubkey));
+    if (!active()) return;
+    const link = (e: NostrEvent) =>
+      btn(
+        packTitle(e) +
+          ' · ' +
+          members(e).length +
+          ' people · ' +
+          this.source.name(e.pubkey),
+        () => void this.open({ page: 'pack', id: e.id }),
+        'pack',
+      );
+    content.replaceChildren(
+      el('h3', 'packs-title', 'Featured packs'),
+      ...first.map(link),
+    );
+    if (!first.length)
+      content.append(state('Featured packs are unavailable on your relays.'));
+    content.append(
+      btn(
+        'Browse more packs',
+        () => {
+          this.browsing = true;
+          void this.open({ page: 'people' });
+        },
+        'pack',
+      ),
+    );
+    if (this.browsing) content.append(...rest.map(link));
+    if (this.browsing && !rest.length)
+      content.append(state('No more packs found on your relays.'));
+  }
+  private async pack(id: string, active: () => boolean) {
+    const e =
+      this.packs.find((e) => e.id === id) ?? (await this.source.get(id));
+    if (!e || !active()) return;
+    const keys = members(e);
+    await this.source.profiles(keys);
+    if (!active()) return;
+    const add = async (selected: string[]) =>
+      this.action('follow', async () => {
+        if (!runtimeHasDomain('common'))
+          throw Error('Following is unavailable in this shell.');
+        const latest = newestPacks(
+          (
+            await query(
+              [
+                {
+                  kinds: [39089],
+                  authors: [e.pubkey],
+                  '#d': [tag(e, 'd')],
+                  limit: 1,
+                },
+              ],
+              [e.pubkey],
+            )
+          ).rows,
+        )[0];
+        if (!active()) return;
+        if (!latest) throw Error('Could not verify current pack members.');
+        if (latest.id !== e.id) {
+          this.packs = [latest, ...this.packs.filter((p) => p.id !== e.id)];
+          this.notice('Pack updated. Review its members.');
+          await this.open({ page: 'pack', id: latest.id });
+          return;
+        }
+        try {
+          for (const group of batches(
+            selected.filter((k) => !this.follows.has(k)),
+            16,
+          )) {
+            if (!active()) return;
+            await follow(group);
+            for (const k of group) this.follows.add(k);
+          }
+        } finally {
+          if (active()) {
+            await this.refresh();
+            await this.open({ page: 'pack', id: e.id });
+          }
+        }
+      });
+    content.replaceChildren(
+      el('h3', 'packs-title', packTitle(e)),
+      el('p', 'packs-title', 'Curated by ' + this.source.name(e.pubkey)),
+    );
+    const all = btn(
+      'Follow all ' + keys.length,
+      () => void add(keys),
+      'primary',
+    );
+    all.disabled = keys.every((k) => this.follows.has(k));
+    content.append(all);
+    for (const key of keys) {
+      const line = el('div', 'person', this.source.name(key)),
+        isFollowed = this.follows.has(key);
+      const b = btn(isFollowed ? 'Following' : 'Follow', () => void add([key]));
+      b.disabled = isFollowed;
+      line.append(b);
+      content.append(line);
+    }
+  }
+  stop() {
+    window.clearTimeout(this.batchTimer);
+    this.incoming.clear();
+    this.live = false;
+    this.routeGeneration++;
+    window.clearTimeout(this.saveTimer);
+    window.clearTimeout(this.noticeTimer);
+    stream.removeEventListener('scroll', this.track);
+    window.removeEventListener('online', this.reconnect);
+    window.removeEventListener('pagehide', this.flush);
+    for (const sub of this.subs) sub.close();
+    this.threadSub?.close();
+    this.source.close();
+    if (picker.open) picker.close();
+  }
+}

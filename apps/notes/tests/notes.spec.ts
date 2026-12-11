@@ -1,0 +1,292 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import trace from './model-traces.json' with { type: 'json' };
+import { installNotesHost } from '../../../gallery/notes-host.js';
+const html = readFileSync(
+  new URL('../dist/index.html', import.meta.url),
+  'utf8',
+);
+const manifest = JSON.parse(
+  readFileSync(
+    new URL('../dist/.nip5a-manifest.json', import.meta.url),
+    'utf8',
+  ),
+);
+async function open(page: Page, setup = '') {
+  await page.route('https://notes.test/', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: html.replace(
+        '<head>',
+        () =>
+          '<head><script>(' +
+          installNotesHost.toString() +
+          ')({});' +
+          setup +
+          '</script>',
+      ),
+    }),
+  );
+  await page.goto('https://notes.test/');
+}
+const run = (page: Page, expression: string) => page.evaluate(expression);
+test('single file with exact capability declarations and digest', () => {
+  expect(manifest.tags).toContainEqual([
+    'x',
+    createHash('sha256').update(html).digest('hex'),
+  ]);
+  expect(
+    manifest.tags
+      .filter((t) => t[0] === 'R')
+      .map((t) => t[1])
+      .sort(),
+  ).toEqual(['identity', 'outbox', 'storage']);
+  expect(html).not.toMatch(/<script[^>]*\ssrc=|<link[^>]*rel="stylesheet"/);
+});
+test('grouped repost, follow-filtered replies and oldest new note', async ({
+  page,
+}) => {
+  await open(page);
+  await expect(
+    page.getByText('Maya Wu and Jules Chan reposted', { exact: false }),
+  ).toBeVisible();
+  await expect(page.locator('#stream [data-note]')).toHaveCount(2);
+  await run(page, 'notesDemo.arrive(20)');
+  await page.getByRole('button', { name: '↑ 20 new notes' }).click();
+  await expect(page.locator('#stream article:focus .body')).toHaveText(
+    'Field note 1 from the coast path.',
+  );
+  await run(
+    page,
+    "notesDemo.emit(notesDemo.maya,1,'This is a reply to Lee',[['e',notesDemo.original.id,'','root']])",
+  );
+  await expect(page.locator('#arrival button')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reply to Lee Park' }).click();
+  await expect(page.locator('#content')).toContainText(
+    'I could see the islands',
+  );
+});
+test('draft survives signing refusal, belongs to account and returns under parent', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Reply to Lee Park' }).click();
+  const exact =
+    'Which route did you take?\nI’m planning a walk there on Sunday.';
+  await page.getByLabel('Replying to Lee Park').fill(exact);
+  await run(page, 'notesDemo.decline()');
+  await page.locator('form button').click();
+  await expect(page.locator('form')).toContainText('Draft kept');
+  await run(page, 'notesDemo.change(notesDemo.second)');
+  await expect(page.locator('textarea')).toHaveValue('');
+  await expect(page.locator('#content article').first()).toContainText(
+    'First light on the ridge.',
+  );
+  await run(page, 'notesDemo.change(notesDemo.owner)');
+  await expect(page.locator('textarea')).toHaveValue(exact);
+  await expect(page.locator('#content article').first()).toContainText(
+    'First light on the ridge.',
+  );
+  await page.locator('form button').click();
+  await expect(page.locator('textarea')).toHaveValue('');
+  await expect(
+    page.locator('#content .body').filter({ hasText: exact }),
+  ).toHaveCount(1);
+});
+test('a lost acknowledgement never becomes a second submission', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Reply to Lee Park' }).click();
+  await page.locator('textarea').fill('An uncertain reply');
+  await run(page, 'notesDemo.loseAck()');
+  await page.locator('form button').click();
+  await expect(page.getByText('Delivery unconfirmed')).toBeVisible();
+  await expect(page.locator('form button')).toBeDisabled();
+  await run(page, "window.dispatchEvent(new Event('online'))");
+  await expect(page.locator('form')).toContainText('Delivery unconfirmed');
+  await expect(page.locator('form button')).toBeDisabled();
+  expect(
+    await run(
+      page,
+      "notesDemo.events.filter(e=>e.content==='An uncertain reply').length",
+    ),
+  ).toBe(1);
+});
+test('like, accessible emoji picker and standalone new note', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Like Lee Park’s note' }).click();
+  expect(await run(page, 'notesDemo.reactions.map(r=>r[1])')).toEqual(['+']);
+  await page
+    .getByRole('button', { name: 'Like Lee Park’s note' })
+    .press('ArrowDown');
+  await page.getByRole('button', { name: '🔥', exact: true }).click();
+  expect(await run(page, 'notesDemo.reactions.map(r=>r[1])')).toEqual([
+    '+',
+    '🔥',
+  ]);
+  await page.getByRole('button', { name: 'New note', exact: true }).click();
+  await page.getByLabel('Public note').fill('Walking on Sunday');
+  await page.getByRole('button', { name: 'Post', exact: true }).click();
+  expect(
+    await run(
+      page,
+      "notesDemo.events.find(e=>e.content==='Walking on Sunday')?.tags",
+    ),
+  ).toEqual([]);
+});
+test('packs from Studio precede relay discovery and follow all keeps earlier follows', async ({
+  page,
+}) => {
+  await open(page, 'notesDemo.change(notesDemo.second)');
+  await page.getByRole('button', { name: 'Find people' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Featured packs' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Browse more packs' }).click();
+  await page.getByRole('button', { name: /Coastal walkers/ }).click();
+  await page.getByRole('button', { name: 'Follow all 2' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Following', exact: true }),
+  ).toHaveCount(2);
+});
+test('missing private list support leaves reading available and sends no public save', async ({
+  page,
+}) => {
+  await open(page, 'delete window.napplet.lists');
+  await page.getByRole('button', { name: 'Bookmark Lee Park’s note' }).click();
+  await expect(page.getByRole('status')).toHaveText(
+    'Private bookmarks unavailable in this shell',
+  );
+  await page.getByRole('button', { name: 'Open bookmarks' }).click();
+  await expect(page.locator('#content')).toContainText(
+    'Private bookmarks unavailable',
+  );
+});
+for (const width of [200, 320, 900, 2400])
+  test('usable at ' + width + 'px', async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 200 ? 160 : 650 });
+    await open(page);
+    await expect(page.locator('#stream')).toContainText('First light');
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBeTruthy();
+    await page.getByRole('button', { name: 'Reply to Lee Park' }).click();
+    await expect(page.locator('textarea')).toBeAttached();
+  });
+
+test('returns to the same passage after closing with a page of arrivals', async ({
+  page,
+}) => {
+  const seed =
+    "notesDemo.emit(notesDemo.maya,1,Array.from({length:140},(_,i)=>'Sentence '+i+'.').join(' '),[],Math.floor(Date.now()/1000)-60);";
+  await open(page, seed);
+  const body = page
+    .locator('#stream article .body')
+    .filter({ hasText: 'Sentence 139.' });
+  await expect(body).toBeVisible();
+  const measure = () =>
+    body.evaluate((e) => {
+      const range = document.createRange(),
+        start = e.textContent!.indexOf('Sentence 60.');
+      range.setStart(e.firstChild!, start);
+      range.setEnd(e.firstChild!, start + 8);
+      return (
+        range.getBoundingClientRect().top -
+        document.querySelector('#stream')!.getBoundingClientRect().top
+      );
+    });
+  const y = await measure();
+  await page.locator('#stream').evaluate((e, n) => {
+    e.scrollTop = n - 40;
+  }, y);
+  const at = await measure();
+  await expect
+    .poll(() =>
+      run(
+        page,
+        "JSON.parse(notesDemo.memory.get(notesDemo.owner+'/reading')||'{}').anchor?.char??-1",
+      ),
+    )
+    .toBeGreaterThan(0);
+  const store = await run(page, '[...notesDemo.memory.entries()]');
+  await page.unroute('https://notes.test/');
+  await open(
+    page,
+    seed +
+      'for(const [k,v] of ' +
+      JSON.stringify(store) +
+      ')notesDemo.memory.set(k,v);notesDemo.arrive(105);',
+  );
+  await expect(
+    page.getByRole('button', { name: '↑ 105 new notes' }),
+  ).toBeVisible();
+  expect(Math.abs((await measure()) - at)).toBeLessThan(3);
+  await page.getByRole('button', { name: '↑ 105 new notes' }).click();
+  await expect(page.locator('#stream article:focus .body')).toHaveText(
+    'Field note 1 from the coast path.',
+  );
+});
+test('private saves are account scoped and the public bookmark projection is never read', async ({
+  page,
+}) => {
+  await open(
+    page,
+    "napplet.identity.getList=()=>{throw Error('Public bookmark lookup');};",
+  );
+  await page.getByRole('button', { name: 'Bookmark Lee Park’s note' }).click();
+  await expect(page.getByRole('status')).toHaveText('Bookmarked privately');
+  expect(
+    await run(
+      page,
+      'notesDemo.saved.get(notesDemo.owner).has(notesDemo.original.id)',
+    ),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'Open bookmarks' }).click();
+  await expect(page.locator('#content')).toContainText('saved on this device');
+  await expect(page.locator('#content .body')).toContainText('First light');
+  await run(page, 'notesDemo.change(notesDemo.second)');
+  await page.getByRole('button', { name: 'Open bookmarks' }).click();
+  await expect(page.locator('#content')).toContainText(
+    'No bookmarks saved on this device yet.',
+  );
+});
+test('signed-out trace and return to a selected account', async ({ page }) => {
+  await open(
+    page,
+    'notesDemo.change(' + JSON.stringify(trace.signedOut.pubkey) + ');',
+  );
+  await expect(page.locator('#stream')).toContainText('Select a Nostr account');
+  await expect(
+    page.getByRole('button', { name: 'New note', exact: true }),
+  ).toBeDisabled();
+  await run(page, 'notesDemo.change(notesDemo.owner)');
+  await expect(page.locator('#stream .body').first()).toContainText(
+    'First light',
+  );
+});
+
+test('opens the new conversation from the modeled successful Outbox response', async ({
+  page,
+}) => {
+  // Replace abbreviated example identities with valid fixture keys at the SDK boundary.
+  const response = JSON.stringify(trace.published);
+  await open(
+    page,
+    'const r=' +
+      response +
+      ';napplet.outbox.publish=async t=>{const event=notesDemo.emit(notesDemo.owner,t.kind,t.content,t.tags,t.created_at);return {...r,eventId:event.id,event};};',
+  );
+  await page.getByRole('button', { name: 'New note', exact: true }).click();
+  await page.getByLabel('Public note').fill(trace.published.event.content);
+  await page.getByRole('button', { name: 'Post', exact: true }).click();
+  await expect(page.locator('#content .body').first()).toHaveText(
+    trace.published.event.content,
+  );
+  await expect(page.getByLabel('Replying to You')).toBeVisible();
+});

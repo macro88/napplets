@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Notes</title>
+  </head>
+  <body>
+    <main id="app" aria-label="Notes">
+      <section id="timeline" aria-label="Following">
+        <header class="bar">
+          <h1>Following</h1>
+          <button id="bookmarks" aria-label="Open bookmarks"></button
+          ><button id="compose" class="primary">New note</button>
+        </header>
+        <div id="arrival" aria-live="polite" aria-atomic="true"></div>
+        <div id="stream" class="scroll" tabindex="-1"></div>
+      </section>
+      <section id="detail" hidden>
+        <header class="bar">
+          <button id="back">‹ Following</button>
+          <h2 id="view-title"></h2>
+        </header>
+        <div id="content" class="scroll"></div>
+      </section>
+      <p id="notice" role="status" aria-live="polite"></p>
+      <dialog id="picker" aria-label="Choose a reaction"></dialog>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
