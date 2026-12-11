@@ -589,3 +589,35 @@ for (const entry of ["recent", "followed show", "RSS"]) {
     ]);
   });
 }
+
+test("search the singular show name and play a publisher's audio note", async ({
+  page,
+}) => {
+  const f = await open(
+    page,
+    controlled +
+      `
+    const original = window.napplet.outbox.query;
+    const author = "b".repeat(64);
+    window.napplet.outbox.query = async (filters, options) => {
+      const filter = filters[0];
+      const common = {pubkey: author, created_at: 1, tags: []};
+      if (filter.search === "no solution" && options.relays[0] === "wss://search.nos.today")
+        return {events:[{event:{...common,kind:0,id:"c".repeat(64),content:JSON.stringify({display_name:"No Solutions"})}}]};
+      if (options?.authors?.includes(author) && filter.kinds.includes(1))
+        return {events:[{event:{...common,kind:1,id:"d".repeat(64),content:"30: Napplets w/ Sandwich\\nhttps://example.org/episode.m4a\\n#NoSolutions"}}]};
+      return original(filters,options);
+    };`,
+  );
+  await f.getByRole("button", { name: "Search", exact: true }).click();
+  await f.getByLabel("Show name").fill("no solution");
+  await f.getByRole("button", { name: "Search shows" }).click();
+  await f.getByRole("button", { name: "No Solutions", exact: true }).click();
+  await f
+    .getByRole("button", { name: "Open 30: Napplets w/ Sandwich" })
+    .click();
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await expect(
+    f.getByRole("heading", { name: "Now playing", exact: true }),
+  ).toBeVisible();
+});

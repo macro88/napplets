@@ -17,6 +17,7 @@ import {
   row,
 } from "./presentation.ts";
 export type View =
+  | "show-search"
   | "home"
   | "queue"
   | "library"
@@ -53,6 +54,9 @@ export interface ScreenState {
   feedLoading: boolean;
   readingStatus: string;
   passages: Passage[];
+  showTerm: string;
+  showMatches: Map<string, string>;
+  searchStatus: string;
   search: string;
   draft?: ShareDraft;
   initialized: boolean;
@@ -84,6 +88,7 @@ function home(state: ScreenState) {
     heading(
       ep ? "Continue listening" : "Recent on Nostr",
       '<span class="homeAdd">' +
+        btn("show-search", "Search", { text: "Search" }) +
         btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" }) +
         "</span>",
     ) +
@@ -318,6 +323,16 @@ export function content(state: ScreenState) {
   } = state;
   const e = find(route.id);
   switch (route.view) {
+    case "show-search":
+      return (
+        heading("Search shows", "", true) +
+        `<div class="feedForm"><label for="showTerm">Show name</label><input type="search" maxlength="100" id="showTerm" value="${esc(state.showTerm)}">${btn("submit-search", "Search shows", { style: "primary" })}</div><p aria-live="polite">${esc(state.searchStatus)}</p>` +
+        [...state.showMatches]
+          .map(([id, title]) =>
+            btn("open-show", title, { id, text: title, style: "listLink" }),
+          )
+          .join("")
+      );
     case "home":
       return home(state);
     case "queue":

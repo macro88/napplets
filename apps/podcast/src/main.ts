@@ -115,11 +115,62 @@ function playerUpdate() {
   if (slider && slider !== document.activeElement)
     slider.value = String(where());
 }
+let showTerm = "",
+  searchStatus = "",
+  searchRequest = 0;
+const showMatches = new Map<string, string>();
+async function searchShows() {
+  const term = showTerm.trim().toLowerCase();
+  const ticket = ++searchRequest;
+  showMatches.clear();
+  searchStatus = term ? "Searching Nostr…" : "Enter a show name.";
+  render();
+  if (!term) return;
+  try {
+    const filter = { kinds: [0, 10154], search: term, limit: 100 };
+    const result = await outbox.query([filter], {
+      relays: ["wss://search.nos.today"],
+      timeoutMs: 10000,
+    });
+    if (ticket !== searchRequest || disposed) return;
+    for (const { event } of result.events) {
+      let title: unknown;
+      if (event.kind === 10154)
+        title = event.tags.find((t) => t[0] === "title")?.[1];
+      else if (event.kind === 0) {
+        try {
+          const profile = JSON.parse(event.content);
+          title = profile.display_name || profile.displayName || profile.name;
+        } catch {
+          continue;
+        }
+      }
+      if (
+        typeof title === "string" &&
+        title.toLowerCase().replace(/\s/g, "").includes(term.replace(/\s/g, ""))
+      )
+        showMatches.set("nostr:" + event.pubkey, title.slice(0, 200));
+    }
+    searchStatus =
+      result.error || result.incomplete
+        ? "Results may be incomplete. Try searching again."
+        : showMatches.size
+          ? "Select a publisher to see its episodes."
+          : "No matching publishers found.";
+  } catch {
+    if (ticket === searchRequest)
+      searchStatus = "Show search is unavailable. Try again.";
+  }
+  if (!disposed && ticket === searchRequest) render();
+}
 function viewState(): ScreenState {
   return {
     route,
     recent,
     catalogStatus,
+    showTerm,
+    showMatches,
+    searchStatus,
     current,
     find,
     where,
@@ -295,6 +346,12 @@ async function readExtra(e: Episode, kind: "transcript" | "chapters") {
 async function handle(action: string, id: string) {
   const ep = find(id) ?? current();
   switch (action) {
+    case "submit-search":
+      void searchShows();
+      return;
+    case "show-search":
+      go("show-search");
+      return;
     case "retry-init":
       await init();
       return;
@@ -407,7 +464,8 @@ async function handle(action: string, id: string) {
         await openFeed(id.slice(4));
         return;
       }
-      const title = lib.data.followed[id] || "Nostr podcast";
+      const title =
+        showMatches.get(id) || lib.data.followed[id] || "Nostr podcast";
       let items = [
         ...catalog.values(),
         ...Object.values(lib.data.episodes),
@@ -415,8 +473,8 @@ async function handle(action: string, id: string) {
       if (runtimeHasDomain("outbox")) {
         try {
           const result = await outbox.query(
-            [{ kinds: [54], authors: [id.slice(6)], limit: 70 }],
-            { timeoutMs: 4500 },
+            [{ kinds: [54, 1], authors: [id.slice(6)], limit: 70 }],
+            { authors: [id.slice(6)], timeoutMs: 9000 },
           );
           const fresh = nostrEpisodes(
             result.events.filter(({ event }) => event.pubkey === id.slice(6)),
@@ -557,8 +615,18 @@ root.addEventListener("keydown", (e) => {
     if (!feedLoading) void openFeed(feedUrl).catch((e) => say(e.message));
   }
 });
+root.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.target as Element).id === "showTerm") {
+    e.preventDefault();
+    void searchShows();
+  }
+});
 root.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id === "showTerm") {
+    showTerm = el.value;
+    searchRequest++;
+  }
   if (el.id === "feedURL") feedUrl = el.value;
   if (el.id === "findText") {
     search = el.value;

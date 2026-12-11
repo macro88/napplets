@@ -81,7 +81,7 @@ const displayElements = new Set(
   ),
 );
 const displayAttributes = new Set(
-  "aria-current aria-hidden aria-label autocomplete checked class d data-action data-cover data-id data-main data-position data-route disabled for id max min required step type value viewBox".split(
+  "aria-current aria-hidden aria-label aria-live maxlength autocomplete checked class d data-action data-cover data-id data-main data-position data-route disabled for id max min required step type value viewBox".split(
     " ",
   ),
 );

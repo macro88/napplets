@@ -179,7 +179,7 @@ export function nostrEpisodes(
       a.event.id.localeCompare(b.event.id),
   )) {
     if (
-      ev.kind !== 54 ||
+      (ev.kind !== 54 && ev.kind !== 1) ||
       !/^[a-f0-9]{64}$/.test(ev.id) ||
       !/^[a-f0-9]{64}$/.test(ev.pubkey)
     )
@@ -196,6 +196,21 @@ export function nostrEpisodes(
         const url = https(t[1]);
         return url ? [{ url, mime: t[2] || undefined }] : [];
       });
+    // Some podcast publishers announce each episode as a titled audio note.
+    const lines = ev.content
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    if (ev.kind === 1) {
+      const url = https(lines[1]);
+      if (
+        !url ||
+        !lines[0] ||
+        !/\.(mp3|m4a|aac|ogg|opus|wav)$/i.test(new URL(url).pathname)
+      )
+        continue;
+      sources.splice(0, sources.length, { url, mime: undefined });
+    }
     const source = sources[0];
     if (!source) continue;
     const show = names.get(ev.pubkey);
@@ -204,7 +219,9 @@ export function nostrEpisodes(
       showId: "nostr:" + ev.pubkey,
       relayHint,
       show: (show && label(show, "title")) || "Nostr podcast",
-      title: clean(label(ev, "title")) || "Untitled episode",
+      title:
+        clean(label(ev, "title") || (ev.kind === 1 ? lines[0] : "")) ||
+        "Untitled episode",
       audio: source.url,
       mime: source.mime,
       alternatives: sources.slice(1),
