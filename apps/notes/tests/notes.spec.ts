@@ -308,6 +308,7 @@ test('a stopped bulk follow shows confirmed progress and resumes only missing me
   await expect.poll(() => run(page, 'typeof stopBatch')).toBe('function');
   await expect(page.locator('#content [role=status]')).toContainText('Following 16 of 34');
   await run(page,'stopBatch()');
+  await expect(page.locator('#notice')).toHaveText('Follow request cancelled.');
   const resume=page.getByRole('button',{name:'Follow remaining 18'});
   await expect(resume).toBeEnabled();
   await expect(page.getByRole('button',{name:'Unfollow',exact:true})).toHaveCount(16);
@@ -317,6 +318,27 @@ test('a stopped bulk follow shows confirmed progress and resumes only missing me
   expect(groups.map(group=>group.length)).toEqual([16,16,16,2]);
   expect(groups[2]).toEqual(groups[1]);
   expect(new Set([...groups[0]!,...groups[2]!,...groups[3]!]).size).toBe(34);
+});
+
+test('a missing follow receipt preserves uncertainty and the membership the shell can read', async ({page}) => {
+  await open(page, `
+    notesDemo.change(notesDemo.second);
+    const follow = napplet.common.follow;
+    window.requests = 0;
+    napplet.common.follow = async (...keys) => {
+      window.requests++;
+      await follow(...keys);
+      return {ok: false, error: 'publication-result-unknown'};
+    };`);
+  await page.getByRole('button', {name: 'Find people'}).click();
+  await page.getByRole('button', {name: 'Browse more packs'}).click();
+  await page.getByRole('button', {name: /Coastal walkers/}).click();
+  const all = page.getByRole('button', {name: 'Follow all 2'});
+  await all.click();
+  await expect(page.locator('#notice')).toHaveText('The shell could not confirm the follow request.');
+  await expect(page.getByRole('button', {name: 'Unfollow', exact: true})).toHaveCount(2);
+  await expect(all).toBeDisabled();
+  expect(await run(page, 'requests')).toBe(1);
 });
 
 test('a pack revision between approvals requires a fresh choice for the revised members', async ({page}) => {

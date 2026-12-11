@@ -179,7 +179,14 @@ export async function follow(keys: string[], remove = false, active = () => true
   );
   if (!active()) return;
   const result = remove ? await common.unfollow(...npubs) : await common.follow(...npubs);
-  if (!result.ok) throw Error(result.error || 'Follow change was declined.');
+  if (result.ok) return;
+  if (result.error === 'user-denied') {
+    throw Error(remove ? 'Unfollow request cancelled.' : 'Follow request cancelled.');
+  }
+  if (result.error === 'unsupported') throw Error('Following is unavailable in this shell.');
+  if (result.error === 'not-signed-in') throw Error('Sign in to change who you follow.');
+  if (result.error === 'follow-list-too-large') throw Error('Your follow list is too large for this shell to update.');
+  throw Error(remove ? 'The shell could not confirm the unfollow request.' : 'The shell could not confirm the follow request.');
 }
 type LocalWrite = { data: string };
 // Sessions that use the same account share its pending writes, including during a switch back.
