@@ -1,0 +1,290 @@
+import { bech32, hex } from "@scure/base";
+import type { NostrEvent } from "@napplet/sdk";
+
+export interface Episode {
+  id: string;
+  showId: string;
+  show: string;
+  title: string;
+  description: string;
+  audio: string;
+  mime?: string;
+  alternatives?: { url: string; mime?: string }[];
+  image?: string;
+  page?: string;
+  feed?: string;
+  itemGuid?: string;
+  published: number;
+  duration?: number;
+  transcript?: string;
+  chapters?: string;
+}
+export interface Passage {
+  time?: number;
+  text: string;
+}
+export interface Feed {
+  id: string;
+  title: string;
+  episodes: Episode[];
+}
+export const formatTime = (seconds: number) => {
+  const value = Math.max(0, Math.floor(seconds || 0));
+  const hours = Math.floor(value / 3600);
+  return (
+    (hours ? hours + ":" : "") +
+    String(Math.floor(value / 60) % 60).padStart(hours ? 2 : 1, "0") +
+    ":" +
+    String(value % 60).padStart(2, "0")
+  );
+};
+export const durationLabel = (seconds: number) =>
+  seconds < 60 ? formatTime(seconds) : Math.ceil(seconds / 60) + " min";
+export function parseTime(raw: string): number | undefined {
+  if (!/^\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?$/.test(raw.trim())) return;
+  const seconds = raw
+    .trim()
+    .replace(",", ".")
+    .split(":")
+    .reduce((n, v) => n * 60 + Number(v), 0);
+  return Number.isFinite(seconds) ? seconds : undefined;
+}
+export function https(raw?: string | null, base?: string): string | undefined {
+  if (!raw?.trim() || raw.length > 4096) return;
+  try {
+    const u = new URL(raw.trim(), base);
+    if (u.protocol === "https:" && !u.username && !u.password) return u.href;
+  } catch {
+    /* Missing or invalid publisher reference. */
+  }
+}
+const clean = (s?: string | null, limit = 240) =>
+  (s ?? "").trim().slice(0, limit);
+const child = (el: Element, key: string) =>
+  Array.from(el.children).find((c) => c.localName.toLowerCase() === key);
+const simple = (el: Element, key: string) =>
+  clean(child(el, key)?.textContent, 2048);
+function xml(raw: string) {
+  if (/<!DOCTYPE|<!ENTITY/i.test(raw))
+    throw Error("This feed declares unsupported entities.");
+  const doc = new DOMParser().parseFromString(raw, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length)
+    throw Error("This feed contains unreadable XML.");
+  return doc.documentElement;
+}
+export function parseFeed(raw: string, url: string): Feed {
+  const root = xml(raw),
+    channel = root.localName === "feed" ? root : child(root, "channel");
+  if (!channel) throw Error("Enter a public RSS or Atom feed URL.");
+  const show = clean(simple(channel, "title")) || new URL(url).hostname;
+  const feed: Feed = { id: "rss:" + url, title: show, episodes: [] };
+  const seen = new Set<string>();
+  for (const item of Array.from(channel.children)
+    .filter((c) => ["item", "entry"].includes(c.localName))
+    .slice(0, 200)) {
+    const links = Array.from(item.children);
+    const enclosures = links.filter(
+      (c) =>
+        c.localName === "enclosure" ||
+        (c.localName === "link" && c.getAttribute("rel") === "enclosure"),
+    );
+    const sources = enclosures
+      .map((c) => ({
+        url: https(c.getAttribute("url") || c.getAttribute("href"), url),
+        mime: c.getAttribute("type") || undefined,
+      }))
+      .filter((s) => s.url && (!s.mime || s.mime.startsWith("audio/")));
+    const source = sources[0];
+    if (!source?.url) continue;
+    const pageEl = links.find(
+      (c) =>
+        c.localName === "link" &&
+        ["alternate", null].includes(c.getAttribute("rel")),
+    );
+    const page = https(
+      pageEl?.getAttribute("href") || pageEl?.textContent,
+      url,
+    );
+    const guid =
+      simple(item, "guid") || simple(item, "id") || page || source.url;
+    const id = JSON.stringify([feed.id, guid]);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const art = child(item, "image") || child(channel, "image");
+    feed.episodes.push({
+      id,
+      showId: feed.id,
+      show,
+      title: clean(simple(item, "title")) || "Untitled episode",
+      audio: source.url,
+      mime: source.mime,
+      alternatives: sources
+        .slice(1)
+        .flatMap((s) => (s.url ? [{ url: s.url, mime: s.mime }] : [])),
+      feed: url,
+      itemGuid: simple(item, "guid") || undefined,
+      page,
+      image: https(
+        art?.getAttribute("href") || (art && simple(art, "url")),
+        url,
+      ),
+      description: clean(
+        simple(item, "description") || simple(item, "summary"),
+        1500,
+      )
+        .replace(/<[^>]*>/g, " ")
+        .replace(/\s+/g, " "),
+      published: Math.floor(
+        (Date.parse(simple(item, "pubdate") || simple(item, "published")) ||
+          0) / 1000,
+      ),
+      duration: parseTime(simple(item, "duration")),
+      chapters: https(child(item, "chapters")?.getAttribute("url"), url),
+      transcript: https(child(item, "transcript")?.getAttribute("url"), url),
+    });
+  }
+  return feed;
+}
+export function nostrEpisodes(
+  events: NostrEvent[],
+  shows: NostrEvent[],
+): Episode[] {
+  const label = (ev: NostrEvent, key: string) =>
+    clean(ev.tags.find((t) => t[0] === key)?.[1], 2048);
+  const names = new Map<string, NostrEvent>();
+  for (const s of [...shows]
+    .filter((s) => s.kind === 10154)
+    .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id)))
+    if (!names.has(s.pubkey)) names.set(s.pubkey, s);
+  const seen = new Set<string>();
+  const result: Episode[] = [];
+  for (const ev of [...events].sort(
+    (a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id),
+  )) {
+    if (
+      ev.kind !== 54 ||
+      !/^[a-f0-9]{64}$/.test(ev.id) ||
+      !/^[a-f0-9]{64}$/.test(ev.pubkey) ||
+      seen.has(ev.id)
+    )
+      continue;
+    const sources = ev.tags
+      .filter((t) => t[0] === "audio")
+      .flatMap((t) => {
+        const url = https(t[1]);
+        return url ? [{ url, mime: t[2] || undefined }] : [];
+      });
+    const source = sources[0];
+    if (!source) continue;
+    const show = names.get(ev.pubkey);
+    seen.add(ev.id);
+    result.push({
+      id: "nostr:" + ev.id,
+      showId: "nostr:" + ev.pubkey,
+      show: (show && label(show, "title")) || "Nostr podcast",
+      title: clean(label(ev, "title")) || "Untitled episode",
+      audio: source.url,
+      mime: source.mime,
+      alternatives: sources.slice(1),
+      image: https(label(ev, "image") || (show && label(show, "image"))),
+      description: clean(label(ev, "description") || ev.content, 1500),
+      published: ev.created_at,
+      duration: parseTime(label(ev, "duration")),
+      chapters: https(label(ev, "chapters")),
+      transcript: https(label(ev, "transcript")),
+    });
+  }
+  return result;
+}
+export function shareRef(ep: Episode): string | undefined {
+  if (/^nostr:[a-f0-9]{64}$/.test(ep.id))
+    return (
+      "nostr:" +
+      bech32.encode("note", bech32.toWords(hex.decode(ep.id.slice(6))))
+    );
+  if (
+    !ep.page ||
+    !ep.feed ||
+    ep.page === ep.audio ||
+    ep.page === ep.feed ||
+    ep.alternatives?.some((a) => a.url === ep.page)
+  )
+    return;
+  for (const candidate of [ep.feed, ep.page]) {
+    const safe = https(candidate);
+    if (!safe) return;
+    const link = new URL(safe);
+    let path: string;
+    try {
+      path = decodeURIComponent(link.pathname);
+    } catch {
+      return;
+    }
+    if (
+      link.search ||
+      link.hash ||
+      /(?:token|secret|private|member|patreon|premium|signed|auth|passkey|access.key)/i.test(
+        link.hostname + path,
+      ) ||
+      /(?:[a-f\d]{24,}|[a-zA-Z\d_-]{35,})/.test(path)
+    )
+      return;
+  }
+  return ep.page;
+}
+export function publicReferenceTags(ep: Episode): string[][] {
+  if (
+    !shareRef(ep) ||
+    !ep.itemGuid ||
+    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ep.itemGuid)
+  )
+    return [];
+  return [
+    ["i", "podcast:item:guid:" + ep.itemGuid],
+    ["k", "podcast:item:guid"],
+  ];
+}
+export function parsePassages(
+  raw: string,
+  kind: "chapters" | "transcript",
+): Passage[] {
+  if (kind === "chapters") {
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data.chapters))
+      throw Error("This chapter list is unreadable.");
+    return data.chapters
+      .slice(0, 1000)
+      .filter(
+        (c: any) =>
+          c &&
+          Number.isFinite(c.startTime) &&
+          c.startTime >= 0 &&
+          typeof c.title === "string",
+      )
+      .map((c: any) => ({ time: c.startTime, text: clean(c.title) }))
+      .sort((a: Passage, b: Passage) => a.time! - b.time!);
+  }
+  const lines = raw
+    .replaceAll("\r", "")
+    .trim()
+    .split(/\n\s*\n/)
+    .slice(0, 5000);
+  const cues: Passage[] = [];
+  for (const block of lines) {
+    const parts = block.split("\n"),
+      idx = parts.findIndex((line) => line.includes("-->"));
+    if (idx < 0) continue;
+    const time = parseTime(parts[idx]!.split("-->")[0]!.trim());
+    const text = parts
+      .slice(idx + 1)
+      .join(" ")
+      .replace(/<[^>]*>/g, "")
+      .trim();
+    if (time !== undefined && text)
+      cues.push({ time, text: clean(text, 2400) });
+  }
+  if (cues.length) return cues;
+  if (/^WEBVTT|-->/i.test(raw.trim()) || /^\s*</.test(raw))
+    throw Error("This transcript format is unavailable.");
+  return lines.filter(Boolean).map((text) => ({ text: clean(text, 3000) }));
+}

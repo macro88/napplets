@@ -1,3 +1,4 @@
+import { installPodcastHost } from "./podcast-host.js";
 import { installProfileHost, samplePhotos } from "./profile-host.js";
 
 import { installShortwaveHost } from "./shortwave-host.js";
@@ -52,7 +53,7 @@ async function launch(frame) {
   const events = await sample.json();
   const profile = frame.dataset.preview === "profile";
   if (profile) Object.assign(events.resources, await samplePhotos());
-  const previewHost = profile ? installProfileHost : frame.dataset.preview === "nearby-group-chat" ? installShortwaveHost : installDiscoveryHost;
+  const previewHost = frame.dataset.preview === "podcast" ? installPodcastHost : profile ? installProfileHost : frame.dataset.preview === "nearby-group-chat" ? installShortwaveHost : installDiscoveryHost;
   const setup =
     "(" +
     previewHost.toString() +
