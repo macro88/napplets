@@ -508,7 +508,18 @@ test('signed-out trace and return to a selected account', async ({ page }) => {
   await page.getByLabel('Open a public note').fill(id);
   await page.getByRole('button', {name: 'Open note', exact: true}).click();
   await expect(page.locator('#content article').first()).toHaveAttribute('data-note',id);
-  await page.locator('#content article').first().getByRole('button',{name: 'Reply', exact:true}).click();
+  const reply = page.locator('#content article').first().getByRole('button', {name: 'Reply', exact: true});
+  for (const scale of ['100%', '200%']) {
+    const style = await page.addStyleTag({content: ':root { font-size: ' + scale + '; }'});
+    const lines = await reply.evaluate(button => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+    await style.evaluate(node => node.remove());
+  }
+  await reply.click();
   await expect(page.getByRole('status')).toContainText('Select a Nostr account');
   await expect(page.locator('textarea')).toHaveCount(0);
   await page.locator('#back').click();

@@ -210,7 +210,7 @@ button:disabled {
 }
 .actions button,
 #bookmarks {
-  width: 44px;
+  min-width: 44px;
   display: grid;
   place-items: center;
 }
