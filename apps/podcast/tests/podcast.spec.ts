@@ -1,0 +1,347 @@
+import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { podcastSample } from "../../../gallery/podcast-sample.mjs";
+import { installPodcastHost } from "../../../gallery/podcast-host.js";
+import traces from "./model-traces.json" with { type: "json" };
+
+const html = readFileSync(
+  new URL("../dist/index.html", import.meta.url),
+  "utf8",
+);
+const manifest = JSON.parse(
+  readFileSync(
+    new URL("../dist/.nip5a-manifest.json", import.meta.url),
+    "utf8",
+  ),
+);
+const data = await podcastSample();
+const A = "The harbour after dark",
+  B = "A city tuned by ear",
+  C = "What clay remembers";
+async function open(page: Page, setup = "", saved: string | null = null) {
+  const script =
+    "(" +
+    installPodcastHost.toString() +
+    ")(" +
+    JSON.stringify(data).replaceAll("<", "\\u003c") +
+    ");" +
+    (saved
+      ? 'window.napplet.storage.setItem("podcast.library.v1",' +
+        JSON.stringify(saved).replaceAll("<", "\\u003c") +
+        ");"
+      : "") +
+    setup;
+  const inside = html.replace(
+    "<head>",
+    () =>
+      '<head><meta http-equiv="Content-Security-Policy" content="default-src ' +
+      "'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; form-action 'none'" +
+      '"><script>' +
+      script +
+      "</script>",
+  );
+  await page.setContent(
+    '<iframe title="Podcast" sandbox="allow-scripts" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>',
+  );
+  await page.locator("iframe").evaluate((el: HTMLIFrameElement, src) => {
+    el.srcdoc = src;
+  }, inside);
+  return page.frameLocator("iframe");
+}
+const controlled = `
+ const media=window.napplet.media;let n=0,cur,st=new Map(),caps=new Map(),ends=new Map();
+ window.commands=[];window.opens=[];
+ media.createSession=async opts=>{cur="s"+ ++n;window.opens.push(opts);return {sessionId:cur,owner:"shell"}};
+ media.onState=(id,fn)=>{st.set(id,fn);return {close(){st.delete(id)}}};
+ media.onCapabilities=(id,fn)=>{caps.set(id,fn);fn(["play","pause","seek","stop"]);return {close(){caps.delete(id)}}};
+ media.onEnded=(id,fn)=>{ends.set(id,fn);return {close(){ends.delete(id)}}};
+ media.sendCommand=(id,action,value)=>{window.commands.push({id,action,value});if(action==="play" || action==="seek")st.get(id)?.({status:"playing",position:action==="seek"?value:0,duration:4700});if(action==="pause")st.get(id)?.({status:"paused",duration:4700})};
+ media.destroySession=(id)=>ends.get(id)?.({sessionId:id,reason:"destroyed"});
+ window.tick=(position)=>st.get(cur)?.({status:"playing",position,duration:4700});
+ window.finish=()=>st.get(cur)?.({status:"stopped",position:4700,duration:4700,reason:"ended"});
+ window.retire=(reason)=>ends.get(cur)?.({sessionId:cur,reason});
+`;
+test("the unsigned manifest addresses the exact standalone guest", () => {
+  expect(manifest.sig).toBeUndefined();
+  expect(manifest.tags).toContainEqual([
+    "x",
+    createHash("sha256").update(html).digest("hex"),
+  ]);
+  expect(
+    manifest.tags
+      .filter((t) => t[0] === "R")
+      .map((t) => t[1])
+      .sort(),
+  ).toEqual(["media", "storage"]);
+  expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+rel="stylesheet"/i);
+});
+test("a discovery completes, resumes A at 20 minutes then moves through the edited queue", async ({
+  page,
+}) => {
+  const f = await open(page, controlled);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  const body = f.locator("body");
+  await body.evaluate(() => window.tick(1200));
+  await f.getByRole("button", { name: "Home", exact: true }).click();
+  await f.getByRole("button", { name: "Open " + C, exact: true }).click();
+  await f.getByRole("button", { name: "Add last", exact: true }).click();
+  await f.getByRole("button", { name: "Home", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + B, exact: true }).click();
+  await f.getByRole("button", { name: "Open queue", exact: true }).click();
+  await expect(
+    f.getByRole("button", { name: "Resume at 20:00", exact: true }),
+  ).toBeVisible();
+  await body.evaluate(() => window.finish());
+  await expect
+    .poll(() => body.evaluate(() => window.opens.at(-1).metadata.title))
+    .toBe(A);
+  await expect
+    .poll(() =>
+      body.evaluate(() =>
+        window.commands.some((c) => c.action === "seek" && c.value === 1200),
+      ),
+    )
+    .toBe(true);
+  await body.evaluate(() => window.finish());
+  await expect
+    .poll(() => body.evaluate(() => window.opens.at(-1).metadata.title))
+    .toBe(C);
+});
+test("private moment restores after relaunch and explicit public sharing distinguishes refusal and success", async ({
+  page,
+}) => {
+  let f = await open(page, controlled);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.locator("body").evaluate(() => window.tick(1122));
+  await f.getByRole("button", { name: "Bookmark this moment" }).click();
+  await expect(f.getByRole("status")).toHaveText("Saved at 18:42");
+  const snap = await f
+    .locator("body")
+    .evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  f = await open(page, controlled, snap);
+  await f.getByRole("button", { name: "Library", exact: true }).click();
+  await f.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  await f.getByRole("button", { name: "Play at 18:42" }).click();
+  await f.getByRole("button", { name: "Share moment", exact: true }).click();
+  await expect(f.getByText(/Start at 18:42/)).toBeVisible();
+  await f.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(f.getByRole("heading", { name: "Now playing" })).toBeVisible();
+  await f.getByRole("button", { name: "Share moment", exact: true }).click();
+  await f.getByRole("button", { name: "Review post in shell" }).click();
+  await expect(f.getByRole("status")).toContainText("declined");
+  await f.locator("body").evaluate((_el, result) => {
+    window.napplet.outbox.publish = async (event) => ({
+      ...result,
+      event: { ...result.event, ...event },
+    });
+  }, traces.published);
+  await f.getByRole("button", { name: "Review post in shell" }).click();
+  await expect(f.getByRole("status")).toContainText("shared");
+});
+test("public RSS, chapter navigation, timed search and refused feed recovery", async ({
+  page,
+}) => {
+  const f = await open(page, controlled);
+  await f.getByRole("button", { name: "Add RSS feed", exact: true }).click();
+  await f
+    .getByLabel("Public feed URL")
+    .fill("https://fieldnotes.example/no.xml");
+  await f.getByRole("button", { name: "Preview feed" }).click();
+  await expect(f.getByText(/Could not read this public feed/)).toBeVisible();
+  await f
+    .getByLabel("Public feed URL")
+    .fill("https://fieldnotes.example/feed.xml");
+  await f.getByRole("button", { name: "Preview feed" }).click();
+  await expect(
+    f.getByRole("heading", { name: "Harbour Sound Journal" }),
+  ).toBeVisible();
+  await f.getByRole("button", { name: "Follow show", exact: true }).click();
+  await f.getByRole("button", { name: "Open The last crossing" }).click();
+  await f.getByRole("button", { name: "Transcript", exact: true }).click();
+  await f.getByLabel("Find a phrase").fill("higher");
+  await expect(f.getByText("A higher horn answers the first.")).toBeVisible();
+  await f.getByRole("button", { name: "Play from 0:08" }).click();
+  await f.getByRole("button", { name: "Chapters", exact: true }).click();
+  await expect(f.getByText("Between two shores")).toBeVisible();
+});
+test("a destroyed session does not complete an episode and missing download support stays explicit", async ({
+  page,
+}) => {
+  const f = await open(page, controlled);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f
+    .locator("body")
+    .evaluate((_el, reason) => window.retire(reason), traces.retirement.reason);
+  await expect
+    .poll(() => f.locator("body").evaluate(() => window.opens.length))
+    .toBe(1);
+  await f.getByRole("button", { name: "Back", exact: true }).click();
+  await f.getByRole("button", { name: "Library", exact: true }).click();
+  await f.getByRole("button", { name: "Downloads", exact: true }).click();
+  await f.getByLabel("Download my queue on Wi-Fi").check();
+  await expect(
+    f.getByText(/no durable episode-download service/),
+  ).toBeVisible();
+  await expect
+    .poll(() =>
+      f
+        .locator("body")
+        .evaluate(
+          async () =>
+            JSON.parse(
+              await window.napplet.storage.getItem("podcast.library.v1"),
+            ).wifi,
+        ),
+    )
+    .toBe(true);
+});
+test("real gallery audio decodes, advances and responds to pause", async ({
+  page,
+}) => {
+  const f = await open(page);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  const fallback = f.getByLabel("Gallery audio player");
+  if (await fallback.isVisible())
+    await fallback.evaluate((el: HTMLAudioElement) => el.play());
+  await expect(f.locator("[data-position]").first()).not.toHaveText("0:00", {
+    timeout: 10000,
+  });
+  await f.getByRole("button", { name: "Pause", exact: true }).first().click();
+  await expect(f.locator(".playerState")).toHaveText("Paused");
+});
+test("all four planned sizes expose a working primary control without horizontal overflow", async ({
+  page,
+}) => {
+  const f = await open(page, controlled);
+  for (const [width, height] of [
+    [200, 160],
+    [320, 560],
+    [900, 600],
+    [2400, 1200],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(f.locator("button:visible").first()).toBeVisible();
+    expect(
+      await f.locator("body").evaluate((el) => el.scrollWidth <= innerWidth),
+    ).toBe(true);
+  }
+});
+
+test("a mixed queue survives relaunch and can be reordered with the relay offline", async ({
+  page,
+}) => {
+  let f = await open(page, controlled);
+  await f.getByRole("button", { name: "Open " + C }).click();
+  await f.getByRole("button", { name: "Add last" }).click();
+  await f.getByRole("button", { name: "Home", exact: true }).click();
+  await f.getByRole("button", { name: "Add RSS feed" }).click();
+  await f
+    .getByLabel("Public feed URL")
+    .fill("https://fieldnotes.example/feed.xml");
+  await f.getByLabel("Public feed URL").press("Enter");
+  await f.getByRole("button", { name: "Open The last crossing" }).click();
+  await f.getByRole("button", { name: "Add last" }).click();
+  const snapshot = await f
+    .locator("body")
+    .evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  f = await open(page, controlled + ";delete window.napplet.outbox;", snapshot);
+  await f.getByRole("button", { name: "Queue", exact: true }).click();
+  const list = f.locator("[data-main] .rowTitle");
+  await expect(list).toHaveText([C, "The last crossing"]);
+  await f.getByRole("button", { name: "Move The last crossing up" }).click();
+  await expect(list).toHaveText(["The last crossing", C]);
+  await f
+    .getByRole("button", { name: "Play The last crossing", exact: true })
+    .click();
+  await expect(f.locator(".episodeTitle")).toHaveText("The last crossing");
+});
+
+test("a failed library write or refused source keeps the original episode and its position", async ({
+  page,
+}) => {
+  const f = await open(page, controlled);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  const body = f.locator("body");
+  await body.evaluate(() => window.tick(1142));
+  await f.getByRole("button", { name: "Home", exact: true }).click();
+  await body.evaluate(() => {
+    window.originalWrite = window.napplet.storage.setItem;
+    window.napplet.storage.setItem = async () => {
+      throw Error("Storage quota exceeded.");
+    };
+  });
+  await f.getByRole("button", { name: "Play " + B, exact: true }).click();
+  await expect(f.getByRole("status")).toContainText("quota");
+  expect(await body.evaluate(() => window.opens.length)).toBe(1);
+  await body.evaluate(() => {
+    window.napplet.storage.setItem = window.originalWrite;
+    window.napplet.media.createSession = async () => ({
+      error: "Source refused.",
+    });
+  });
+  await f.getByRole("button", { name: "Play " + B, exact: true }).click();
+  await expect(f.getByRole("status")).toContainText("Source refused");
+  const saved = await body.evaluate(async () =>
+    JSON.parse(await window.napplet.storage.getItem("podcast.library.v1")),
+  );
+  expect(saved.episodes[saved.current].title).toBe(A);
+  expect(saved.positions[saved.current]).toBe(1142);
+  expect(saved.returning).toBe(null);
+});
+
+test("native Play approval and a non-seekable stream preserve the recorded resume point", async ({
+  page,
+}) => {
+  let f = await open(page, controlled);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.locator("body").evaluate(() => window.tick(3722));
+  const snapshot = await f
+    .locator("body")
+    .evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  f = await open(
+    page,
+    controlled + "media.onCapabilities=(id,fn)=>{fn([]);return {close(){}}};",
+    snapshot,
+  );
+  await f
+    .getByRole("button", { name: "Resume at 1:02:02", exact: true })
+    .click();
+  await expect(f.getByText(/Use Play on the shell player/)).toBeVisible();
+  await f.locator("body").evaluate(() => window.tick(2));
+  await expect(f.locator(".times [data-position]")).toHaveText("0:02");
+  await expect(f.getByText(/Saved position 1:02:02/)).toBeVisible();
+  await expect(f.getByRole("slider")).toBeDisabled();
+  expect(await f.locator("body").evaluate(() => window.commands)).toEqual([]);
+});
+
+test("publisher markup stays readable text and an uncertain delivery cannot be retried on the same draft", async ({
+  page,
+}) => {
+  const f = await open(
+    page,
+    controlled +
+      `
+    const query = window.napplet.outbox.query;
+    window.napplet.outbox.query = async (...args) => {
+      const result = await query(...args);
+      for (const {event} of result.events) {
+        if (event.kind === 54) event.tags.find(t => t[0] === "title")[1] = "A <em>literal</em> title";
+      }
+      return result;
+    };
+    window.napplet.outbox.publish = async () => ({ok:false,error:"relay response timed out"});
+  `,
+  );
+  await expect(
+    f.getByRole("heading", { name: "A <em>literal</em> title", exact: true }),
+  ).toBeVisible();
+  await expect(f.locator(".feature em")).toHaveCount(0);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Share moment", exact: true }).click();
+  await f.getByRole("button", { name: "Review post in shell" }).click();
+  await expect(f.getByRole("status")).toContainText("unconfirmed");
+  await expect(
+    f.getByRole("button", { name: "Review post in shell" }),
+  ).toBeDisabled();
+});
