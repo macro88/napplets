@@ -425,3 +425,16 @@ test('cached text opens before a delayed follow lookup resolves', async ({page})
   await expect(origin).toBeFocused();
   await run(page,'resumeFollows()');
 });
+
+
+test('the header wraps within a phone screen at an enlarged root text size', async ({page}) => {
+  await open(page);
+  await expect(page.locator('#stream article').first()).toBeVisible();
+  await page.addStyleTag({content: ':root { font-size: 53px !important; }'});
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', {name:'New note',exact:true}).click();
+  await page.locator('textarea').fill('A note at large type');
+  await expect(page.getByRole('button', {name:'Post',exact:true})).toBeEnabled();
+  await page.locator('#back').click();
+  await expect(page.getByRole('heading', {name:'Following'})).toBeVisible();
+});

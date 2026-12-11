@@ -83,6 +83,8 @@ button:disabled {
 }
 .bar {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 5px;
   padding: 6px 12px;
@@ -100,6 +102,10 @@ button:disabled {
 }
 .bar h2 {
   margin-inline: auto;
+}
+.bar > * {
+  min-width: 0;
+  max-width: 100%;
 }
 #arrival {
   min-height: 46px;
