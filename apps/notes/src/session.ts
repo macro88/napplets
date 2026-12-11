@@ -9,14 +9,13 @@ import {
 } from '@napplet/sdk';
 import { capturePosition, returnToPosition, type Position } from './navigation.js';
 import { threadParent } from './thread-parent.js';
+import { PackDirectory } from './pack-directory.js';
 import { NotePlayback } from './playback.js';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Sources, SavedState, batches, follow } from './gateway.js';
 import {
   feedRows,
-  featured,
   members,
-  newestPacks,
   packTitle,
   replyTags,
   references,
@@ -81,8 +80,7 @@ export class Session {
   private saveTimer?: number;
   private busy = new Set<string>();
   private reacted = new Map<string, string>();
-  private packs: NostrEvent[] = [];
-  private browsing = false;
+  private directory = new PackDirectory();
   private drafts = new Map<string, string>();
   private uncertain = new Map<string, Pending>();
   private store: SavedState;
@@ -762,7 +760,7 @@ export class Session {
         if (this.account && author !== this.account && runtimeHasDomain('common')) {
           const followed = this.follows.has(author);
           content.append(btn(followed ? 'Unfollow' : 'Follow', () => void this.action('follow', async () => {
-            await follow([author], followed);
+            await follow([author], followed, active);
             if (!active()) return;
             await this.refresh();
             if (active()) await this.open(route);
@@ -825,7 +823,7 @@ export class Session {
         return;
       }
       if (route.page === 'people') {
-        await this.people(active);
+        this.directory.show(content, this.source, active, id => void this.open({page: 'pack', id}));
         return;
       }
       if (route.page === 'pack') {
@@ -1064,140 +1062,97 @@ export class Session {
       });
     };
   }
-  private async people(active: () => boolean) {
-    const curated = await Promise.all(
-      featured.map(
-        async (p) =>
-          (
-            await this.source.query(
-              [
-                {
-                  kinds: [39089],
-                  authors: [p.author],
-                  '#d': [p.identifier],
-                  limit: 1,
-                },
-              ],
-              [p.author],
-            ).catch(() => ({ rows: [] }))
-          ).rows,
-      ),
-    );
-    const other = this.browsing
-      ? (await this.source.query([{ kinds: [39089], limit: 80 }])).rows
-      : [];
-    if (!active()) return;
-    const first = newestPacks(curated.flat()),
-      keys = new Set(first.map((e) => e.pubkey + ':' + tag(e, 'd')));
-    const rest = newestPacks(other).filter(
-      (e) => !keys.has(e.pubkey + ':' + tag(e, 'd')),
-    );
-    this.packs = [...first, ...rest];
-    await this.source.profiles(this.packs.map((e) => e.pubkey));
-    if (!active()) return;
-    const link = (e: NostrEvent) =>
-      btn(
-        packTitle(e) +
-          ' · ' +
-          members(e).length +
-          ' people · ' +
-          this.source.name(e.pubkey),
-        () => void this.open({ page: 'pack', id: e.id }),
-        'pack',
-      );
-    content.replaceChildren(
-      el('h3', 'packs-title', 'Featured packs'),
-      ...first.map(link),
-    );
-    if (!first.length)
-      content.append(state('Featured packs are unavailable on your relays.'));
-    content.append(
-      btn(
-        'Browse more packs',
-        () => {
-          this.browsing = true;
-          void this.open({ page: 'people' });
-        },
-        'pack',
-      ),
-    );
-    if (this.browsing) content.append(...rest.map(link));
-    if (this.browsing && !rest.length)
-      content.append(state('No more packs found on your relays.'));
-  }
   private async pack(id: string, active: () => boolean) {
-    const e =
-      this.packs.find((e) => e.id === id) ?? (await this.source.get(id));
-    if (!e || !active()) return;
+    const e = this.directory.get(id) ?? await this.source.get(id);
+    if (!active()) return;
+    if (e?.kind !== 39089) {
+      content.replaceChildren(state('This pack is unavailable.', btn('Retry', () => void this.open({page: 'pack', id}))));
+      return;
+    }
     const keys = members(e);
     await this.source.profiles(keys);
     if (!active()) return;
-    const add = async (selected: string[]) =>
-      this.action('follow', async () => {
-        if (!runtimeHasDomain('common'))
-          throw Error('Following is unavailable in this shell.');
-        const latest = newestPacks(
-          (
-            await this.source.query(
-              [
-                {
-                  kinds: [39089],
-                  authors: [e.pubkey],
-                  '#d': [tag(e, 'd')],
-                  limit: 1,
-                },
-              ],
-              [e.pubkey],
-            )
-          ).rows,
-        )[0];
+    let following = new Set(this.follows);
+    let working = false, showProgress = false, interrupted = false;
+    const progress = el('p', 'packs-title');
+    progress.setAttribute('role', 'status');
+    const memberActions = new Map<string, HTMLButtonElement>();
+    const all = btn('Follow all ' + keys.length, () => void change(keys, false, true), 'primary');
+    const paint = () => {
+      const count = keys.filter(key => following.has(key)).length;
+      const missing = keys.length - count;
+      all.textContent = interrupted && count && missing ? 'Follow remaining ' + missing : 'Follow all ' + keys.length;
+      all.setAttribute('aria-disabled', String(working || !missing));
+      progress.hidden = !showProgress;
+      if (showProgress) progress.textContent = 'Following ' + count + ' of ' + keys.length + ' people.';
+      for (const [key, button] of memberActions) {
+        button.textContent = following.has(key) ? 'Unfollow' : 'Follow';
+        button.setAttribute('aria-disabled', String(working));
+      }
+    };
+    const change = (selected: string[], remove = false, bulk = false) => this.action('follow', async () => {
+      if (working || !active() || (bulk && selected.every(k => following.has(k)))) return;
+      if (!runtimeHasDomain('common')) throw Error('Following is unavailable in this shell.');
+      working = true;
+      showProgress = bulk && keys.length > 1;
+      let attempted = false;
+      let replacement: NostrEvent | undefined;
+      paint();
+      try {
+        following = new Set(await identity.getFollows());
         if (!active()) return;
-        if (!latest) throw Error('Could not verify current pack members.');
-        if (latest.id !== e.id) {
-          this.packs = [latest, ...this.packs.filter((p) => p.id !== e.id)];
-          this.notice('Pack updated. Review its members.');
-          await this.open({ page: 'pack', id: latest.id });
-          return;
-        }
-        try {
-          for (const group of batches(
-            selected.filter((k) => !this.follows.has(k)),
-            16,
-          )) {
+        paint();
+        const targets = selected.filter(k => following.has(k) === remove);
+        for (const group of batches(targets, 16)) {
+          if (!active()) return;
+          if (!remove) {
+            const latest = await this.directory.current(this.source, e);
             if (!active()) return;
-            await follow(group);
-
+            if (latest.id !== e.id) { replacement = latest; break; }
           }
-        } finally {
-          if (active()) {
-            await this.refresh();
-            if (active()) await this.open({ page: 'pack', id: e.id });
+          attempted = true;
+          await follow(group, remove, active);
+          if (!active()) return;
+          for (const key of group) {
+            if (remove) following.delete(key);
+            else following.add(key);
           }
+          this.follows = new Set(following);
+          paint();
         }
-      });
-    content.replaceChildren(
-      el('h3', 'packs-title', packTitle(e)),
-      el('p', 'packs-title', 'Curated by ' + this.source.name(e.pubkey)),
-    );
-    const all = btn(
-      'Follow all ' + keys.length,
-      () => void add(keys),
-      'primary',
-    );
-    all.disabled = keys.every((k) => this.follows.has(k));
-    content.append(all);
+        interrupted = false;
+      } catch (err) {
+        if (!active()) return;
+        if (attempted) {
+          const observed = await identity.getFollows().catch(() => undefined);
+          if (!active()) return;
+          if (observed) following = new Set(observed);
+          interrupted = bulk;
+        }
+        throw err;
+      } finally {
+        if (attempted && this.live) await this.refresh();
+        working = false;
+        if (active() && replacement) {
+          this.directory.remember([replacement]);
+          this.notice('Pack updated. Review its members.');
+          // Back should leave the pack, including after its curator revises it.
+          this.route = {page:'pack', id:replacement.id};
+          await this.open(this.route);
+        } else if (active()) paint();
+      }
+    });
+    content.replaceChildren(el('h3', 'packs-title', packTitle(e)),
+      el('p', 'packs-title', 'Curated by ' + this.source.name(e.pubkey)), all, progress);
     for (const key of keys) {
       const line = el('div', 'person');
-      const profile = btn(this.source.name(key), () => void this.open({page: 'profile', id: key}), 'person-name');
-      const remove = () => void this.action('follow', async () => {
-        await follow([key], true);
-        if (!active()) return;
-        await this.refresh();
-        if (active()) await this.open({page: 'pack', id});
-      });
-      line.append(profile, this.follows.has(key) ? btn('Unfollow', remove) : btn('Follow', () => void add([key])));
+      const profile = btn(this.source.name(key), () => void this.open({page:'profile', id:key}), 'person-name');
+      const action = btn('', () => void change([key], following.has(key)));
+      memberActions.set(key, action);
+      line.append(profile, action);
       content.append(line);
     }
+    paint();
   }
   stop() {
     this.playback.close();

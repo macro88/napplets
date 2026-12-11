@@ -210,6 +210,145 @@ test('like, accessible emoji picker and standalone new note', async ({
     ),
   ).toEqual([]);
 });
+
+test('browsing keeps featured packs usable through failed and incomplete relay reads', async ({page}) => {
+  await open(page, `
+    notesDemo.change(notesDemo.second);
+    const query = napplet.outbox.query;
+    let attempts = 0;
+    napplet.outbox.query = async (filters, options) => {
+      if (!filters.some(f => f.kinds?.includes(39089) && !f.authors)) return query(filters, options);
+      if (++attempts === 1) return new Promise((_, reject) => { window.failBrowse = () => reject(Error('Offline')); });
+      if (attempts === 2) return {events: [], incomplete: true};
+      return query(filters, options);
+    };`);
+  await page.getByRole('button', {name:'Find people'}).click();
+  const photo = page.getByRole('button', {name:/Photography/});
+  await expect(photo).toBeVisible();
+  await page.getByRole('button', {name:'Browse more packs'}).click();
+  await expect(photo).toBeVisible();
+  await run(page, 'failBrowse()');
+  await expect(page.getByText('Some relay packs could not be loaded.')).toBeVisible();
+  await expect(photo).toBeEnabled();
+  await page.getByRole('button', {name:'Retry relay packs'}).click();
+  await expect(page.getByRole('button', {name:'Retry relay packs'})).toBeEnabled();
+  await expect(page.getByText('No more packs found on your relays.')).toHaveCount(0);
+  await page.getByRole('button', {name:'Retry relay packs'}).click();
+  await expect(page.getByRole('button',{name:/Coastal walkers/})).toBeVisible();
+  await expect(photo).toHaveCount(1);
+  await expect(page.getByRole('button', {name:'Retry relay packs'})).toHaveCount(0);
+  await expect(page.getByRole('button', {name:/Coastal walkers/})).toBeFocused();
+});
+
+test('a featured pack found during relay browsing uses its newest known membership once', async ({page}) => {
+  await open(page, `
+    notesDemo.change(notesDemo.second);
+    const query = napplet.outbox.query;
+    const old = notesDemo.events.find(e => e.kind === 39089 && e.tags.some(t=>t[1]==='Photography'));
+    const latest = notesDemo.emit(old.pubkey, 39089, '', [
+      old.tags.find(t => t[0]==='d'), ['title','Night photography'], ['p',notesDemo.lee]
+    ], old.created_at + 1);
+    napplet.outbox.query = async (filters, options) => {
+      if (filters.some(f => f.kinds?.includes(39089) && f.authors?.includes(old.pubkey)))
+        return {events:[{event:old}], incomplete:true};
+      return query(filters, options);
+    };`);
+  await page.getByRole('button', {name:'Find people'}).click();
+  await expect(page.getByRole('button',{name:/Photography/})).toBeVisible();
+  await page.getByRole('button', {name:'Browse more packs'}).click();
+  const revised=page.getByRole('button',{name:/Night photography · 1 person ·/});
+  await expect(revised).toHaveCount(1);
+  await expect(page.getByRole('button',{name:/^Photography/})).toHaveCount(0);
+  const sequence=await page.locator('#content button').allTextContents();
+  expect(sequence.indexOf(await revised.innerText())).toBeLessThan(sequence.indexOf('Browse more packs'));
+  await revised.click();
+  await page.getByRole('button',{name:'Follow all 1'}).click();
+  await expect(page.locator('#notice')).toHaveText('Could not verify current pack members.');
+  expect(await run(page, 'napplet.identity.getFollows()')).toEqual([]);
+});
+
+test('a complete relay search can be empty while the featured packs remain available', async ({page}) => {
+  await open(page, `
+    notesDemo.change(notesDemo.second);
+    const query = napplet.outbox.query;
+    napplet.outbox.query = (filters, options) =>
+      filters.some(f => f.kinds?.includes(39089) && !f.authors)
+        ? Promise.resolve({events: []})
+        : query(filters, options);`);
+  await page.getByRole('button', {name: 'Find people'}).click();
+  const browse = page.getByRole('button', {name: 'Browse more packs'});
+  const empty = page.getByText('No more packs found on your relays.');
+  await browse.click();
+  await expect(empty).toBeVisible();
+  await expect(browse).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', {name: 'Retry relay packs'})).toHaveCount(0);
+  await browse.click();
+  await expect(empty).toBeHidden();
+  await expect(browse).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', {name: /Photography/}).click();
+  await expect(page.getByRole('heading', {name: 'Photography'})).toBeVisible();
+});
+
+test('a stopped bulk follow shows confirmed progress and resumes only missing members', async ({page}) => {
+  await open(page, `
+    notesDemo.change(notesDemo.second);
+    const ids = Array.from({length:34}, (_, i) => (10000+i).toString(16).padStart(64, '0'));
+    notesDemo.emit(notesDemo.robin, 39089, '', [['d','climbers'],['title','Climbers'],...ids.map(id=>['p',id]),['p',ids[0]]]);
+    const follow = napplet.common.follow;
+    window.groups = [];
+    napplet.common.follow = async (...keys) => {
+      groups.push(keys);
+      if (groups.length === 2) return new Promise(resolve=>{window.stopBatch=()=>resolve({ok:false,error:'user-denied'});});
+      return follow(...keys);
+    };`);
+  await page.getByRole('button',{name:'Find people'}).click();
+  await page.getByRole('button',{name:'Browse more packs'}).click();
+  await page.getByRole('button',{name:/Climbers · 34 people/}).click();
+  await page.getByRole('button',{name:'Follow all 34'}).click();
+  await expect.poll(() => run(page, 'typeof stopBatch')).toBe('function');
+  await expect(page.locator('#content [role=status]')).toContainText('Following 16 of 34');
+  await run(page,'stopBatch()');
+  const resume=page.getByRole('button',{name:'Follow remaining 18'});
+  await expect(resume).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Unfollow',exact:true})).toHaveCount(16);
+  await resume.click();
+  await expect(page.getByRole('button',{name:'Unfollow',exact:true})).toHaveCount(34);
+  const groups: string[][]=await run(page,'groups');
+  expect(groups.map(group=>group.length)).toEqual([16,16,16,2]);
+  expect(groups[2]).toEqual(groups[1]);
+  expect(new Set([...groups[0]!,...groups[2]!,...groups[3]!]).size).toBe(34);
+});
+
+test('a pack revision between approvals requires a fresh choice for the revised members', async ({page}) => {
+  await open(page, `
+    notesDemo.change(notesDemo.second);
+    const ids=Array.from({length:18},(_,i)=>(11000+i).toString(16).padStart(64,'0'));
+    const create=(name,keys,time)=>notesDemo.emit(notesDemo.robin,39089,'',
+      [['d','hikers'],['title',name],...keys.map(k=>['p',k])],time);
+    const t=Math.floor(Date.now()/1000);
+    create('Hikers',ids,t);
+    const follow=napplet.common.follow;
+    window.groupSizes=[];
+    napplet.common.follow=async (...keys)=>{
+      groupSizes.push(keys.length);
+      const result=await follow(...keys);
+      if(groupSizes.length===1) create('Hikers revised',[ids[0],notesDemo.lee],t+1);
+      return result;
+    };`);
+  await page.getByRole('button',{name:'Find people'}).click();
+  await page.getByRole('button',{name:'Browse more packs'}).click();
+  await page.getByRole('button',{name:/^Hikers ·/}).click();
+  await page.getByRole('button',{name:'Follow all 18'}).click();
+  await expect(page.getByRole('heading',{name:'Hikers revised'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Unfollow',exact:true})).toHaveCount(1);
+  expect(await run(page,'groupSizes')).toEqual([16]);
+  await page.getByRole('button',{name:'Follow all 2'}).click();
+  await expect(page.getByRole('button',{name:'Unfollow',exact:true})).toHaveCount(2);
+  expect(await run(page,'groupSizes')).toEqual([16,1]);
+  await page.locator('#back').click();
+  await expect(page.locator('#view-title')).toHaveText('Find people');
+});
+
 test('packs from Studio precede relay discovery and follow all keeps earlier follows', async ({
   page,
 }) => {

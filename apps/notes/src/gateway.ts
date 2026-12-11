@@ -169,7 +169,7 @@ export function batches<T>(items: T[], size: number) {
     groups.push(items.slice(i, i + size));
   return groups;
 }
-export async function follow(keys: string[], remove = false) {
+export async function follow(keys: string[], remove = false, active = () => true) {
   const npubs = await Promise.all(
     keys.map(async (hex) => {
       const r = await common.encodeNip19({ type: 'npub', hex });
@@ -177,6 +177,7 @@ export async function follow(keys: string[], remove = false) {
       return r.value;
     }),
   );
+  if (!active()) return;
   const result = remove ? await common.unfollow(...npubs) : await common.follow(...npubs);
   if (!result.ok) throw Error(result.error || 'Follow change was declined.');
 }
