@@ -70,7 +70,25 @@ test("collection deduplicates events, joins metadata and excludes non HTTPS audi
   };
   const s = { ...e, kind: 10154, tags: [["title", "Show"]] };
   assert.deepEqual(
-    nostrEpisodes([e, e, { ...e, kind: 1 }], [s]).map((v) => [v.show, v.audio]),
+    nostrEpisodes(
+      [{ event: e }, { event: e }, { event: { ...e, kind: 1 } }],
+      [s],
+    ).map((v) => [v.show, v.audio]),
     [["Show", "https://a.example/show.mp3"]],
   );
+});
+
+test("quote tags use the episode ID, with an empty relay slot for a known show author", () => {
+  const id = "4".repeat(64),
+    author = "1".repeat(64);
+  const ep = { id: "nostr:" + id, showId: "nostr:" + author } as Episode;
+  assert.deepEqual(publicReferenceTags(ep), [["q", id, "", author]]);
+  assert.deepEqual(
+    publicReferenceTags({
+      ...ep,
+      relayHint: "wss://relay.example/reader?access=private",
+    }),
+    [["q", id, "", author]],
+  );
+  assert.deepEqual(publicReferenceTags({ ...ep, showId: "" }), [["q", id]]);
 });
