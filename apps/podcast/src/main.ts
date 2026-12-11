@@ -118,6 +118,7 @@ function playerUpdate() {
 let showTerm = "",
   searchStatus = "",
   searchRequest = 0;
+const showSearchRelay = "wss://search.nos.today";
 const showMatches = new Map<string, string>();
 async function searchShows() {
   const term = showTerm.trim().toLowerCase();
@@ -132,13 +133,10 @@ async function searchShows() {
   for (const query of terms) {
     try {
       const filter = { kinds: [0, 10154], search: query, limit: 32 };
-      const result = await outbox.query(
-        [filter],
-        {
-          relays: ["wss://search.nos.today"],
-          timeoutMs: 10000,
-        },
-      );
+      const result = await outbox.query([filter], {
+        relays: [showSearchRelay],
+        timeoutMs: 10000,
+      });
       if (ticket !== searchRequest || disposed) return;
       for (const { event } of result.events) {
         let title: unknown;
@@ -488,8 +486,29 @@ async function handle(action: string, id: string) {
             [{ kinds: [54, 1], authors: [id.slice(6)], limit: 70 }],
             { authors: [id.slice(6)], timeoutMs: 9000 },
           );
+          const rows = [...result.events];
+          if (
+            showMatches.has(id) &&
+            (result.incomplete || result.error || !rows.length)
+          ) {
+            const filter = {
+              kinds: [54, 1],
+              authors: [id.slice(6)],
+              search: title.toLowerCase().replace(/\s/g, ""),
+              limit: 40,
+            };
+            try {
+              const indexed = await outbox.query([filter], {
+                relays: [showSearchRelay],
+                timeoutMs: 10000,
+              });
+              rows.push(...indexed.events);
+            } catch {
+              // Episodes from the publisher's relays are still usable.
+            }
+          }
           const fresh = nostrEpisodes(
-            result.events.filter(({ event }) => event.pubkey === id.slice(6)),
+            rows.filter(({ event }) => event.pubkey === id.slice(6)),
             [],
           ).map((e) => ({ ...e, show: title }));
           const cached = new Map(items.map((e) => [e.id, e]));
