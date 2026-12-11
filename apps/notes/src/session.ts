@@ -31,6 +31,7 @@ import {
   state,
   media,
   readingAnchor,
+  setBookmarkState,
   restore,
   type Anchor,
 } from './view.js';
@@ -376,31 +377,34 @@ export class Session {
       this.loading = false;
     }
   }
+  private catchUp() {
+    const pending = this.rows().filter(row => !this.visible.has(row.note.id));
+    const oldest = pending.at(-1);
+    if (!oldest) return;
+    for (const row of pending) this.visible.add(row.note.id);
+    this.started = Math.max(this.started, ...pending.map(row => row.at));
+    this.renderFeed();
+    const target = stream.querySelector<HTMLElement>('[data-note="' + oldest.note.id + '"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
+    this.remember();
+    this.persist();
+  }
   renderFeed(failed = false) {
     if (!this.live) return;
     const anchor = readingAnchor(stream) ?? this.savedAnchor;
     const rows = this.rows();
     const fresh = rows.filter((r) => !this.visible.has(r.note.id));
-    arrival.replaceChildren();
     if (fresh.length && this.started) {
-      const cue = btn(
-        '↑ ' + fresh.length + ' new ' + (fresh.length === 1 ? 'note' : 'notes'),
-        () => {
-          const oldest = fresh.at(-1)!;
-          for (const r of fresh) this.visible.add(r.note.id);
-          this.started = Math.max(this.started, ...fresh.map((r) => r.at));
-          this.renderFeed();
-          const target = stream.querySelector<HTMLElement>(
-            '[data-note="' + oldest.note.id + '"]',
-          );
-          target?.focus({ preventScroll: true });
-          target?.scrollIntoView({ block: 'start' });
-          this.remember();
-          this.persist();
-        },
-        'cue',
-      );
-      arrival.append(cue);
+      let cue = arrival.querySelector('button');
+      if (!cue) {
+        cue = btn('', () => this.catchUp(), 'cue');
+        arrival.append(cue);
+      }
+      const label = '↑ ' + fresh.length + ' new ' + (fresh.length === 1 ? 'note' : 'notes');
+      if (cue.textContent !== label) cue.textContent = label;
+    } else if (arrival.firstChild) {
+      arrival.replaceChildren();
     }
     const items = rows.filter((r) => this.visible.has(r.note.id));
     // Keep the actual reading nodes when the only change is an arrival above the passage.
@@ -413,8 +417,6 @@ export class Session {
         r.note.id,
         this.source.name(r.note.pubkey),
         r.reposts.map((k) => [k, this.source.name(k)]),
-        this.reacted.get(r.note.id),
-        this.bookmarkIds.has(r.note.id),
       ]),
     ]);
     if (this.paintedFeed === projection) return;
@@ -440,22 +442,25 @@ export class Session {
     if (this.historyUntil && items.length)
       fragment.append(btn('Load older notes', () => void this.older(), 'pack'));
     if (this.follows.size) fragment.append(btn('Find people', () => void this.open({page: 'people'}), 'pack'));
-    const focused = document.activeElement as HTMLElement | null;
-    const focusId = focused?.closest<HTMLElement>('[data-note]')?.dataset.note;
-    const label = focused?.getAttribute('aria-label');
+    const position = stream.contains(document.activeElement) ? capturePosition(stream) : undefined;
     this.playback.stopWithin(stream);
     stream.replaceChildren(fragment);
-    if (anchor) restore(stream, anchor);
-    if (focusId) {
-      const row = stream.querySelector<HTMLElement>(
-        '[data-note="' + focusId + '"]',
-      );
-      const target = label
-        ? [...(row?.querySelectorAll('button') ?? [])].find(
-            (b) => b.getAttribute('aria-label') === label,
-          )
-        : row;
-      target?.focus({ preventScroll: true });
+    if (position) returnToPosition(stream, position);
+    else if (anchor) restore(stream, anchor);
+  }
+  private syncCardActions() {
+    if (!this.live) return;
+    for (const row of document.querySelectorAll<HTMLElement>('article[data-note]')) {
+      const note = this.source.events.get(row.dataset.note!);
+      if (!note) continue;
+      const heart = row.querySelector<HTMLButtonElement>('[data-action="heart"]');
+      const mark = row.querySelector<HTMLButtonElement>('[data-action="bookmark"]');
+      const liked = String(this.reacted.has(note.id));
+      if (heart && heart.getAttribute('aria-pressed') !== liked) heart.setAttribute('aria-pressed', liked);
+      const saved = this.bookmarkIds.has(note.id);
+      if (mark && mark.getAttribute('aria-pressed') !== String(saved)) {
+        setBookmarkState(mark, this.source.name(note.pubkey), saved);
+      }
     }
   }
   private card(row: Entry, inThread = false) {
@@ -556,13 +561,8 @@ export class Session {
         this.pick(note);
       }
     };
-    const saved = this.bookmarkIds?.has(note.id) ?? false;
-    const mark = iconButton(
-      'bookmark',
-      (saved ? 'Remove bookmark from ' : 'Bookmark ') + name + '’s note',
-      () => void this.bookmark(note),
-    );
-    mark.setAttribute('aria-pressed', String(saved));
+    const mark = iconButton('bookmark', '', () => void this.bookmark(note));
+    setBookmarkState(mark, name, this.bookmarkIds.has(note.id));
     actions.append(reply, repost, heart, mark);
     art.append(actions);
     if (!this.account) {
@@ -625,7 +625,7 @@ export class Session {
       if (!r.ok) throw Error(r.error || 'Reaction declined.');
       if (!this.live) return;
       this.reacted.set(note.id, reaction);
-      this.renderFeed();
+      this.syncCardActions();
       this.notice(reaction === '+' ? 'Liked' : 'Reacted ' + reaction);
     });
   }
@@ -670,6 +670,7 @@ export class Session {
           this.bookmarkIds.clear();
           this.bookmarkReadFailed = true;
         }
+        this.syncCardActions();
       }
     } catch {
       this.privateLists = false;
@@ -697,12 +698,8 @@ export class Session {
       else this.bookmarkIds.add(note.id);
       if (!this.privateRead) await this.store.write('private-saves', [...this.bookmarkIds]);
       if (!this.live) return;
-      this.renderFeed();
+      this.syncCardActions();
       if (this.route?.page === 'bookmarks') void this.open(this.route);
-      else if (this.route?.page === 'thread')
-        content
-          .querySelector('.actions button:last-child')
-          ?.setAttribute('aria-pressed', String(!saved));
       this.notice(saved ? 'Bookmark removed' : 'Bookmarked privately');
     });
   }
@@ -903,6 +900,7 @@ export class Session {
       if (!active()) return;
       const replies = el('div');
       content.append(replies);
+      const replyRows = new Map<string, { element: HTMLElement; name: string }>();
       const showReplies = () => {
         if (!active()) return;
         const notes = [...this.source.events.values()]
@@ -910,12 +908,25 @@ export class Session {
           .sort(
             (a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id),
           );
-        this.playback.stopWithin(replies);
-        replies.replaceChildren(
-          ...notes.map((n) =>
-            this.card({ note: n, at: n.created_at, reposts: [] }),
-          ),
-        );
+        let next = replies.firstElementChild;
+        for (const reply of notes) {
+          let row = replyRows.get(reply.id);
+          const name = this.source.name(reply.pubkey);
+          if (!row || row.name !== name) {
+            const element = this.card({ note: reply, at: reply.created_at, reposts: [] });
+            if (row) {
+              const focus = row.element.contains(document.activeElement) ? capturePosition(content) : undefined;
+              this.playback.stopWithin(row.element);
+              row.element.replaceWith(element);
+              if (focus) returnToPosition(content, focus);
+            } else {
+              replies.insertBefore(element, next);
+            }
+            row = { element, name };
+            replyRows.set(reply.id, row);
+          }
+          next = row.element.nextElementSibling;
+        }
       };
       const filter: NostrFilter = { kinds: [1], '#e': [note.id], limit: 120 };
       const sub = outbox.subscribe([filter]);

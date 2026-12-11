@@ -438,3 +438,45 @@ test('the header wraps within a phone screen at an enlarged root text size', asy
   await page.locator('#back').click();
   await expect(page.getByRole('heading', {name:'Following'})).toBeVisible();
 });
+
+test('the focused arrival cue remains operable as more notes arrive', async ({page}) => {
+  await open(page);
+  await expect(page.locator('#stream article')).toHaveCount(2);
+  await run(page, 'notesDemo.arrive(1)');
+  const cue = page.locator('#arrival button');
+  await expect(cue).toHaveText('↑ 1 new note');
+  await cue.focus();
+  await run(page, "notesDemo.emit(notesDemo.maya,1,'A later arrival',[],Math.floor(Date.now()/1000)+120)");
+  await expect(cue).toHaveText('↑ 2 new notes');
+  await expect(cue).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#stream article:focus .body')).toHaveText('Field note 1 from the coast path.');
+});
+
+test('a live thread keeps the reply being read when an earlier sibling arrives', async ({page}) => {
+  await open(page);
+  await page.getByRole('button', {name:'Reply to Lee Park'}).click();
+  const reply = page.locator('#content button.body').filter({hasText:'I could see the islands'});
+  await expect(reply).toBeVisible();
+  await reply.focus();
+  const handle = await reply.elementHandle();
+  await run(page, "notesDemo.emit(notesDemo.maya,1,'An earlier reply',[['e',notesDemo.original.id,'','root']],notesDemo.original.created_at-60)");
+  await expect(page.locator('#content button.body').first()).toHaveText('An earlier reply');
+  expect(await handle!.evaluate(el => el.isConnected)).toBe(true);
+  await expect(reply).toBeFocused();
+});
+
+test('saving a reply marks only its own bookmark in the thread', async ({page}) => {
+  await open(page);
+  await page.getByRole('button', {name:'Reply to Lee Park'}).click();
+  const thread = page.locator('#content');
+  const reply = thread.locator('article').filter({hasText:'I could see the islands'});
+  await reply.getByRole('button',{name:'Bookmark Robin’s note'}).click();
+  await expect(page.locator('#notice')).toHaveText('Bookmarked privately');
+  await expect(thread.locator('article').first().getByRole('button',{name:'Bookmark Lee Park’s note'})).toHaveAttribute('aria-pressed','false');
+  const marked = reply.getByRole('button',{name:'Remove bookmark from Robin’s note'});
+  await expect(marked).toHaveAttribute('aria-pressed','true');
+  await expect(marked).toBeFocused();
+  await marked.click();
+  await expect(reply.getByRole('button',{name:'Bookmark Robin’s note'})).toHaveAttribute('aria-pressed','false');
+});

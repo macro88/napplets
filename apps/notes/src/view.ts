@@ -41,10 +41,17 @@ export function iconButton(
   action: () => void,
 ) {
   const b = btn('', action);
+  b.dataset.action = which;
   b.setAttribute('aria-label', label);
   b.title = label;
   b.append(glyph(which));
   return b;
+}
+export function setBookmarkState(button: HTMLButtonElement, author: string, saved: boolean) {
+  const label = (saved ? 'Remove bookmark from ' : 'Bookmark ') + author + '’s note';
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-pressed', String(saved));
+  button.title = label;
 }
 export function state(message: string, action?: HTMLButtonElement) {
   const p = el('div', 'state', message);
