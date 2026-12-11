@@ -207,10 +207,9 @@ async function refresh() {
       timeoutMs: 6500,
     });
     const events = result.events
-      .map((x) => x.event)
-      .filter((e) => e.kind === 54)
+      .filter(({ event }) => event.kind === 54)
       .slice(0, 45);
-    const authors = [...new Set(events.map((e) => e.pubkey))];
+    const authors = [...new Set(events.map(({ event }) => event.pubkey))];
     let shows: NostrEvent[] = [];
     if (authors.length) {
       try {
@@ -225,7 +224,10 @@ async function refresh() {
     }
     if (disposed) return;
     recent = nostrEpisodes(events, shows);
-    for (const ep of recent) catalog.set(ep.id, ep);
+    for (const ep of recent) {
+      ep.relayHint ??= find(ep.id)?.relayHint;
+      catalog.set(ep.id, ep);
+    }
     catalogStatus =
       result.incomplete || result.error
         ? "Relay results are incomplete. Refresh to try again."
@@ -411,12 +413,15 @@ async function handle(action: string, id: string) {
             { timeoutMs: 4500 },
           );
           const fresh = nostrEpisodes(
-            result.events
-              .map((r) => r.event)
-              .filter((e) => e.pubkey === id.slice(6)),
+            result.events.filter(({ event }) => event.pubkey === id.slice(6)),
             [],
           ).map((e) => ({ ...e, show: title }));
-          items = [...fresh, ...items];
+          const cached = new Map(items.map((e) => [e.id, e]));
+          for (const e of fresh) {
+            e.relayHint ??= cached.get(e.id)?.relayHint;
+            cached.delete(e.id);
+          }
+          items = [...fresh, ...cached.values()];
         } catch {
           say("Showing episodes already in your library.");
         }

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { bech32 } from "@scure/base";
 import { createHash } from "node:crypto";
 import { podcastSample } from "../../../gallery/podcast-sample.mjs";
 import { installPodcastHost } from "../../../gallery/podcast-host.js";
@@ -345,3 +346,100 @@ test("publisher markup stays readable text and an uncertain delivery cannot be r
     f.getByRole("button", { name: "Review post in shell" }),
   ).toBeDisabled();
 });
+
+const captureShare = `
+  window.reviewed = [];
+  window.napplet.outbox.publish = async (template) => {
+    window.reviewed.push(structuredClone(template));
+    return {ok:false,error:"Declined by test reviewer"};
+  };
+`;
+const itemGuid = "d98d189b-dc7b-45b1-8720-d4b98690f31f";
+for (const entry of ["recent", "followed show", "RSS"]) {
+  test(`the reviewed kind 1 template references the exact episode from ${entry}`, async ({
+    page,
+  }) => {
+    const setup =
+      controlled +
+      captureShare +
+      `
+      const query = window.napplet.outbox.query;
+      window.napplet.outbox.query = async (filters) => {
+        const result = await query(filters);
+        for(const row of result.events) row.sidecar = {relayHints: row.event.kind === 54
+          ? ["wss://user:pass@elsewhere.example", filters[0].authors ? "wss://show-relay.example" : "wss://recent-relay.example"]
+          : ["wss://metadata-only.example"]};
+        return result;
+      };
+      const read = window.napplet.resource.bytes;
+      window.napplet.resource.bytes = async (url) => {
+        const bytes = await read(url);
+        if (url !== "https://fieldnotes.example/feed.xml") return bytes;
+        return new Blob([(await bytes.text()).replace("crossing-one", ${JSON.stringify(itemGuid)})], {type:bytes.type});
+      };
+    `;
+    const f = await open(page, setup);
+    const button = (name: string) =>
+      f.getByRole("button", { name, exact: true });
+    let reference: string, tags: string[][];
+    if (entry === "RSS") {
+      await button("Add RSS feed").click();
+      await f
+        .getByLabel("Public feed URL")
+        .fill("https://fieldnotes.example/feed.xml");
+      await button("Preview feed").click();
+      await button("Open The last crossing").click();
+      reference = "https://fieldnotes.example/episodes/last-crossing";
+      tags = [
+        ["i", "podcast:item:guid:" + itemGuid],
+        ["k", "podcast:item:guid"],
+      ];
+    } else {
+      await button("Open " + B).click();
+      if (entry === "followed show") {
+        await button("Follow show").click();
+        await button("Library").click();
+        await button("Room Tone").click();
+        await button("Open " + B).click();
+      }
+      const event = data.events.find(
+        (e) =>
+          e.kind === 54 && e.tags.some((t) => t[0] === "title" && t[1] === B),
+      )!;
+      reference =
+        "nostr:" +
+        bech32.encode("note", bech32.toWords(Buffer.from(event.id, "hex")));
+      tags = [
+        [
+          "q",
+          event.id,
+          entry === "recent"
+            ? "wss://recent-relay.example"
+            : "wss://show-relay.example",
+          event.pubkey,
+        ],
+      ];
+    }
+    await button("Play episode").click();
+    const body = f.locator("body");
+    await body.evaluate(() => window.tick(1122));
+    await button("Bookmark this moment").click();
+    await button("Share moment").click();
+    await button("Cancel").click();
+    expect(await body.evaluate(() => window.reviewed)).toEqual([]);
+    await button("Share moment").click();
+    const content =
+      (entry === "RSS" ? "The last crossing" : B) +
+      "\nStart at 18:42\n" +
+      reference;
+    await expect(f.locator(".shareBody")).toHaveText(content, {
+      useInnerText: true,
+    });
+    await body.evaluate(() => window.tick(1150));
+    await button("Review post in shell").click();
+    await expect(f.getByRole("status")).toContainText("declined");
+    expect(await body.evaluate(() => window.reviewed)).toEqual([
+      { kind: 1, content, tags, created_at: expect.any(Number) },
+    ]);
+  });
+}

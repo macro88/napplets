@@ -1,9 +1,10 @@
 import { bech32, hex } from "@scure/base";
-import type { NostrEvent } from "@napplet/sdk";
+import type { NostrEvent, RelayEventResult } from "@napplet/sdk";
 
 export interface Episode {
   id: string;
   showId: string;
+  relayHint?: string;
   show: string;
   title: string;
   description: string;
@@ -145,8 +146,23 @@ export function parseFeed(raw: string, url: string): Feed {
   }
   return feed;
 }
+function shareableRelay(value: string): boolean {
+  try {
+    const relay = new URL(value);
+    return (
+      (relay.protocol === "wss:" || relay.protocol === "ws:") &&
+      !relay.username &&
+      !relay.password &&
+      !relay.search &&
+      !relay.hash
+    );
+  } catch {
+    return false;
+  }
+}
+const eventKey = /^nostr:([a-f0-9]{64})$/;
 export function nostrEpisodes(
-  events: NostrEvent[],
+  events: RelayEventResult[],
   shows: NostrEvent[],
 ): Episode[] {
   const label = (ev: NostrEvent, key: string) =>
@@ -156,18 +172,24 @@ export function nostrEpisodes(
     .filter((s) => s.kind === 10154)
     .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id)))
     if (!names.has(s.pubkey)) names.set(s.pubkey, s);
-  const seen = new Set<string>();
-  const result: Episode[] = [];
-  for (const ev of [...events].sort(
-    (a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id),
+  const episodes = new Map<string, Episode>();
+  for (const { event: ev, sidecar } of [...events].sort(
+    (a, b) =>
+      b.event.created_at - a.event.created_at ||
+      a.event.id.localeCompare(b.event.id),
   )) {
     if (
       ev.kind !== 54 ||
       !/^[a-f0-9]{64}$/.test(ev.id) ||
-      !/^[a-f0-9]{64}$/.test(ev.pubkey) ||
-      seen.has(ev.id)
+      !/^[a-f0-9]{64}$/.test(ev.pubkey)
     )
       continue;
+    const relayHint = sidecar?.relayHints?.find(shareableRelay);
+    const previous = episodes.get(ev.id);
+    if (previous) {
+      previous.relayHint ??= relayHint;
+      continue;
+    }
     const sources = ev.tags
       .filter((t) => t[0] === "audio")
       .flatMap((t) => {
@@ -177,10 +199,10 @@ export function nostrEpisodes(
     const source = sources[0];
     if (!source) continue;
     const show = names.get(ev.pubkey);
-    seen.add(ev.id);
-    result.push({
+    episodes.set(ev.id, {
       id: "nostr:" + ev.id,
       showId: "nostr:" + ev.pubkey,
+      relayHint,
       show: (show && label(show, "title")) || "Nostr podcast",
       title: clean(label(ev, "title")) || "Untitled episode",
       audio: source.url,
@@ -194,10 +216,10 @@ export function nostrEpisodes(
       transcript: https(label(ev, "transcript")),
     });
   }
-  return result;
+  return [...episodes.values()];
 }
 export function shareRef(ep: Episode): string | undefined {
-  if (/^nostr:[a-f0-9]{64}$/.test(ep.id))
+  if (eventKey.test(ep.id))
     return (
       "nostr:" +
       bech32.encode("note", bech32.toWords(hex.decode(ep.id.slice(6))))
@@ -233,6 +255,17 @@ export function shareRef(ep: Episode): string | undefined {
   return ep.page;
 }
 export function publicReferenceTags(ep: Episode): string[][] {
+  const eventId = eventKey.exec(ep.id)?.[1];
+  if (eventId) {
+    // NIP-F4 signs kind 54 with the show key. Existing libraries retain it in showId.
+    const author = eventKey.exec(ep.showId)?.[1];
+    const relay =
+      ep.relayHint && shareableRelay(ep.relayHint) ? ep.relayHint : "";
+    const quote = ["q", eventId];
+    if (relay || author) quote.push(relay);
+    if (author) quote.push(author);
+    return [quote];
+  }
   if (
     !shareRef(ep) ||
     !ep.itemGuid ||

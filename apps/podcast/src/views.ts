@@ -404,6 +404,9 @@ export function content(state: ScreenState) {
             (draft.tags.length
               ? `<p class="sub">Public episode identifier · ${esc(draft.tags[0]?.[1])}</p>`
               : "") +
+            (draft.tags[0]?.[0] === "q" && draft.tags[0][2]
+              ? `<p class="sub">Episode relay · ${esc(draft.tags[0][2])}</p>`
+              : "") +
             actions(
               btn(
                 "post",
