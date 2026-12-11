@@ -580,6 +580,63 @@ test('the focused arrival cue remains operable as more notes arrive', async ({pa
   await expect(page.locator('#stream article:focus .body')).toHaveText('Field note 1 from the coast path.');
 });
 
+test('cached replies stay readable through a delayed, failed and retried thread query', async ({page}) => {
+  await open(page, `
+    notesDemo.emit(notesDemo.maya, 1, 'Meet at the harbour clock.', [['e', notesDemo.original.id, '', 'root']]);
+    notesDemo.emit(notesDemo.robin, 1, 'I packed the tide chart.', [['e', notesDemo.original.id, '', 'root']]);
+    const query = napplet.outbox.query;
+    let reads = 0;
+    napplet.outbox.query = async (filters, options) => {
+      if (filters.some(f => f['#e']?.includes(notesDemo.original.id)) && ++reads === 1)
+        return new Promise((_, reject) => { window.loseThreadRead = () => reject(Error('Relay unavailable')); });
+      return query(filters, options);
+    };`);
+  await page.getByRole('button', {name: 'Reply to Lee Park'}).click();
+  const cached = page.locator('#content button.body').filter({hasText: 'Meet at the harbour clock.'});
+  await expect(cached).toBeVisible();
+  const draft = page.getByLabel('Replying to Lee Park');
+  await draft.fill('I will meet you there.\nSee you soon.');
+  const originalBox = await draft.elementHandle();
+  const originalReply = await cached.elementHandle();
+  await run(page, 'loseThreadRead()');
+  const failure = page.locator('#content .state').filter({hasText: 'Some replies could not be loaded.'});
+  await expect(failure).toBeVisible();
+  await expect(draft).toBeFocused();
+  await expect(cached).toBeVisible();
+  await failure.getByRole('button', {name: 'Retry'}).click();
+  await expect(page.locator('#content button.body').filter({hasText: 'I packed the tide chart.'})).toBeVisible();
+  await expect(failure).toHaveCount(0);
+  expect(await draft.evaluate((e, original) => e === original, originalBox)).toBe(true);
+  expect(await cached.evaluate((e, original) => e === original, originalReply)).toBe(true);
+  await expect(draft).toHaveValue('I will meet you there.\nSee you soon.');
+  await expect(cached).toHaveCount(1);
+});
+
+test('Back focuses the cached reply immediately and a late partial read keeps the reader’s new focus', async ({page}) => {
+  await open(page, `
+    notesDemo.emit(notesDemo.maya, 1, 'Meet at the harbour clock.', [['e', notesDemo.original.id, '', 'root']]);
+    const query = napplet.outbox.query;
+    let reads = 0;
+    napplet.outbox.query = async (filters, options) => {
+      if (filters.some(f => f['#e']?.includes(notesDemo.original.id)) && ++reads === 2)
+        return new Promise(resolve => { window.finishThreadRead = () => resolve({events: [], incomplete: true}); });
+      return query(filters, options);
+    };`);
+  await page.getByRole('button', {name: 'Reply to Lee Park'}).click();
+  const branch = page.locator('#content button.body').filter({hasText: 'Meet at the harbour clock.'});
+  await branch.focus();
+  await branch.press('Enter');
+  await expect(page.getByLabel('Replying to Maya Wu')).toBeVisible();
+  await page.locator('#back').click();
+  await expect(branch).toBeFocused();
+  const draft = page.getByLabel('Replying to Lee Park');
+  await draft.fill('Waiting by the clock.');
+  await run(page, 'finishThreadRead()');
+  await expect(page.getByText('Some replies could not be loaded.')).toBeVisible();
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('Waiting by the clock.');
+});
+
 test('a live thread keeps the reply being read when an earlier sibling arrives', async ({page}) => {
   await open(page);
   await page.getByRole('button', {name:'Reply to Lee Park'}).click();

@@ -2,7 +2,7 @@
 
 Open Following with your Nostr account. Tap a note to read the conversation or reply, and tap the new-notes cue to continue from the oldest new arrival. **Find people** offers Studio’s featured Photography and Napplet Developers packs plus packs from your connected relays. Tap the heart to like or hold it to choose an emoji.
 
-Use Back to return from a profile, image or thread root to the note you opened it from. From a pack you can read a member’s recent notes, follow them or undo a follow. Public notes can be read while signed out on shells that allow public Outbox reads. Visitors can open a note by event ID, or by its Nostr address on shells with Common. Audio and video use shell-provided Resource bytes and play on request. Closing the view stops playback.
+Use Back to return from a profile, image or thread root to the note you opened it from. Replies you have already loaded appear while Notes checks the relays. If a read fails, tap **Retry** to load the rest of the branch and keep your draft. From a pack you can read a member’s recent notes, follow them or undo a follow. Public notes can be read while signed out on shells that allow public Outbox reads. Visitors can open a note by event ID, or by its Nostr address on shells with Common. Audio and video use shell-provided Resource bytes and play on request. Closing the view stops playback.
 
 Notes uses Identity, Outbox and account-scoped Storage. Common enables follows and reactions. Resource loads images and Theme supplies shell colours. Reposts include the relay where the shell observed the original. If the shell cannot supply a usable relay, Notes keeps the repost unsent. Protected originals are referenced with empty repost content.
 

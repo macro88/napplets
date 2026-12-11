@@ -852,6 +852,9 @@ export class Session {
       if (this.account) await this.editor(note, active, focusDraft);
       if (!active()) return;
       const replies = el('div');
+      replies.setAttribute('role', 'region');
+      replies.setAttribute('aria-label', 'Replies');
+      replies.tabIndex = -1;
       content.append(replies);
       const replyRows = new Map<string, { element: HTMLElement; name: string }>();
       const showReplies = () => {
@@ -881,6 +884,7 @@ export class Session {
           next = row.element.nextElementSibling;
         }
       };
+      showReplies();
       const filter: NostrFilter = { kinds: [1], '#e': [note.id], limit: 120 };
       const sub = outbox.subscribe([filter]);
       this.threadSub = sub;
@@ -891,12 +895,32 @@ export class Session {
             .then(showReplies)
             .catch(() => {});
       });
-      const page = await this.source.query([filter]);
-      if (!active()) return;
-      await this.source.ingest(page.rows);
-      showReplies();
-      if (active() && page.partial)
-        content.append(state('Some replies could not be loaded.'));
+      const retry = btn('Retry', () => void loadHistory());
+      const warning = state('Some replies could not be loaded.', retry);
+      const loadHistory = async () => {
+        if (!active() || retry.getAttribute('aria-disabled') === 'true') return;
+        retry.setAttribute('aria-disabled', 'true');
+        retry.textContent = 'Retrying…';
+        try {
+          const page = await this.source.query([filter]);
+          if (!active()) return;
+          await this.source.ingest(page.rows);
+          if (!active()) return;
+          showReplies();
+          if (!page.partial) {
+            if (document.activeElement === retry) replies.focus({preventScroll: true});
+            warning.remove();
+            return;
+          }
+        } catch {
+          // The current branch and draft remain usable through a failed read.
+        } finally {
+          retry.removeAttribute('aria-disabled');
+          retry.textContent = 'Retry';
+        }
+        if (active() && !warning.isConnected) content.append(warning);
+      };
+      void loadHistory();
     } catch {
       if (active())
         content.append(
