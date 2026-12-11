@@ -108,7 +108,10 @@ button:disabled {
   max-width: 100%;
 }
 #arrival {
-  min-height: 46px;
+  --cue-lines: 1;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  min-block-size: max(46px, calc(var(--cue-lines) * 1lh + 8px));
   display: grid;
   place-items: center;
 }
@@ -116,9 +119,20 @@ button:disabled {
   border: 1px solid var(--accent);
   color: var(--accent);
   padding: 3px 13px;
-  min-height: 34px;
+  min-height: 44px;
   border-radius: 16px;
   font-weight: 650;
+}
+/* Reserve the same lines before the first arrival, including at large text sizes. */
+@container (max-width: 10rem) {
+  #arrival { --cue-lines: 2; }
+  .cue span { display: block; }
+  #timeline .bar { padding-inline: 8px; }
+  #timeline h1 { flex-basis: 100%; font-size: 1rem; }
+  #compose { padding-inline: 6px; }
+}
+@container (max-width: 5rem) {
+  #arrival { --cue-lines: 3; }
 }
 .scroll {
   overflow: auto;
@@ -361,9 +375,6 @@ dialog::backdrop {
   }
   .bar {
     position: static;
-  }
-  #arrival {
-    min-height: 34px;
   }
 }
 .extra:not(:focus-visible) {

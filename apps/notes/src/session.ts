@@ -31,6 +31,7 @@ import {
   state,
   media,
   readingAnchor,
+  scrollOwner,
   setBookmarkState,
   restore,
   type Anchor,
@@ -193,7 +194,7 @@ export class Session {
     if (!this.live) return;
     const resume = thread ?? cached.route;
     if (resume && !this.route) void this.open(resume);
-    stream.addEventListener('scroll', this.track, { passive: true });
+    stream.parentElement!.addEventListener('scroll', this.track, { passive: true, capture: true });
     window.addEventListener('online', this.reconnect);
     window.addEventListener('pagehide', this.flush);
   }
@@ -392,8 +393,11 @@ export class Session {
         cue = btn('', () => this.catchUp(), 'cue');
         arrival.append(cue);
       }
-      const label = '↑ ' + fresh.length + ' new ' + (fresh.length === 1 ? 'note' : 'notes');
-      if (cue.textContent !== label) cue.textContent = label;
+      const count = '↑ ' + fresh.length;
+      const unit = fresh.length === 1 ? 'new note' : 'new notes';
+      if (cue.textContent !== count + ' ' + unit) {
+        cue.replaceChildren(el('span', '', count), ' ', el('span', '', unit));
+      }
     } else if (arrival.firstChild) {
       arrival.replaceChildren();
     }
@@ -734,7 +738,7 @@ export class Session {
     document.querySelector('#back')!.textContent = '‹ ' + (backTo ? titles[backTo.page] : this.account ? 'Following' : 'Public notes');
     if (!focusDraft && !returning) document.querySelector<HTMLElement>('#view-title')!.focus({preventScroll: true});
     content.replaceChildren(state('Loading…'));
-    content.scrollTop = 0;
+    scrollOwner(content).scrollTop = 0;
     this.persist();
     if (route.page === 'bookmarks')
       content.replaceChildren(state('Loading bookmarks…'));
@@ -1173,7 +1177,7 @@ export class Session {
     this.routeGeneration++;
     window.clearTimeout(this.saveTimer);
     window.clearTimeout(this.noticeTimer);
-    stream.removeEventListener('scroll', this.track);
+    stream.parentElement!.removeEventListener('scroll', this.track, true);
     window.removeEventListener('online', this.reconnect);
     window.removeEventListener('pagehide', this.flush);
     for (const sub of this.subs) sub.close();

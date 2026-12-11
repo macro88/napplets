@@ -1,7 +1,7 @@
 import { identity, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Session } from './session.js';
-import { btn, glyph, state } from './view.js';
+import { btn, glyph, scrollOwner, state } from './view.js';
 import './styles.css';
 let current: Session | undefined,
   activeKey: string | undefined,
@@ -37,7 +37,7 @@ async function change(key: string, force = false) {
   document.querySelector<HTMLElement>('#detail')!.hidden = true;
   for (const selector of ['#content', '#notice', '#arrival'])
     document.querySelector(selector)!.replaceChildren();
-  stream.scrollTop = 0;
+  scrollOwner(stream).scrollTop = 0;
   stream.replaceChildren(
     state(
       key

@@ -507,6 +507,65 @@ test('the header wraps within a phone screen at an enlarged root text size', asy
   await expect(page.getByRole('heading', {name:'Following'})).toBeVisible();
 });
 
+for (const layout of [{width: 390, height: 844, font: 32}, {width: 320, height: 568, font: 53}]) {
+  test(`arrivals keep the same sentence on screen at ${layout.font}px type and ${layout.width}px width`, async ({page}) => {
+    await page.setViewportSize({width: layout.width, height: layout.height});
+    await open(page, `notesDemo.original.content = Array.from({length: 70}, (_, i) => 'Passage ' + i + ' on the coast.').join('\\n');`);
+    await page.addStyleTag({content: `:root {font-size: ${layout.font}px !important}`});
+    const body = page.getByRole('button', {name: /Passage 0 on the coast/});
+    await expect(body).toBeVisible();
+    const sentence = (center = false) => body.evaluate((el, center) => {
+      const node = el.firstChild!;
+      const start = node.textContent!.indexOf('Passage 32');
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + 7);
+      const stream = document.querySelector<HTMLElement>('#stream')!;
+      if (center) stream.scrollTop += range.getBoundingClientRect().top -
+        (stream.getBoundingClientRect().top + stream.clientHeight / 2);
+      return range.getBoundingClientRect().top;
+    }, center);
+    const before = await sentence(true);
+    expect(before).toBeLessThan(layout.height);
+    await run(page, 'notesDemo.arrive(1)');
+    const cue = page.locator('#arrival button');
+    await expect(cue).toHaveAccessibleName('↑ 1 new note');
+    expect(Math.abs(await sentence() - before)).toBeLessThan(2);
+    await run(page, 'notesDemo.arrive(19)');
+    await expect(cue).toHaveAccessibleName('↑ 20 new notes');
+    expect(Math.abs(await sentence() - before)).toBeLessThan(2);
+    const bounds = await cue.boundingBox();
+    expect(bounds!.width).toBeLessThanOrEqual(layout.width);
+    expect(bounds!.height).toBeGreaterThanOrEqual(44);
+    await cue.click();
+    await expect(page.locator('#stream article:focus .body')).toHaveText('Field note 1 from the coast path.');
+  });
+}
+
+test('reopening a short viewport restores the sentence in the scrolling timeline', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 240});
+  const seed = "notesDemo.original.content = Array.from({length: 70}, (_, i) => 'Passage ' + i + ' on the coast.').join('\\n');";
+  await open(page, seed);
+  const body = page.getByRole('button', {name: /Passage 0 on the coast/});
+  await expect(body).toBeVisible();
+  const sentenceTop = (position = false) => body.evaluate((el, position) => {
+    const node = el.firstChild!;
+    const at = node.textContent!.indexOf('Passage 32');
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + 7);
+    if (position) document.querySelector('#timeline')!.scrollTop += range.getBoundingClientRect().top - 36;
+    return range.getBoundingClientRect().top;
+  }, position);
+  const before = await sentenceTop(true);
+  await run(page, "window.dispatchEvent(new Event('pagehide'))");
+  const store = await run(page, '[...notesDemo.memory.entries()]');
+  await page.unroute('https://notes.test/');
+  await open(page, seed + 'for (const [k,v] of '+JSON.stringify(store)+') notesDemo.memory.set(k,v);');
+  await expect(body).toBeVisible();
+  await expect.poll(async () => Math.abs(await sentenceTop() - before)).toBeLessThan(2);
+});
+
 test('the focused arrival cue remains operable as more notes arrive', async ({page}) => {
   await open(page);
   await expect(page.locator('#stream article')).toHaveCount(2);

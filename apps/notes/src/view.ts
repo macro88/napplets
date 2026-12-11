@@ -86,8 +86,12 @@ export type Anchor = {
   char: number;
   bodyOffset: number;
 };
+// At keyboard height the section scrolls so its header and content are both reachable.
+export function scrollOwner(pane: HTMLElement) {
+  return getComputedStyle(pane).overflowY === 'visible' ? pane.parentElement! : pane;
+}
 export function readingAnchor(scroller: HTMLElement): Anchor | undefined {
-  const top = scroller.getBoundingClientRect().top;
+  const top = scrollOwner(scroller).getBoundingClientRect().top;
   const row = Array.from(
     scroller.querySelectorAll<HTMLElement>('[data-note]'),
   ).find((r) => r.getBoundingClientRect().bottom > top + 2);
@@ -127,7 +131,8 @@ export function restore(scroller: HTMLElement, anchor?: Anchor) {
     scroller.querySelectorAll<HTMLElement>('[data-note]'),
   ).find((n) => n.dataset.note === anchor.id);
   if (!row) return false;
-  const top = scroller.getBoundingClientRect().top;
+  const owner = scrollOwner(scroller);
+  const top = owner.getBoundingClientRect().top;
   const text = row.querySelector('.body')?.firstChild;
   if (
     anchor.char >= 0 &&
@@ -137,9 +142,9 @@ export function restore(scroller: HTMLElement, anchor?: Anchor) {
     const range = document.createRange();
     range.setStart(text, anchor.char);
     range.setEnd(text, anchor.char + 1);
-    scroller.scrollTop +=
+    owner.scrollTop +=
       range.getBoundingClientRect().top - top - anchor.bodyOffset;
   } else
-    scroller.scrollTop += row.getBoundingClientRect().top - top - anchor.offset;
+    owner.scrollTop += row.getBoundingClientRect().top - top - anchor.offset;
   return true;
 }
