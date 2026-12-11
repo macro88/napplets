@@ -68,7 +68,7 @@ export function installNotesHost(sample = {}) {
     6,
     '',
     [
-      ['e', original.id],
+      ['e', original.id, 'wss://lee.example'],
       ['p', lee],
     ],
     now - 7000,
@@ -78,7 +78,7 @@ export function installNotesHost(sample = {}) {
     6,
     '',
     [
-      ['e', original.id],
+      ['e', original.id, 'wss://lee.example'],
       ['p', lee],
     ],
     now - 6800,
@@ -125,9 +125,13 @@ export function installNotesHost(sample = {}) {
         )
     );
   }
+  const eventRow = event => ({
+    event,
+    sidecar: { relayHints: [event.pubkey === lee ? 'wss://lee.example' : 'wss://following.example'] },
+  });
   function broadcast(e) {
     for (const s of streams)
-      if (s.filters.some((f) => matches(e, f))) s.event?.({ event: e });
+      if (s.filters.some((f) => matches(e, f))) s.event?.(eventRow(e));
   }
   const arrive = (count = 20) => {
     for (let i = 0; i < count; i++)
@@ -194,15 +198,14 @@ export function installNotesHost(sample = {}) {
             .filter((e) => matches(e, f))
             .sort((a, b) => b.created_at - a.created_at)
             .slice(0, f.limit ?? 200))
-            results.set(e.id, { event: e });
+            results.set(e.id, eventRow(e));
         }
         return { events: [...results.values()] };
       },
-      getEvent: async (key) => ({
-        result: events.some((e) => e.id === key)
-          ? { event: events.find((e) => e.id === key) }
-          : undefined,
-      }),
+      async getEvent(key) {
+        const event = events.find(e => e.id === key);
+        return { result: event && eventRow(event) };
+      },
       subscribe(filters) {
         const s = { filters };
         streams.add(s);

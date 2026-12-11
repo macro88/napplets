@@ -5,21 +5,21 @@ import {
   common,
   type NostrEvent,
   type NostrFilter,
+  type RelayEventResult,
 } from '@napplet/sdk';
 import { readingAnchor, restore } from './view.js';
 import { runtimeHasDomain } from './domain-availability.js';
 import { references, tag, hexKey } from './model.js';
-export async function query(filters: NostrFilter[], authors?: string[]) {
-  const result = await outbox.query(
-    filters,
-    authors?.length ? { authors, limit: 200 } : { limit: 200 },
-  );
-  if (result.error && !result.events?.length) throw Error(result.error);
-  return {
-    rows: (result.events ?? []).map((e) => e.event),
-    partial: !!(result.error || result.incomplete),
-  };
+function usableRelay(hint: string) {
+  if (typeof hint !== 'string' || !/^wss?:\/\/[^/?#]/i.test(hint) || /[\s\\#]/.test(hint)) return false;
+  try {
+    const url = new URL(hint);
+    return !!url.hostname && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
+
 export const shortKey = (pubkey: string) =>
   pubkey.slice(0, 8) + '…' + pubkey.slice(-4);
 export type Person = { name: string; about?: string; picture?: string };
@@ -29,6 +29,35 @@ export class Sources {
   people = new Map<string, Person>();
   private photos = new Map<string, Promise<string>>();
   private closed = false;
+  // Outbox attaches these observations to individual verified event rows.
+  private observedNotes = new Map<string, { event: NostrEvent; relay: string }>();
+
+  observe({ event, sidecar }: RelayEventResult) {
+    if (!this.closed && event.kind === 1 && !this.observedNotes.has(event.id)) {
+      const relay = sidecar?.relayHints?.find(usableRelay);
+      if (relay) this.observedNotes.set(event.id, { event, relay });
+    }
+    return event;
+  }
+
+  async query(filters: NostrFilter[], authors?: string[]) {
+    const result = await outbox.query(
+      filters,
+      authors?.length ? { authors, limit: 200 } : { limit: 200 },
+    );
+    if (result.error && !result.events?.length) throw Error(result.error);
+    return {
+      rows: (result.events ?? []).map(row => this.observe(row)),
+      partial: !!(result.error || result.incomplete),
+    };
+  }
+
+  async repostSource(note: NostrEvent) {
+    if (!this.observedNotes.has(note.id)) await this.fetchEvent(note.id, note.pubkey);
+    const source = this.observedNotes.get(note.id);
+    if (!this.closed && source?.event.pubkey === note.pubkey) return source;
+  }
+
   name(key: string) {
     return this.people.get(key)?.name ?? shortKey(key);
   }
@@ -41,7 +70,7 @@ export class Sources {
       if (id && hexKey(id) && !this.events.has(id)) needed.add(id);
     }
     for (const ids of batches([...needed], 48)) {
-      const { rows } = await query([{ ids, kinds: [1] }]).catch(() => ({
+      const { rows } = await this.query([{ ids, kinds: [1] }]).catch(() => ({
         rows: [] as NostrEvent[],
       }));
       if (this.closed) return;
@@ -62,7 +91,7 @@ export class Sources {
       keys.filter((k) => !this.people.has(k)),
       48,
     )) {
-      const { rows } = await query(
+      const { rows } = await this.query(
         [{ kinds: [0], authors, limit: authors.length }],
         authors,
       ).catch(() => ({ rows: [] as NostrEvent[] }));
@@ -84,11 +113,14 @@ export class Sources {
   async get(id: string) {
     const known = this.events.get(id);
     if (known) return known;
-    const r = await outbox.getEvent(id);
+    return this.fetchEvent(id);
+  }
+  private async fetchEvent(id: string, author?: string) {
+    const r = await outbox.getEvent(id, author ? { author } : undefined);
     if (this.closed) return;
-    if (r.result?.event?.id === id) {
+    if (r.result?.event?.id === id && (!author || r.result.event.pubkey === author)) {
       this.events.set(id, r.result.event);
-      return r.result.event;
+      return this.observe(r.result);
     }
   }
   async paint(url: string, target: HTMLImageElement) {

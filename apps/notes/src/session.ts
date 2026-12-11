@@ -10,9 +10,8 @@ import {
 import { capturePosition, returnToPosition, type Position } from './navigation.js';
 import { threadParent } from './thread-parent.js';
 import { NotePlayback } from './playback.js';
-import { newDeliveryId, readDelivery } from './host-delivery.js';
 import { runtimeHasDomain } from './domain-availability.js';
-import { Sources, SavedState, query, batches, follow } from './gateway.js';
+import { Sources, SavedState, batches, follow } from './gateway.js';
 import {
   feedRows,
   featured,
@@ -55,7 +54,7 @@ type Snapshot = {
   since: number;
   route?: Route;
 };
-type Pending = { id?: string; draft: string; deliveryId?: string; retrying?:boolean };
+type Pending = { draft: string };
 const emptySnapshot: Snapshot = { events: [], visible: [], since: 0 };
 export class Session {
   source: Sources;
@@ -65,10 +64,6 @@ export class Session {
   private threadSub?: { close(): void };
   private bookmarkIds = new Set<string>();
   private privateLists = false;
-  private privateRead = false;
-  private bookmarkReadFailed = false;
-  private receiptTimer?: number;
-  private checkingReceipts = false;
   private live = true;
   private loaded = false;
   private started = 0;
@@ -153,7 +148,7 @@ export class Session {
       form.onsubmit = event => event.preventDefault();
       form.append(label, address, submit);
       stream.prepend(form);
-      const result = await query([{kinds: [1], limit: 24}]).catch(() => undefined);
+      const result = await this.source.query([{kinds: [1], limit: 24}]).catch(() => undefined);
       if (!this.live) return;
       const notes = (result?.rows ?? []).filter(e => e.kind === 1);
       await this.source.ingest(notes);
@@ -199,15 +194,11 @@ export class Session {
     const resume = thread ?? cached.route;
     if (resume && !this.route) void this.open(resume);
     stream.addEventListener('scroll', this.track, { passive: true });
-    this.receiptTimer=window.setInterval(()=>{
-      if (document.visibilityState==='visible' && [...this.uncertain.values()].some(s=>s.deliveryId)) void this.reconcile();
-    },10000);
     window.addEventListener('online', this.reconnect);
     window.addEventListener('pagehide', this.flush);
   }
   private reconnect = () => {
     void this.refresh();
-    void this.reconcile();
   };
   private flush = () => {
     this.remember();
@@ -282,8 +273,8 @@ export class Session {
         const filter = { authors, kinds: [1, 6], limit: 80 };
         const sub = outbox.subscribe([{ ...filter, since: from }], { authors });
         this.subs.push(sub);
-        sub.on('event', ({ event }) => {
-          this.enqueue(event);
+        sub.on('event', row => {
+          this.enqueue(this.source.observe(row));
         });
         sub.on('closed', () => {
           if (this.live && !this.loading) {
@@ -294,7 +285,7 @@ export class Session {
         let until: number | undefined;
         // Reopening can span several relay pages. Include the boundary second on the next request.
         while (this.live) {
-          const page = await query(
+          const page = await this.source.query(
             [
               {
                 ...filter,
@@ -329,7 +320,6 @@ export class Session {
       this.renderFeed();
       restore(stream, this.savedAnchor);
       this.persist();
-      void this.reconcile();
     } catch {
       if (this.live) {
         this.partial = true;
@@ -356,7 +346,7 @@ export class Session {
     const before = this.historyUntil;
     try {
       for (const authors of batches([...this.follows], 32)) {
-        const page = await query(
+        const page = await this.source.query(
           [{ authors, kinds: [1, 6], until: before - 1, limit: 64 }],
           authors,
         );
@@ -643,13 +633,18 @@ export class Session {
   }
   private async repost(note: NostrEvent) {
     await this.action('repost/' + note.id, async () => {
+      const source = await this.source.repostSource(note).catch(() => undefined);
+      if (!this.live) return;
+      if (!source) throw Error('No source relay found for this note. Repost was not sent.');
+      const { event, relay } = source;
+      const protectedNote = event.tags.some(tag => tag.length === 1 && tag[0] === '-');
       const r = await outbox.publish({
         kind: 6,
         created_at: Math.floor(Date.now() / 1000),
-        content: JSON.stringify(note),
+        content: protectedNote ? '' : JSON.stringify(event),
         tags: [
-          ['e', note.id],
-          ['p', note.pubkey],
+          ['e', event.id, relay],
+          ['p', event.pubkey],
         ],
       });
       if (!r.ok) throw Error(r.error || 'Repost declined.');
@@ -658,32 +653,16 @@ export class Session {
   }
   private async checkBookmarks() {
     this.privateLists = false;
-    this.privateRead = false;
-    this.bookmarkReadFailed = false;
     if (!runtimeHasDomain('lists')) return;
     try {
       const support = await lists.supported();
       if (!this.live) return;
-      const bookmark = support.find(
+      this.privateLists = support.some(
         (s) =>
           s.kind === 10003 &&
           s.privateItems === true &&
           (!s.supportedItemTypes || s.supportedItemTypes.includes('event')),
       );
-      this.privateLists = Boolean(bookmark);
-      if (bookmark && 'privateReadSelector' in bookmark && bookmark.privateReadSelector === 'bookmarks.private.v1') {
-        this.privateRead = true;
-        try {
-          const references = await identity.getList('bookmarks.private.v1');
-          if (!this.live) return;
-          if (!Array.isArray(references)) throw Error('Unavailable bookmark list');
-          this.bookmarkIds = new Set(references.filter(id=>typeof id==='string' && /^[a-f0-9]{64}$/.test(id)));
-        } catch {
-          this.bookmarkIds.clear();
-          this.bookmarkReadFailed = true;
-        }
-        this.syncCardActions();
-      }
     } catch {
       this.privateLists = false;
     }
@@ -694,7 +673,6 @@ export class Session {
       if (!this.live) return;
       if (!this.privateLists)
         throw Error('Private bookmarks unavailable in this shell');
-      if (this.bookmarkReadFailed) throw Error('Could not read your private bookmarks.');
       const item = {
           itemType: 'event' as const,
           value: note.id,
@@ -708,7 +686,7 @@ export class Session {
       if (!this.live) return;
       if (saved) this.bookmarkIds.delete(note.id);
       else this.bookmarkIds.add(note.id);
-      if (!this.privateRead) await this.store.write('private-saves', [...this.bookmarkIds]);
+      await this.store.write('private-saves', [...this.bookmarkIds]);
       if (!this.live) return;
       this.syncCardActions();
       if (this.route?.page === 'bookmarks') void this.open(this.route);
@@ -764,7 +742,7 @@ export class Session {
     try {
       if (route.page === 'profile') {
         const author = route.id!;
-        const result = await query([{kinds: [1], authors: [author], limit: 20}], [author]).catch(() => undefined);
+        const result = await this.source.query([{kinds: [1], authors: [author], limit: 20}], [author]).catch(() => undefined);
         if (!active()) return;
         const notes = (result?.rows ?? []).filter(e => e.pubkey === author && e.kind === 1);
         await this.source.profiles([author]);
@@ -813,10 +791,6 @@ export class Session {
           );
           return;
         }
-        if (this.bookmarkReadFailed) {
-          content.replaceChildren(state('Could not read your private bookmarks.'));
-          return;
-        }
         const records = await Promise.all(
           [...this.bookmarkIds].map((id) => this.source.get(id)),
         );
@@ -825,7 +799,7 @@ export class Session {
         await this.source.profiles([...new Set(notes.map((e) => e.pubkey))]);
         if (!active()) return;
         content.replaceChildren(
-          ...(this.privateRead ? [] : [state('This shell can save privately. It can only show bookmarks saved on this device.')]),
+          state('This shell can save privately. It can only show bookmarks saved on this device.'),
           ...notes.map((note) =>
             this.card({ note, at: note.created_at, reposts: [] }),
           ),
@@ -835,7 +809,7 @@ export class Session {
             state(
               this.bookmarkIds.size
                 ? 'Saved notes could not be loaded.'
-                : this.privateRead ? 'No private bookmarks yet.' : 'No bookmarks saved on this device yet.',
+                : 'No bookmarks saved on this device yet.',
             ),
           );
         return;
@@ -906,14 +880,14 @@ export class Session {
       const filter: NostrFilter = { kinds: [1], '#e': [note.id], limit: 120 };
       const sub = outbox.subscribe([filter]);
       this.threadSub = sub;
-      sub.on('event', ({ event }) => {
+      sub.on('event', row => {
         if (active())
           void this.source
-            .ingest([event])
+            .ingest([this.source.observe(row)])
             .then(showReplies)
             .catch(() => {});
       });
-      const page = await query([filter]);
+      const page = await this.source.query([filter]);
       if (!active()) return;
       await this.source.ingest(page.rows);
       showReplies();
@@ -937,8 +911,8 @@ export class Session {
     focus: boolean,
   ) {
     const key = note?.id ?? 'new';
-    const value =
-      this.drafts.get(key) ?? (await this.store.read('draft/' + key, ''));
+    const pendingDraft = this.uncertain.get(key)?.draft ?? '';
+    const value = this.drafts.get(key) ?? (await this.store.read('draft/' + key, pendingDraft));
     if (!active()) return;
     if (!note) content.replaceChildren();
     const box = el('form', 'editor'),
@@ -955,7 +929,7 @@ export class Session {
     const pending = el(
       'span',
       'muted',
-      this.uncertain.get(key)?.retrying ? 'Saved for redelivery' : this.uncertain.has(key) ? 'Delivery unconfirmed' : '',
+      this.uncertain.has(key) ? 'Delivery unconfirmed' : '',
     );
     const send = el('button', 'primary', note ? 'Reply' : 'Post');
     send.type = 'button';
@@ -991,8 +965,7 @@ export class Session {
           created_at: Math.floor(Date.now() / 1000),
         };
         if (!active()) return;
-        const deliveryId = newDeliveryId();
-        this.uncertain.set(key, { draft: value, deliveryId });
+        this.uncertain.set(key, { draft: value });
         const recorded = await this.store.write(
           'unconfirmed',
           Object.fromEntries(this.uncertain),
@@ -1012,8 +985,7 @@ export class Session {
         }
         let result;
         try {
-          const options = {...(note ? {toInboxes:[note.pubkey]} : {}), ...(deliveryId ? {deliveryId} : {})};
-          result = await outbox.publish(template, note || deliveryId ? options : undefined);
+          result = await outbox.publish(template, note ? { toInboxes: [note.pubkey] } : undefined);
         } catch {
           result = { ok: false, error: 'publication result unknown' };
         }
@@ -1021,14 +993,13 @@ export class Session {
         this.uncertain.delete(key);
         if (!result.ok) {
           const uncertain =
-            /unknown|unconfirmed|timeout|timed out|connection/i.test(
+            /unknown|uncertain|unconfirmed|not confirmed|timeout|timed out|connection/i.test(
               result.error ?? '',
             ) ||
             ('relays' in result &&
               Object.values(result.relays ?? {}).some(Boolean));
           if (uncertain) {
-            this.uncertain.set(key, { id: result.eventId, draft: value, deliveryId });
-            if (deliveryId) void this.reconcile();
+            this.uncertain.set(key, { draft: value });
           }
           await this.store.write(
             'unconfirmed',
@@ -1059,62 +1030,12 @@ export class Session {
       });
     };
   }
-  private async reconcile() {
-    if (this.checkingReceipts || !this.live) return;
-    this.checkingReceipts=true;
-    try {await this.checkReceipts();} finally {this.checkingReceipts=false;}
-  }
-  private async checkReceipts() {
-    for (const [key, send] of this.uncertain) {
-      try {
-        let delivered = true;
-        let cancelled = false;
-        if (send.deliveryId) {
-          const receipt = await readDelivery(send.deliveryId);
-          if (!this.live || this.uncertain.get(key)!==send || !receipt || (send.id && send.id!==receipt.eventId)) continue;
-          if (receipt.state==='pending' || receipt.state==='unconfirmed') {
-            const retrying = receipt.state==='pending';
-            if (send.retrying!==retrying) {
-              this.uncertain.set(key,{...send,retrying,id:receipt.eventId});
-              await this.store.write('unconfirmed',Object.fromEntries(this.uncertain));
-              if (this.live && this.route && (this.route.id ?? 'new')===key) await this.open(this.route);
-            }
-            continue;
-          }
-          cancelled = receipt.state === 'cancelled';
-          delivered = receipt.state === 'delivered';
-        } else {
-          // A public copy does not acknowledge the directed inboxes of a reply.
-          if (key !== 'new' || !send.id) continue;
-          const e = await this.source.get(send.id);
-          if (!this.live || this.uncertain.get(key)!==send || !e || e.pubkey!==this.account) continue;
-        }
-        this.uncertain.delete(key);
-        await this.store.write(
-          'unconfirmed',
-          Object.fromEntries(this.uncertain),
-        );
-        if (delivered &&
-          (this.drafts.get(key) ??
-            (await this.store.read('draft/' + key, ''))) === send.draft
-        ) {
-          this.drafts.set(key, '');
-          await this.store.write('draft/' + key, '');
-        }
-        if (this.route && (this.route.id ?? 'new') === key)
-          await this.open(this.route);
-        if (cancelled) this.notice('Redelivery stopped. Draft kept.');
-      } catch {
-        /* A relay may still have no acknowledgement. Keep the original identity. */
-      }
-    }
-  }
   private async people(active: () => boolean) {
     const curated = await Promise.all(
       featured.map(
         async (p) =>
           (
-            await query(
+            await this.source.query(
               [
                 {
                   kinds: [39089],
@@ -1129,7 +1050,7 @@ export class Session {
       ),
     );
     const other = this.browsing
-      ? (await query([{ kinds: [39089], limit: 80 }])).rows
+      ? (await this.source.query([{ kinds: [39089], limit: 80 }])).rows
       : [];
     if (!active()) return;
     const first = newestPacks(curated.flat()),
@@ -1183,7 +1104,7 @@ export class Session {
           throw Error('Following is unavailable in this shell.');
         const latest = newestPacks(
           (
-            await query(
+            await this.source.query(
               [
                 {
                   kinds: [39089],
@@ -1246,7 +1167,6 @@ export class Session {
   }
   stop() {
     this.playback.close();
-    window.clearInterval(this.receiptTimer);
     window.clearTimeout(this.batchTimer);
     this.incoming.clear();
     this.live = false;

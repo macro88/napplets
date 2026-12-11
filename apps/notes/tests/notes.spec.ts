@@ -308,76 +308,144 @@ test('opens the new conversation from the modeled successful Outbox response', a
   await expect(page.getByLabel('Replying to You')).toBeVisible();
 });
 
-test('a fresh device reads private bookmarks through the advertised owner-approved selector',async({page})=>{
-  await open(page,`
-    const available = napplet.lists.supported;
-    napplet.lists.supported=async()=> (await available()).map(list=>({...list,privateReadSelector:'bookmarks.private.v1'}));
-    napplet.identity.getList=async selector=>{if(selector!=='bookmarks.private.v1') throw Error('Wrong list'); return [notesDemo.original.id];};`);
-  await page.getByRole('button',{name:'Open bookmarks'}).click();
-  await expect(page.locator('#content .body')).toContainText('First light');
-  await expect(page.locator('#content')).not.toContainText('saved on this device');
-});
-test('directed reply after a lost acknowledgement uses one persisted delivery ID, then clears the matching draft on confirmation',async({page})=>{
-  await open(page,`
-    let sent=0, key, eventId, delivered=false;
-    const publish=napplet.outbox.publish;
-    napplet.outbox.publish=async(template,options)=>{
-      sent++; key=options?.deliveryId;
-      await publish(template,options);
-      eventId=notesDemo.events.find(e=>e.content===template.content)?.id;
-      return {ok:false,error:'publication result unknown',eventId};
-    };
-    window.hypergolicOutboxDelivery={version:1,status:async(id)=>id===key&&eventId?{profile:'hypergolic.outbox-delivery/1',deliveryId:key,eventId,state:delivered?'delivered':'pending'}:null};
-    window.confirmDelivery=()=>{delivered=true;window.dispatchEvent(new Event('online'));};
-    window.replySend=()=>({sent,key});`);
-  await page.getByRole('button',{name:'Reply to Lee Park'}).click();
-  await page.locator('textarea').fill('Durable test reply');
-  await page.locator('form button').click();
-  await expect(page.locator('form')).toContainText('Saved for redelivery');
-  await expect(page.locator('form button')).toBeDisabled();
-  expect(await run(page,'replySend()')).toEqual({sent:1,key:expect.stringMatching(/^[0-9a-f]{32}$/)});
-  await run(page,'confirmDelivery()');
-  await expect(page.locator('textarea')).toHaveValue('');
-  expect(await run(page,'replySend().sent')).toBe(1);
+const captureReposts = `
+  window.templates = [];
+  napplet.outbox.publish = async template => { templates.push(template); return {ok: true}; };
+  Date.now = () => 1800000000000;
+`;
+
+for (const protectedOriginal of [false, true]) {
+  test(`repost submits the exact NIP-18 template for a ${protectedOriginal ? 'protected' : 'normal'} original`, async ({page}) => {
+    await open(page, captureReposts + `
+      ${protectedOriginal ? "notesDemo.original.tags.push(['-']);" : ''}
+      napplet.outbox.getEvent = async () => { throw Error('Source must come from the original query row'); };
+    `);
+    await page.getByRole('button', {name: 'Repost Lee Park’s note'}).click();
+    await expect(page.locator('#notice')).toHaveText('Reposted');
+    const original = await run(page, 'notesDemo.original') as {id: string; pubkey: string};
+    expect(await run(page, 'templates')).toEqual([{
+      kind: 6, created_at: 1800000000,
+      content: protectedOriginal ? '' : JSON.stringify(original),
+      tags: [['e', original.id, 'wss://lee.example'], ['p', original.pubkey]],
+    }]);
+  });
+}
+
+// The feed still contains both reposts and their relay hints. Only Lee's row lacks an observation.
+const hideOriginalSource = `
+  const query = napplet.outbox.query;
+  napplet.outbox.query = async (...args) => {
+    const result = await query(...args);
+    for (const row of result.events) if (row.event.id === notesDemo.original.id) delete row.sidecar;
+    return result;
+  };
+  window.lookups = [];
+`;
+test('repost recovers the exact original and its usable relay from a fresh ID lookup', async ({page}) => {
+  await open(page, captureReposts + hideOriginalSource + `
+    napplet.outbox.getEvent = async (id, options) => {
+      lookups.push({id, options});
+      return {result: {event: notesDemo.original, sidecar: {relayHints: ['invalid', 'wss://relay.example/notes']}}};
+    };`);
+  await page.getByRole('button', {name: 'Repost Lee Park’s note'}).click();
+  await expect(page.locator('#notice')).toHaveText('Reposted');
+  const original = await run(page, 'notesDemo.original') as {id: string; pubkey: string};
+  expect(await run(page, 'lookups')).toEqual([{id: original.id, options: {author: original.pubkey}}]);
+  expect(await run(page, 'templates')).toEqual([{
+    kind: 6, created_at: 1800000000, content: JSON.stringify(original),
+    tags: [['e', original.id, 'wss://relay.example/notes'], ['p', original.pubkey]],
+  }]);
 });
 
-test('a cancelled delivery keeps the draft available without resubmitting it', async ({page}) => {
+for (const [reason, result] of [
+  ['missing sidecar', '{event: notesDemo.original}'],
+  ['unusable hints', "{event: notesDemo.original, sidecar: {relayHints: ['wss://', 'https://relay.example', 'wss://user:pass@relay.example', 'wss://relay.example/#fragment']}}"],
+  ['wrong event', "{event: notesDemo.events.find(e => e.kind === 1 && e.id !== notesDemo.original.id), sidecar: {relayHints: ['wss://elsewhere.example']}}"],
+]) {
+  test(`repost stays unsent with ${reason} on the original lookup`, async ({page}) => {
+    await open(page, captureReposts + hideOriginalSource + `
+      napplet.outbox.getEvent = async id => { lookups.push(id); return {result: ${result}}; };`);
+    await page.getByRole('button', {name: 'Repost Lee Park’s note'}).click();
+    await expect(page.locator('#notice')).toHaveText('No source relay found for this note. Repost was not sent.');
+    expect(await run(page, 'lookups')).toEqual([await run(page, 'notesDemo.original.id')]);
+    expect(await run(page, 'templates')).toEqual([]);
+  });
+}
+
+test('a live-only note carries its subscription source into a repost', async ({page}) => {
+  await open(page, captureReposts + `
+    napplet.outbox.getEvent = async () => { throw Error('No backfill available'); };`);
+  await expect(page.getByRole('button', {name: 'Repost Lee Park’s note'})).toBeVisible();
+  await run(page, "window.liveNote = notesDemo.emit(notesDemo.maya, 1, 'Arrived live', [], 1800000001)");
+  await page.getByRole('button', {name: '↑ 1 new note', exact: true}).click();
+  await page.locator('#stream article').filter({hasText: 'Arrived live'}).getByRole('button', {name: 'Repost Maya Wu’s note'}).click();
+  await expect(page.locator('#notice')).toHaveText('Reposted');
+  const original = await run(page, 'liveNote') as {id: string; pubkey: string};
+  expect(await run(page, 'templates')).toEqual([{
+    kind: 6, created_at: 1800000000, content: JSON.stringify(original),
+    tags: [['e', original.id, 'wss://following.example'], ['p', original.pubkey]],
+  }]);
+});
+
+test('an account change during source lookup keeps the prior account’s repost unsent', async ({page}) => {
+  await open(page, captureReposts + hideOriginalSource + `
+    napplet.outbox.getEvent = id => new Promise(resolve => {
+      lookups.push(id);
+      window.finishLookup = () => resolve({result: {event: notesDemo.original, sidecar: {relayHints: ['wss://lee.example']}}});
+    });`);
+  await page.getByRole('button', {name: 'Repost Lee Park’s note'}).click();
+  expect(await run(page, 'lookups')).toEqual([await run(page, 'notesDemo.original.id')]);
+  await run(page, 'notesDemo.change(notesDemo.second)');
+  await expect(page.getByText('Posts from people you follow will appear here')).toBeVisible();
+  await run(page, 'finishLookup()');
+  expect(await run(page, 'templates')).toEqual([]);
+});
+
+test('a fresh device shows the local bookmark scope even if the account has remote saves', async ({page}) => {
   await open(page, `
-    let sends = 0, deliveryId, eventId, state = 'pending';
+    notesDemo.saved.set(notesDemo.owner, new Set([notesDemo.original.id]));
+    window.listReads = 0;
+    napplet.identity.getList = async () => { listReads++; return [notesDemo.original.id]; };`);
+  await page.getByRole('button', {name: 'Open bookmarks'}).click();
+  await expect(page.locator('#content')).toContainText('No bookmarks saved on this device yet.');
+  expect(await run(page, 'listReads')).toBe(0);
+});
+
+test('unknown directed delivery keeps the draft under its account across reconnect and session restart',async({page})=>{
+  await open(page, `
+    window.sends = [];
     const publish = napplet.outbox.publish;
     napplet.outbox.publish = async (template, options) => {
-      sends++;
-      deliveryId = options?.deliveryId;
-      await publish(template, options);
-      eventId = notesDemo.events.find(e => e.content === template.content)?.id;
-      return {ok: false, error: 'publication result unknown', eventId};
-    };
-    window.hypergolicOutboxDelivery = {
-      version: 1,
-      status: async id => id === deliveryId && eventId
-        ? {profile: 'hypergolic.outbox-delivery/1', deliveryId, eventId, state}
-        : null,
-    };
-    window.cancelDelivery = () => {
-      state = 'cancelled';
-      window.dispatchEvent(new Event('online'));
-    };
-    window.countSends = () => sends;`);
+      sends.push(options);
+      await publish(template);
+      throw Error('Lost response');
+    };`);
+  const draft = 'Did you take the coast path?\nI might go on Sunday.';
   await page.getByRole('button', {name: 'Reply to Lee Park'}).click();
-  const draft = 'Keep this draft when redelivery stops.';
   await page.locator('textarea').fill(draft);
   await page.locator('form button').click();
-  await expect(page.locator('form')).toContainText('Saved for redelivery');
-  await expect(page.locator('form button')).toBeDisabled();
-
-  await run(page, 'cancelDelivery()');
-  await expect(page.locator('#notice')).toHaveText('Redelivery stopped. Draft kept.');
+  await expect(page.locator('form')).toContainText('Delivery unconfirmed');
+  await run(page, "window.dispatchEvent(new Event('online'))");
+  await run(page, 'notesDemo.change(notesDemo.second)');
+  await expect(page.locator('textarea')).toHaveValue('');
+  await run(page, 'notesDemo.change(notesDemo.owner)');
   await expect(page.locator('textarea')).toHaveValue(draft);
-  await expect(page.locator('form button')).toBeEnabled();
-  expect(await run(page, "JSON.parse(notesDemo.memory.get(notesDemo.owner + '/unconfirmed'))")).toEqual({});
-  expect(await run(page, 'countSends()')).toBe(1);
+  await expect(page.locator('form')).toContainText('Delivery unconfirmed');
+  await expect(page.locator('form button')).toBeDisabled();
+  expect(await run(page, 'sends')).toEqual([{toInboxes: [await run(page, 'notesDemo.lee')]}]);
 });
 
+test('an old pending record restores the draft without claiming a retry or sending', async ({page}) => {
+  await open(page, `
+    notesDemo.memory.set(notesDemo.owner + '/unconfirmed', JSON.stringify({new: {draft: 'My original note', retrying: true}}));
+    window.sends = 0;
+    napplet.outbox.publish = async () => { sends++; };`);
+  await page.getByRole('button', {name: 'New note', exact: true}).click();
+  await expect(page.getByLabel('Public note')).toHaveValue('My original note');
+  await expect(page.locator('form [role=status]')).toHaveText('Delivery unconfirmed');
+  await expect(page.locator('form button')).toBeDisabled();
+  expect(await run(page, 'sends')).toBe(0);
+});
 
 test('return through a profile and thread root to the selected reply and triggering feed control', async ({page}) => {
   await open(page,`
