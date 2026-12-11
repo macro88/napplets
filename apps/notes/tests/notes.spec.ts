@@ -323,3 +323,40 @@ test('directed reply after a lost acknowledgement uses one persisted delivery ID
   await expect(page.locator('textarea')).toHaveValue('');
   expect(await run(page,'replySend().sent')).toBe(1);
 });
+
+test('a cancelled delivery keeps the draft available without resubmitting it', async ({page}) => {
+  await open(page, `
+    let sends = 0, deliveryId, eventId, state = 'pending';
+    const publish = napplet.outbox.publish;
+    napplet.outbox.publish = async (template, options) => {
+      sends++;
+      deliveryId = options?.deliveryId;
+      await publish(template, options);
+      eventId = notesDemo.events.find(e => e.content === template.content)?.id;
+      return {ok: false, error: 'publication result unknown', eventId};
+    };
+    window.hypergolicOutboxDelivery = {
+      version: 1,
+      status: async id => id === deliveryId && eventId
+        ? {profile: 'hypergolic.outbox-delivery/1', deliveryId, eventId, state}
+        : null,
+    };
+    window.cancelDelivery = () => {
+      state = 'cancelled';
+      window.dispatchEvent(new Event('online'));
+    };
+    window.countSends = () => sends;`);
+  await page.getByRole('button', {name: 'Reply to Lee Park'}).click();
+  const draft = 'Keep this draft when redelivery stops.';
+  await page.locator('textarea').fill(draft);
+  await page.locator('form button').click();
+  await expect(page.locator('form')).toContainText('Saved for redelivery');
+  await expect(page.locator('form button')).toBeDisabled();
+
+  await run(page, 'cancelDelivery()');
+  await expect(page.getByRole('status')).toHaveText('Redelivery stopped. Draft kept.');
+  await expect(page.locator('textarea')).toHaveValue(draft);
+  await expect(page.locator('form button')).toBeEnabled();
+  expect(await run(page, "JSON.parse(notesDemo.memory.get(notesDemo.owner + '/unconfirmed'))")).toEqual({});
+  expect(await run(page, 'countSends()')).toBe(1);
+});

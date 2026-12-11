@@ -973,6 +973,7 @@ export class Session {
     for (const [key, send] of this.uncertain) {
       try {
         let delivered = true;
+        let cancelled = false;
         if (send.deliveryId) {
           const receipt = await readDelivery(send.deliveryId);
           if (!this.live || this.uncertain.get(key)!==send || !receipt || (send.id && send.id!==receipt.eventId)) continue;
@@ -985,9 +986,8 @@ export class Session {
             }
             continue;
           }
-          // Cancellation ends retries. The original publication may still have arrived.
-          if (receipt.state==='cancelled') continue;
-          delivered = receipt.state==='delivered';
+          cancelled = receipt.state === 'cancelled';
+          delivered = receipt.state === 'delivered';
         } else {
           // A public copy does not acknowledge the directed inboxes of a reply.
           if (key !== 'new' || !send.id) continue;
@@ -1008,6 +1008,7 @@ export class Session {
         }
         if (this.route && (this.route.id ?? 'new') === key)
           await this.open(this.route);
+        if (cancelled) this.notice('Redelivery stopped. Draft kept.');
       } catch {
         /* A relay may still have no acknowledgement. Keep the original identity. */
       }
