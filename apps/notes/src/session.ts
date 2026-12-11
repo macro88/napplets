@@ -7,6 +7,8 @@ import {
   type EventTemplate,
   type NostrFilter,
 } from '@napplet/sdk';
+import { capturePosition, returnToPosition, type Position } from './navigation.js';
+import { NotePlayback } from './playback.js';
 import { newDeliveryId, readDelivery } from './host-delivery.js';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Sources, SavedState, query, batches, follow } from './gateway.js';
@@ -39,10 +41,12 @@ const detail = document.querySelector<HTMLElement>('#detail')!;
 const arrival = document.querySelector<HTMLElement>('#arrival')!;
 const picker = document.querySelector<HTMLDialogElement>('#picker')!;
 type Route = {
-  page: 'thread' | 'compose' | 'bookmarks' | 'people' | 'pack';
+  page: 'thread' | 'compose' | 'bookmarks' | 'people' | 'pack' | 'profile' | 'image';
   id?: string;
 };
+const titles = { thread: 'Thread', compose: 'New note', bookmarks: 'Bookmarks', people: 'Find people', pack: 'Follow pack', profile: 'Profile', image: 'Image' };
 type Snapshot = {
+  follows?: string[];
   events: NostrEvent[];
   visible: string[];
   anchor?: Anchor;
@@ -52,7 +56,7 @@ type Snapshot = {
 type Pending = { id?: string; draft: string; deliveryId?: string; retrying?:boolean };
 const emptySnapshot: Snapshot = { events: [], visible: [], since: 0 };
 export class Session {
-  source = new Sources();
+  source: Sources;
   follows = new Set<string>();
   visible = new Set<string>();
   private subs: { close(): void }[] = [];
@@ -71,7 +75,10 @@ export class Session {
   private route?: Route;
   private routeGeneration = 0;
   private savedAnchor?: Anchor;
-  private currentFocus = '';
+  private origin?: Position;
+  private history: {route: Route; position: Position}[] = [];
+  private playback = new NotePlayback();
+  private previousFollows?: Set<string>;
   private noticeTimer?: number;
   private saveTimer?: number;
   private busy = new Set<string>();
@@ -97,6 +104,7 @@ export class Session {
     }, 40);
   }
   constructor(readonly account: string) {
+    this.source = new Sources(account);
     this.store = new SavedState(
       account,
       () => this.live,
@@ -113,6 +121,46 @@ export class Session {
     }, 6000);
   }
   async start(thread?: Route) {
+    if (!this.account) {
+      stream.replaceChildren(state('Loading public notes…'));
+      if (thread) void this.open(thread);
+      const address = el('input');
+      address.id = 'public-note-address';
+      address.autocomplete = 'off';
+      address.placeholder = 'note1…, nevent1… or event ID';
+      const label = el('label', 'label', 'Open a public note');
+      label.htmlFor = address.id;
+      const form = el('form', 'editor');
+      const submit = el('button', 'primary', 'Open note');
+      const openAddress = async () => {
+        const value = address.value.trim().replace(/^nostr:/i, '');
+        let id = value.toLowerCase();
+        if (!/^[0-9a-f]{64}$/.test(id)) {
+          const decoded = runtimeHasDomain('common') && await Promise.resolve().then(() => common.decodeNip19(value)).catch(() => undefined);
+          id = decoded && decoded.ok && (decoded.nip19Type === 'note' || decoded.nip19Type === 'nevent') ? decoded.eventId ?? decoded.hex ?? '' : '';
+        }
+        if (!this.live) return;
+        if (/^[a-f0-9]{64}$/.test(id)) await this.open({page: 'thread', id});
+        else this.notice('Enter a public note address or its 64-character event ID.');
+      };
+      submit.type = 'button';
+      submit.onclick = () => void openAddress();
+      address.onkeydown = event => {
+        if (event.key === 'Enter') { event.preventDefault(); void openAddress(); }
+      };
+      form.onsubmit = event => event.preventDefault();
+      form.append(label, address, submit);
+      stream.prepend(form);
+      const result = await query([{kinds: [1], limit: 24}]).catch(() => undefined);
+      if (!this.live) return;
+      const notes = (result?.rows ?? []).filter(e => e.kind === 1);
+      await this.source.ingest(notes);
+      if (!this.live) return;
+      stream.replaceChildren(form, ...notes.map(note => this.card({note, at: note.created_at, reposts: []})));
+      if (!result || result.partial) stream.append(state('Public notes could not be loaded.', btn('Retry', () => void this.start())));
+      else if (!notes.length) stream.append(state('No public notes found on your relays.'));
+      return;
+    }
     const cached = await this.store.read('reading', emptySnapshot);
     if (!this.live) return;
     this.started = cached.since;
@@ -126,6 +174,14 @@ export class Session {
       );
     if (!Number.isFinite(this.historyUntil)) this.historyUntil = undefined;
     for (const e of cached.events) this.source.events.set(e.id, e);
+    if (cached.follows) {
+      this.follows = new Set(cached.follows);
+      this.previousFollows = new Set(cached.follows);
+      if (cached.events.length) {
+        this.renderFeed();
+        restore(stream, this.savedAnchor);
+      }
+    }
     const pending = await this.store.read<Record<string, Pending>>(
       'unconfirmed',
       {},
@@ -190,6 +246,7 @@ export class Session {
     }
     void this.store.write('reading', {
       events,
+      follows: [...this.follows],
       visible: [...this.visible].slice(-1300),
       since: this.started,
       anchor: this.savedAnchor,
@@ -215,7 +272,11 @@ export class Session {
       this.partial = false;
       for (const sub of this.subs) sub.close();
       this.subs = [];
-      for (const authors of batches([...this.follows], 32)) {
+      // A new follow needs its existing notes even when the account already has a read cursor.
+      const added = new Set(follows.filter(k => this.previousFollows && !this.previousFollows.has(k)));
+      const groups = [...batches(follows.filter(k => !added.has(k)), 32), ...batches([...added], 32)];
+      for (const authors of groups) {
+        const backfill = initial || added.has(authors[0]!);
         const filter = { authors, kinds: [1, 6], limit: 80 };
         const sub = outbox.subscribe([{ ...filter, since: from }], { authors });
         this.subs.push(sub);
@@ -236,7 +297,7 @@ export class Session {
               {
                 ...filter,
                 ...(until !== undefined ? { until } : {}),
-                ...(initial ? {} : { since: from }),
+                ...(backfill ? {} : { since: from }),
               },
             ],
             authors,
@@ -247,7 +308,7 @@ export class Session {
           if (!page.rows.length) break;
           const oldest = Math.min(...page.rows.map((e) => e.created_at));
           this.historyUntil = Math.min(this.historyUntil ?? Infinity, oldest);
-          if (initial || page.rows.length < filter.limit || oldest <= from)
+          if (backfill || page.rows.length < filter.limit || oldest <= from)
             break;
           if (oldest === until) {
             this.partial = true;
@@ -257,10 +318,11 @@ export class Session {
         }
       }
       if (!this.live) return;
-      if (initial) {
-        for (const r of this.rows()) this.visible.add(r.note.id);
-        this.started = from;
+      for (const row of this.rows()) {
+        if (initial || added.has(row.note.pubkey) || row.reposts.some(k => added.has(k))) this.visible.add(row.note.id);
       }
+      this.previousFollows = new Set(follows);
+      if (initial) this.started = from;
       this.loaded = true;
       this.renderFeed();
       restore(stream, this.savedAnchor);
@@ -377,9 +439,11 @@ export class Session {
     for (const r of items) fragment.append(this.card(r));
     if (this.historyUntil && items.length)
       fragment.append(btn('Load older notes', () => void this.older(), 'pack'));
+    if (this.follows.size) fragment.append(btn('Find people', () => void this.open({page: 'people'}), 'pack'));
     const focused = document.activeElement as HTMLElement | null;
     const focusId = focused?.closest<HTMLElement>('[data-note]')?.dataset.note;
     const label = focused?.getAttribute('aria-label');
+    this.playback.stopWithin(stream);
     stream.replaceChildren(fragment);
     if (anchor) restore(stream, anchor);
     if (focusId) {
@@ -399,6 +463,7 @@ export class Session {
       name = this.source.name(note.pubkey);
     const art = el('article', 'note');
     art.dataset.note = note.id;
+    art.setAttribute('aria-label', 'Note by ' + name);
     art.tabIndex = -1;
     if (row.reposts.length)
       art.append(
@@ -412,7 +477,7 @@ export class Session {
             ' reposted',
         ),
       );
-    const header = el('div', 'byline'),
+    const header = btn('', () => void this.open({page: 'profile', id: note.pubkey}), 'byline'),
       pic = el('span', 'portrait', name.slice(0, 1)),
       identityBox = el('div');
     const photo = this.source.people.get(note.pubkey)?.picture;
@@ -429,36 +494,30 @@ export class Session {
       el('strong', '', name),
       el('small', '', age(note.created_at)),
     );
+    header.setAttribute('aria-label', 'View profile of ' + name);
     header.append(pic, identityBox);
-    const imageUrl = media(note);
-    const body = el(
-      'p',
-      'body',
-      imageUrl ? note.content.replace(imageUrl, '').trim() : note.content,
-    );
-    const show = () => {
-      if (!inThread) {
-        this.currentFocus = note.id;
-        void this.open({ page: 'thread', id: note.id });
-      }
-    };
-    if (!inThread) {
-      body.addEventListener('click', show);
-      art.addEventListener('keydown', (e) => {
-        if (e.target === art && e.key === 'Enter') show();
-      });
-    }
+    const attachment = media(note);
+    const playable = attachment && runtimeHasDomain('resource');
+    const text = playable ? note.content.replace(attachment.url, '').trim() : note.content;
+    const body = inThread ? el('p', 'body', text) :
+      btn(text || 'Open discussion', () => void this.open({page: 'thread', id: note.id}), 'body');
     art.append(header, body);
-    if (imageUrl && runtimeHasDomain('resource')) {
+    if (playable && attachment.kind === 'image') {
       const img = el('img', 'attachment');
       img.hidden = true;
-      img.alt = tag(note, 'alt') || 'Image attached by ' + name;
-      art.append(img);
-      void this.source.paint(imageUrl, img);
+      img.alt = attachment.alt || 'Image attached by ' + name;
+      const zoom = btn('View image', () => void this.open({page: 'image', id: note.id}), 'image-link');
+      zoom.setAttribute('aria-label', 'View image from ' + name);
+      zoom.append(img);
+      art.append(zoom);
+      void this.source.paint(attachment.url, img).then(() => {
+        if (!img.hidden && zoom.firstChild?.nodeType === Node.TEXT_NODE) zoom.firstChild.remove();
+      });
+    } else if (playable && attachment.kind !== 'image') {
+      art.append(this.playback.control(attachment.kind, attachment.url, name));
     }
     const actions = el('div', 'actions');
     const reply = iconButton('reply', 'Reply to ' + name, () => {
-      this.currentFocus = note.id;
       void this.open({ page: 'thread', id: note.id }, true);
     });
     const repost = iconButton(
@@ -506,6 +565,10 @@ export class Session {
     mark.setAttribute('aria-pressed', String(saved));
     actions.append(reply, repost, heart, mark);
     art.append(actions);
+    if (!this.account) {
+      actions.replaceChildren(btn('Reply', () => this.notice('Select a Nostr account in your shell to reply.')));
+      return art;
+    }
     if (inThread) {
       const extra = btn('More reactions', () => this.pick(note), 'extra');
       art.append(extra);
@@ -647,8 +710,10 @@ export class Session {
     return this.route?.page === 'thread' ? this.route : undefined;
   }
   closeDetail() {
-    if (this.route?.page === 'pack') {
-      void this.open({ page: 'people' });
+    this.playback.stop();
+    const previous = this.history.pop();
+    if (previous) {
+      void this.open(previous.route, false, previous.position);
       return;
     }
     this.routeGeneration++;
@@ -658,31 +723,29 @@ export class Session {
     document.querySelector('#app')!.classList.remove('detail-open');
     content.replaceChildren();
     restore(stream, this.savedAnchor);
-    if (this.currentFocus)
-      stream
-        .querySelector<HTMLElement>('[data-note="' + this.currentFocus + '"]')
-        ?.focus({ preventScroll: true });
+    if (this.origin) returnToPosition(stream, this.origin);
     this.persist();
   }
-  async open(route: Route, focusDraft = false) {
+  async open(route: Route, focusDraft = false, returning?: Position) {
     if (!this.live) return;
-    if (!this.route) this.remember();
+    const current = this.route;
+    if (!current) {
+      this.remember();
+      this.origin = capturePosition(stream);
+    } else if (!returning && (current.page !== route.page || current.id !== route.id)) {
+      this.history.push({route: current, position: capturePosition(content)});
+    }
+    this.playback.stop();
     const turn = ++this.routeGeneration;
     this.threadSub?.close();
     this.threadSub = undefined;
     this.route = route;
     detail.hidden = false;
     document.querySelector('#app')!.classList.add('detail-open');
-    const names = {
-      thread: 'Thread',
-      compose: 'New note',
-      bookmarks: 'Bookmarks',
-      people: 'Find people',
-      pack: 'Follow pack',
-    };
-    document.querySelector('#view-title')!.textContent = names[route.page];
-    document.querySelector('#back')!.textContent =
-      route.page === 'pack' ? '‹ Find people' : '‹ Following';
+    document.querySelector('#view-title')!.textContent = titles[route.page];
+    const backTo = this.history.at(-1)?.route;
+    document.querySelector('#back')!.textContent = '‹ ' + (backTo ? titles[backTo.page] : this.account ? 'Following' : 'Public notes');
+    if (!focusDraft && !returning) document.querySelector<HTMLElement>('#view-title')!.focus({preventScroll: true});
     content.replaceChildren(state('Loading…'));
     content.scrollTop = 0;
     this.persist();
@@ -690,6 +753,44 @@ export class Session {
       content.replaceChildren(state('Loading bookmarks…'));
     const active = () => this.live && turn === this.routeGeneration;
     try {
+      if (route.page === 'profile') {
+        const author = route.id!;
+        const result = await query([{kinds: [1], authors: [author], limit: 20}], [author]).catch(() => undefined);
+        if (!active()) return;
+        const notes = (result?.rows ?? []).filter(e => e.pubkey === author && e.kind === 1);
+        await this.source.profiles([author]);
+        if (!active()) return;
+        const person = this.source.people.get(author);
+        content.replaceChildren(el('h3', 'packs-title', this.source.name(author)));
+        if (this.account && author !== this.account && runtimeHasDomain('common')) {
+          const followed = this.follows.has(author);
+          content.append(btn(followed ? 'Unfollow' : 'Follow', () => void this.action('follow', async () => {
+            await follow([author], followed);
+            if (!active()) return;
+            await this.refresh();
+            if (active()) await this.open(route);
+          })));
+        }
+        if (person?.about) content.append(el('p', 'profile-about', person.about));
+        content.append(el('p', 'profile-key', author));
+        for (const note of notes.sort((a,b) => b.created_at-a.created_at)) {
+          this.source.events.set(note.id, note);
+          content.append(this.card({note, at: note.created_at, reposts: []}));
+        }
+        if (!result || result.partial) content.append(state('Some public notes could not be loaded.', btn('Retry', () => void this.open(route))));
+        else if (!notes.length) content.append(state('No recent notes found.'));
+        return;
+      }
+      if (route.page === 'image') {
+        const note = await this.source.get(route.id!);
+        if (!active()) return;
+        const attachment = note && media(note);
+        const img = el('img', 'full-image');
+        img.alt = attachment?.alt || 'Attached image';
+        if (attachment?.kind === 'image') await this.source.paint(attachment.url, img);
+        if (active()) content.replaceChildren(img.src ? img : state('Image unavailable.', btn('Retry', () => void this.open(route))));
+        return;
+      }
       if (route.page === 'compose') {
         await this.editor(undefined, active, true);
         return;
@@ -740,7 +841,7 @@ export class Session {
       }
       const note = await this.source.get(route.id!);
       if (!active()) return;
-      if (!note) {
+      if (!note || note.kind !== 1) {
         content.replaceChildren(
           state(
             'This note is unavailable.',
@@ -798,7 +899,7 @@ export class Session {
       content.append(
         this.card({ note, at: note.created_at, reposts: [] }, true),
       );
-      await this.editor(note, active, focusDraft);
+      if (this.account) await this.editor(note, active, focusDraft);
       if (!active()) return;
       const replies = el('div');
       content.append(replies);
@@ -809,6 +910,7 @@ export class Session {
           .sort(
             (a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id),
           );
+        this.playback.stopWithin(replies);
         replies.replaceChildren(
           ...notes.map((n) =>
             this.card({ note: n, at: n.created_at, reposts: [] }),
@@ -830,7 +932,7 @@ export class Session {
       await this.source.ingest(page.rows);
       showReplies();
       if (active() && page.partial)
-        replies.append(state('Some replies could not be loaded.'));
+        content.append(state('Some replies could not be loaded.'));
     } catch {
       if (active())
         content.append(
@@ -839,6 +941,8 @@ export class Session {
             btn('Retry', () => void this.open(route)),
           ),
         );
+    } finally {
+      if (active() && returning) returnToPosition(content, returning);
     }
   }
   private async editor(
@@ -879,7 +983,12 @@ export class Session {
         this.uncertain.has(key) ||
         this.busy.has('send/' + key);
     };
-    box.append(label, input, pending, send);
+    pending.setAttribute('role', 'status');
+    const author = el('span', 'muted', 'Posting as ' + this.source.name(this.account));
+    void this.source.profiles([this.account]).then(() => {
+      if (active()) author.textContent = 'Posting as ' + this.source.name(this.account);
+    });
+    box.append(author, label, input, pending, send);
     content.append(box);
     if (focus) input.focus();
     box.onsubmit = (event) => event.preventDefault();
@@ -1116,12 +1225,12 @@ export class Session {
           )) {
             if (!active()) return;
             await follow(group);
-            for (const k of group) this.follows.add(k);
+
           }
         } finally {
           if (active()) {
             await this.refresh();
-            await this.open({ page: 'pack', id: e.id });
+            if (active()) await this.open({ page: 'pack', id: e.id });
           }
         }
       });
@@ -1137,15 +1246,20 @@ export class Session {
     all.disabled = keys.every((k) => this.follows.has(k));
     content.append(all);
     for (const key of keys) {
-      const line = el('div', 'person', this.source.name(key)),
-        isFollowed = this.follows.has(key);
-      const b = btn(isFollowed ? 'Following' : 'Follow', () => void add([key]));
-      b.disabled = isFollowed;
-      line.append(b);
+      const line = el('div', 'person');
+      const profile = btn(this.source.name(key), () => void this.open({page: 'profile', id: key}), 'person-name');
+      const remove = () => void this.action('follow', async () => {
+        await follow([key], true);
+        if (!active()) return;
+        await this.refresh();
+        if (active()) await this.open({page: 'pack', id});
+      });
+      line.append(profile, this.follows.has(key) ? btn('Unfollow', remove) : btn('Follow', () => void add([key])));
       content.append(line);
     }
   }
   stop() {
+    this.playback.close();
     window.clearInterval(this.receiptTimer);
     window.clearTimeout(this.batchTimer);
     this.incoming.clear();

@@ -25,13 +25,13 @@ nappletType: notes
 purpose: Catch up with people you follow and return to the passage you left.
 topics: [nostr, notes, following]
 requires: [identity, outbox, storage]
-optional: [common, lists, resource, theme]
+optional: [common, lists, relay, resource, theme]
 SDK baseline: "@napplet/sdk 0.39.0, @napplet/nap 0.45.0, @napplet/vite-plugin 0.18.0"
 SDK helpers:
   identity: [getPublicKey, onChanged, getFollows]
   outbox: [query, subscribe, getEvent, publish]
   storage: [getItem, setItem, removeItem]
-  common: [getProfile, follow, react]
+  common: [encodeNip19, decodeNip19, follow, unfollow, react]
   lists: [supported, add, remove]
   resource: [bytes]
   theme: [themeGet, themeOnChanged]
@@ -43,10 +43,10 @@ density: "Compact controls and 16–18 px reading text at phone size, scalable w
 tiers: "Tiny single note; compact single pane; regular wider measure; wide feed and detail side by side; short height scrolls the entire active pane."
 minimum size: none
 theme: "Optional shell palette across the full surface. Light paper #F8F5EF, ink #24221F, rust #AA4708. Dark charcoal #211F1D, ivory #F6F1E7, orange #F5A04B."
-states: "Loading follows; confirmed empty with Find people; offline or partial with retained notes and Retry; signed out with a prompt to select an account in the shell."
+states: "Loading follows; confirmed empty with Find people; offline or partial with retained notes and Retry; signed out with public notes and an account prompt when replying."
 ```
 
-**Authority and fallbacks.** Ship one self-contained HTML artifact. The shell owns identity, relay connections, signatures, approvals, encryption and persistent storage. External image bytes use Resource. No raw network, browser storage or signer keys in the guest. Identity, Outbox and Storage are required to deliver the core reading journey. A missing Common or Lists integration leaves reading usable and gives an explanation at the affected action. Full v1 acceptance still requires follows, reactions and private bookmarks on the target shell. Missing Resource uses initials and text. Missing Theme uses the local palette. References are the [pinned authoring guidance](../../studio/upstream/napplet-web/README.md), [NAP-COMMON](https://github.com/napplet/naps/pull/67), [NAP-LISTS](https://github.com/napplet/naps/pull/68) and [NAP-OUTBOX](https://github.com/napplet/naps/pull/32).
+**Authority and fallbacks.** Ship one self-contained HTML artifact. The shell owns identity, relay connections, signatures, approvals, encryption and persistent storage. Image, audio and video bytes use Resource. Playback begins on request and stops when the reader leaves the view. No raw network, browser storage or signer keys in the guest. Identity, Outbox and Storage are required to deliver the core reading journey. A missing Common or Lists integration leaves reading usable and gives an explanation at the affected action. Full v1 acceptance still requires follows, reactions and private bookmarks on the target shell. Missing Resource uses initials and text. Missing Theme uses the local palette. References are the [pinned authoring guidance](../../studio/upstream/napplet-web/README.md), [NAP-COMMON](https://github.com/napplet/naps/pull/67), [NAP-LISTS](https://github.com/napplet/naps/pull/68) and [NAP-OUTBOX](https://github.com/napplet/naps/pull/32).
 
 **Feed data.** Read the active account and follow set. Query kinds 1 and 6 for followed authors in bounded batches, then subscribe and reconcile overlapping history by event ID. Resolve a repost to its verified original. For a reply, resolve the direct parent’s author before including it in Following or its new-notes count. A missing parent stays unresolved; it does not establish an eligible relationship. Threads load available replies irrespective of follow membership. Preserve branch selection during backfill. Keep separate states for an incomplete relay response and a verified empty result. [NIP-10 threads](https://github.com/nostr-protocol/nips/blob/master/10.md) · [NIP-18 reposts](https://github.com/nostr-protocol/nips/blob/master/18.md)
 

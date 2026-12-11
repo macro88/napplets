@@ -22,8 +22,9 @@ export async function query(filters: NostrFilter[], authors?: string[]) {
 }
 export const shortKey = (pubkey: string) =>
   pubkey.slice(0, 8) + '…' + pubkey.slice(-4);
-export type Person = { name: string; picture?: string };
+export type Person = { name: string; about?: string; picture?: string };
 export class Sources {
+  constructor(private readonly owner: string) {}
   events = new Map<string, NostrEvent>();
   people = new Map<string, Person>();
   private photos = new Map<string, Promise<string>>();
@@ -48,6 +49,7 @@ export class Sources {
     }
     await this.profiles([
       ...new Set([
+        ...(this.owner ? [this.owner] : []),
         ...records.map((e) => e.pubkey),
         ...[...needed]
           .map((id) => this.events.get(id)?.pubkey)
@@ -70,6 +72,7 @@ export class Sources {
           const p = JSON.parse(e.content);
           this.people.set(e.pubkey, {
             name: String(p.display_name || p.name || shortKey(e.pubkey)),
+            about: typeof p.about === 'string' ? p.about : undefined,
             picture: typeof p.picture === 'string' ? p.picture : undefined,
           });
         } catch {
@@ -134,7 +137,7 @@ export function batches<T>(items: T[], size: number) {
     groups.push(items.slice(i, i + size));
   return groups;
 }
-export async function follow(keys: string[]) {
+export async function follow(keys: string[], remove = false) {
   const npubs = await Promise.all(
     keys.map(async (hex) => {
       const r = await common.encodeNip19({ type: 'npub', hex });
@@ -142,8 +145,8 @@ export async function follow(keys: string[]) {
       return r.value;
     }),
   );
-  const result = await common.follow(...npubs);
-  if (!result.ok) throw Error(result.error || 'Follow was declined.');
+  const result = remove ? await common.unfollow(...npubs) : await common.follow(...npubs);
+  if (!result.ok) throw Error(result.error || 'Follow change was declined.');
 }
 type LocalWrite = { data: string };
 const unsaved = new Map<string, Map<string, LocalWrite>>();

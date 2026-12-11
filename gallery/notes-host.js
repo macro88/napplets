@@ -254,6 +254,10 @@ export function installNotesHost(sample = {}) {
         return { ok: true };
       },
       encodeNip19: async (input) => ({ ok: true, value: input.hex }),
+      unfollow: async (...keys) => {
+        for (const k of keys) followSets.get(account).delete(k);
+        return { ok: true };
+      },
       follow: async (...keys) => {
         for (const k of keys) followSets.get(account).add(k);
         return { ok: true };

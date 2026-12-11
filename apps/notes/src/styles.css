@@ -5,7 +5,7 @@
   --accent: #aa4708;
   --on-accent: white;
   font:
-    16px/1.45 -apple-system,
+    100%/1.45 -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
@@ -363,4 +363,18 @@ dialog::backdrop {
   padding: 0;
   clip-path: inset(50%);
   overflow: hidden;
+}
+
+button { touch-action: manipulation; }
+.byline, button.body, .image-link { text-align: start; padding: 0; max-width: 100%; overflow-wrap: anywhere; }
+button.body { display: block; width: 100%; min-height: 44px; }
+.byline > div { min-width: 0; }
+.image-link { display: block; width: 100%; }
+.full-image { display: block; max-width: 100%; height: auto; margin: auto; }
+.profile-about, .profile-key { margin: 1rem; overflow-wrap: anywhere; }
+.profile-key { color: var(--muted); font-size: .85rem; }
+.person-name { min-width: 0; text-align: start; overflow-wrap: anywhere; }
+video, audio { max-width: 100%; }
+@supports (font: -apple-system-body) {
+  :root { font: -apple-system-body; line-height: 1.45; }
 }

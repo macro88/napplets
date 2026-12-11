@@ -150,8 +150,17 @@ test('packs from Studio precede relay discovery and follow all keeps earlier fol
   await page.getByRole('button', { name: /Coastal walkers/ }).click();
   await page.getByRole('button', { name: 'Follow all 2' }).click();
   await expect(
-    page.getByRole('button', { name: 'Following', exact: true }),
+    page.getByRole('button', { name: 'Unfollow', exact: true }),
   ).toHaveCount(2);
+  const member = page.locator('.person').first();
+  await member.locator('.person-name').click();
+  await expect(page.locator('#view-title')).toHaveText('Profile');
+  await page.locator('#back').click();
+  await member.getByRole('button', {name: 'Unfollow'}).click();
+  await expect(member.getByRole('button', {name: 'Follow', exact:true})).toBeVisible();
+  await page.locator('#back').click();
+  await page.locator('#back').click();
+  await expect(page.locator('#stream article').first()).toBeVisible();
 });
 test('missing private list support leaves reading available and sends no public save', async ({
   page,
@@ -261,7 +270,15 @@ test('signed-out trace and return to a selected account', async ({ page }) => {
     page,
     'notesDemo.change(' + JSON.stringify(trace.signedOut.pubkey) + ');',
   );
-  await expect(page.locator('#stream')).toContainText('Select a Nostr account');
+  await expect(page.getByRole('heading', {name: 'Public notes'})).toBeVisible();
+  const id = await run(page, 'notesDemo.original.id') as string;
+  await page.getByLabel('Open a public note').fill(id);
+  await page.getByRole('button', {name: 'Open note', exact: true}).click();
+  await expect(page.locator('#content article').first()).toHaveAttribute('data-note',id);
+  await page.locator('#content article').first().getByRole('button',{name: 'Reply', exact:true}).click();
+  await expect(page.getByRole('status')).toContainText('Select a Nostr account');
+  await expect(page.locator('textarea')).toHaveCount(0);
+  await page.locator('#back').click();
   await expect(
     page.getByRole('button', { name: 'New note', exact: true }),
   ).toBeDisabled();
@@ -354,9 +371,57 @@ test('a cancelled delivery keeps the draft available without resubmitting it', a
   await expect(page.locator('form button')).toBeDisabled();
 
   await run(page, 'cancelDelivery()');
-  await expect(page.getByRole('status')).toHaveText('Redelivery stopped. Draft kept.');
+  await expect(page.locator('#notice')).toHaveText('Redelivery stopped. Draft kept.');
   await expect(page.locator('textarea')).toHaveValue(draft);
   await expect(page.locator('form button')).toBeEnabled();
   expect(await run(page, "JSON.parse(notesDemo.memory.get(notesDemo.owner + '/unconfirmed'))")).toEqual({});
   expect(await run(page, 'countSends()')).toBe(1);
+});
+
+
+test('return through a profile and thread root to the selected reply and triggering feed control', async ({page}) => {
+  await open(page,`
+    let parent=notesDemo.original; const root=parent.id;
+    for (let level=1;level<=5;level++) {
+      const tags=[['e',root,'','root']];
+      if(level>1) tags.push(['e',parent.id,'','reply']);
+      parent=notesDemo.emit(notesDemo.maya,1,'Reply level '+level,tags);
+    }`);
+  const origin = page.locator('#stream .body').filter({hasText:'First light'});
+  await origin.click();
+  for (let level=1;level<=5;level++) {
+    await page.locator('#content button.body').filter({hasText:'Reply level '+level}).click();
+  }
+  const current = page.locator('#content article').first();
+  await expect(current.locator('.body')).toHaveText('Reply level 5');
+  await page.getByRole('button',{name:'View thread root'}).click();
+  await expect(current.locator('.body')).toContainText('First light');
+  await page.locator('#back').click();
+  await expect(current.locator('.body')).toHaveText('Reply level 5');
+  await current.locator('.byline').click();
+  await expect(page.locator('#content h3')).toHaveText('Maya Wu');
+  await page.locator('#back').click();
+  await expect(current.locator('.byline')).toBeFocused();
+  for(let n=5;n>=1;n--) {
+    await expect(current.locator('.body')).toHaveText('Reply level '+n);
+    await page.locator('#back').click();
+  }
+  await expect(current.locator('.body')).toContainText('First light');
+  await page.locator('#back').click();
+  await expect(origin).toBeFocused();
+});
+
+test('cached text opens before a delayed follow lookup resolves', async ({page})=>{
+  await open(page);
+  await expect.poll(()=>run(page,"JSON.parse(notesDemo.memory.get(notesDemo.owner+'/reading')||'{}').follows?.length")).toBe(2);
+  const store = await run(page,'[...notesDemo.memory]');
+  await page.unroute('https://notes.test/');
+  await open(page, 'for(const [k,v] of '+JSON.stringify(store)+') notesDemo.memory.set(k,v);'+
+    'napplet.identity.getFollows=()=>new Promise(resolve=>window.resumeFollows=()=>resolve([notesDemo.maya,notesDemo.jules]));');
+  const origin = page.locator('#stream .body').filter({hasText:'First light'});
+  await origin.click();
+  await expect(page.locator('textarea')).toBeVisible();
+  await page.locator('#back').click();
+  await expect(origin).toBeFocused();
+  await run(page,'resumeFollows()');
 });

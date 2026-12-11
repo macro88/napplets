@@ -2,7 +2,9 @@
 
 Open Following with your Nostr account. Tap a note to read the conversation or reply, and tap the new-notes cue to continue from the oldest new arrival. **Find people** offers Studio’s featured Photography and Napplet Developers packs plus packs from your connected relays. Tap the heart to like or hold it to choose an emoji.
 
-Notes uses Identity, Outbox and account-scoped Storage. Common enables follows and reactions. Private bookmarks require Lists support for private kind 10003 entries and an owner-authorized bookmark read. Resource loads images and Theme supplies shell colours. Limited shells keep the reader usable and report unavailable actions. A shell advertising private kind 10003 writes can save and remove a private entry. Notes labels its device-local view of those confirmed saves. The pinned SDK has no owner-authorized private list read, so a fresh device cannot display the full list yet.
+Use Back to return from a profile, image or thread root to the note you opened it from. From a pack you can read a member’s recent notes, follow them or undo a follow. Public notes can be read while signed out on shells that allow public Outbox reads. Visitors can open a note by event ID, or by its Nostr address on shells with Common. Audio and video use shell-provided Resource bytes and play on request. Closing the view stops playback.
+
+Notes uses Identity, Outbox and account-scoped Storage. Common enables follows and reactions. Private bookmarks require Lists support for private kind 10003 entries and an owner-authorized bookmark read. Resource loads images and Theme supplies shell colours. Limited shells keep the reader usable and report unavailable actions. A shell advertising private kind 10003 writes can save and remove a private entry. Notes labels its device-local view of those confirmed saves. A fresh device can read the synced list when the shell supports owner-authorized private reads.
 
 An uncertain reply retains its draft and blocks another submission. Finding the reply on an unrelated relay cannot confirm delivery to the requested inboxes. Automatic retry and the subsequent delivery receipt require shell support.
 

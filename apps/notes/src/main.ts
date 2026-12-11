@@ -47,7 +47,8 @@ async function change(key: string, force = false) {
   );
   for (const id of ['#compose', '#bookmarks'])
     document.querySelector<HTMLButtonElement>(id)!.disabled = !key;
-  if (!key) return;
+  document.querySelector('#timeline h1')!.textContent = key ? 'Following' : 'Public notes';
+  document.querySelector('#timeline')!.setAttribute('aria-label', key ? 'Following' : 'Public notes');
   const session = new Session(key);
   current = session;
   try {
@@ -88,6 +89,7 @@ async function boot() {
     const key = await identity.getPublicKey();
     if (!changed) await change(key);
   } catch {
+    if (!activeKey && runtimeHasDomain('outbox')) { await change('', true); return; }
     stream.replaceChildren(
       state(
         'Open Notes in a shell with identity, storage and Outbox access.',

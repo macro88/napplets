@@ -12,7 +12,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 export function btn(label: string, action: () => void, cls = '') {
   const b = el('button', cls, label);
   b.type = 'button';
-  b.addEventListener('click', action);
+  b.addEventListener('click', () => {
+    b.focus({ preventScroll: true });
+    action();
+  });
   return b;
 }
 const paths = {
@@ -59,16 +62,16 @@ export function age(stamp: number) {
         : new Date(stamp * 1000).toLocaleDateString();
 }
 export function media(e: NostrEvent) {
-  const img =
-    e.tags
-      .find((t) => t[0] === 'imeta')
-      ?.slice(1)
-      .find((x) => x.startsWith('url '))
-      ?.slice(4) ??
-    e.content.match(
-      /https:\/\/[^\s<>]+\.(?:jpg|jpeg|webp|png|gif|avif)(?:\?[^\s<>]*)?(?=\s|$)/i,
-    )?.[0];
-  return img?.startsWith('https://') ? img : undefined;
+  const fields = e.tags.find(t => t[0] === 'imeta')?.slice(1) ?? [];
+  const field = (key: string) => fields.find(x => x.startsWith(key + ' '))?.slice(key.length + 1);
+  const url = field('url') ?? e.content.match(/https:\/\/[^\s<>]+\.(?:jpg|jpeg|webp|png|gif|avif|mp3|m4a|wav|ogg|mp4|webm|mov)(?:\?[^\s<>]*)?(?=\s|$)/i)?.[0];
+  if (!url?.startsWith('https://')) return;
+  const path = url.split(/[?#]/)[0]!;
+  const mime = field('m') ?? '';
+  const kind: 'audio' | 'video' | 'image' | undefined = mime.startsWith('audio/') || /\.(mp3|m4a|wav|ogg)$/i.test(path) ? 'audio' :
+    mime.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(path) ? 'video' :
+    mime.startsWith('image/') || /\.(jpg|jpeg|webp|png|gif|avif)$/i.test(path) ? 'image' : undefined;
+  if (kind) return {url, kind, alt: field('alt') ?? e.tags.find(t => t[0] === 'alt')?.[1]};
 }
 export type Anchor = {
   id: string;
