@@ -1,6 +1,6 @@
 # Podcast
 
-**Status** — Clarifying
+**Status** — Awaiting confirmation
 
 ## First release
 
@@ -16,6 +16,14 @@ Playing a discovery while another episode is in progress saves the interrupted e
 
 Offline listening is required for the first release. A listener can download an individual episode or enable **Download my queue on Wi-Fi**. With the setting off, adding an episode to the queue does not start a download. With it on, queued episodes download automatically on Wi-Fi. A completed download must survive closing and reopening Podcast.
 
+Keep a moment and share a moment are separate actions. One tap bookmarks the current episode and playback position privately. Sharing opens a preview with the public episode link, a readable timestamp and the public Nostr audience. Publication requires the listener’s approval. The timestamp remains readable in clients that open the episode at the beginning.
+
+## Proposed scope for confirmation
+
+Include playback speed, short rewind, a sleep timer, and publisher-supplied chapters and transcripts in the first release. Where a transcript includes timing, a listener can search for a phrase and play from it. A show with plain text still offers reading and search. An episode with only an audio enclosure still plays. Assess the mobile player with VoiceOver and TalkBack.
+
+Keep show-associated live audio for a later release. A station directory, generated transcripts, exported audio clips and cross-device listening history fall outside this proposed first release.
+
 ## Acceptance examples
 
 - Open Podcast with an empty library and recent Nostr episodes available. Choose Play on a listed episode and hear that episode after any required shell approval. On a separate first launch, choose Add RSS feed directly from Home and paste a public feed.
@@ -24,7 +32,11 @@ Offline listening is required for the first release. A listener can download an 
 - Start either episode, listen partway, then leave and reopen Podcast. Home identifies the episode and Resume continues from the saved position. Repeat with the other source.
 - Download a full episode while connected and wait for completion. Close Podcast, enable airplane mode, then reopen it. Find the downloaded episode, start it, seek beyond the opening minutes and hear playback continue from that point. Exercise this journey on Android and iPhone.
 - With automatic downloads off, queue two episodes and tap Download on only the first. Only the first becomes available offline. Enable the Wi-Fi setting while on cellular. The second stays queued without transferring audio. Join Wi-Fi and verify it downloads in place. Queue a third episode on Wi-Fi and verify it downloads automatically. The queue order stays the same.
-- Proposed recovery example for review during the interview. Paste a public feed that cannot be read. The listener can see which feed failed, retry it, and play the previously queued episodes in their original order.
+- Bookmark a public episode at 18:42 while listening. Playback continues. Reopen Podcast and use the bookmark to hear the same passage within five seconds. Saving it requires no signature or publication.
+- Preview a public Nostr share for 18:42. Cancel or decline the signature. The bookmark and playback survive, and nothing is published. Approve a fresh share and open the resulting post in another client. It shows the public episode link and “Start at 18:42.” Check both an episode discovered on Nostr and one added by public RSS. Never include private feed credentials in a post.
+- Proposed for confirmation: paste a public feed that cannot be read. The listener can see which feed failed, retry it, and play the previously queued episodes in their original order.
+- Proposed for confirmation: play a long episode on both target phones, lock for 30 minutes, pause and resume with system controls, then reopen Podcast and resume within five seconds of the saved position. A user pause during an interruption takes precedence over automatic resumption.
+- Proposed for confirmation: search a supplied timed transcript for a phrase and hear the matching passage. On an episode without a transcript, short rewind still lets the listener repeat what they heard. Check that selecting 1.5× audibly changes the pace and that a sleep timer stops playback and preserves position.
 
 ## Host evidence
 
@@ -36,4 +48,4 @@ Offline listening depends on the shell retaining the complete audio and making i
 
 Design must also establish how the shell enforces Wi-Fi-only transfers when connectivity changes.
 
-The next interview decision is whether a listener can bookmark a passage privately, share its timestamp on Nostr, or do both in the first release.
+Verify host support for speed and sleep timers during design. Select the public episode link for each source and test timestamp behavior in a receiving client. The user has confirmed the listening sources, first-launch discovery, interrupted queue behavior, offline policy, and private and public moment actions. The release recap and proposed remaining scope await the author’s confirmation.
