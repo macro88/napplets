@@ -407,7 +407,15 @@ export class Session {
     } else if (arrival.firstChild) {
       arrival.replaceChildren();
     }
-    const items = rows.filter((r) => this.visible.has(r.note.id));
+    const items = rows.filter(row => this.visible.has(row.note.id)).map(row => {
+      const parentId = references(row.note).parent;
+      let replyContext = '';
+      if (parentId) {
+        const parent = this.source.events.get(parentId);
+        replyContext = parent?.kind === 1 ? 'Replying to ' + this.source.name(parent.pubkey) : 'Reply';
+      }
+      return { ...row, replyContext };
+    });
     // Keep the actual reading nodes when the only change is an arrival above the passage.
     const projection = JSON.stringify([
       failed,
@@ -417,6 +425,7 @@ export class Session {
       items.map((r) => [
         r.note.id,
         this.source.name(r.note.pubkey),
+        r.replyContext,
         r.reposts.map((k) => [k, this.source.name(k)]),
       ]),
     ]);
@@ -464,7 +473,7 @@ export class Session {
       }
     }
   }
-  private card(row: Entry, inThread = false) {
+  private card(row: Entry & { replyContext?: string }, inThread = false) {
     const note = row.note,
       name = this.source.name(note.pubkey);
     const art = el('article', 'note');
@@ -507,7 +516,9 @@ export class Session {
     const text = playable ? note.content.replace(attachment.url, '').trim() : note.content;
     const body = inThread ? el('p', 'body', text) :
       btn(text || 'Open discussion', () => void this.open({page: 'thread', id: note.id}), 'body');
-    art.append(header, body);
+    art.append(header);
+    if (row.replyContext) art.append(el('p', 'reply-context', row.replyContext));
+    art.append(body);
     if (playable && attachment.kind === 'image') {
       const img = el('img', 'attachment');
       img.hidden = true;

@@ -539,3 +539,52 @@ test('a referenced event of a different kind is not displayed as a parent note',
   await expect(page.locator('#content')).not.toContainText('Long-form article');
   await expect(page.getByRole('button', {name: 'View thread root'})).toBeVisible();
 });
+
+test('Following attributes a reply to its direct parent and preserves grouped repost credit', async ({page}) => {
+  await open(page, `
+    const d = notesDemo;
+    const parent = d.emit(d.jules, 1, 'Please meet at the new gate.', [['e', d.original.id, '', 'root']]);
+    const reply = d.emit(d.maya, 1, 'I am on my way.', [['e', d.original.id, '', 'root'], ['e', parent.id, '', 'reply']]);
+    d.emit(d.jules, 6, '', [['e', reply.id], ['p', d.maya]]);
+    d.emit(d.maya, 6, '', [['e', reply.id], ['p', d.maya]]);
+  `);
+  const reply = page.locator('#stream article').filter({hasText:'I am on my way.'});
+  await expect(reply).toHaveCount(1);
+  await expect(reply.locator('strong')).toHaveText('Maya Wu');
+  await expect(reply).toContainText(/Jules Chan and Maya Wu reposted/);
+  await expect(reply.getByText('Replying to Jules Chan', {exact:true})).toBeVisible();
+  await expect(reply).not.toContainText('Replying to Lee Park');
+  const root = page.locator('#stream article').filter({hasText:'First light on the ridge.'});
+  await expect(root).not.toContainText('Replying to');
+});
+
+test('a reply referencing a repost does not enter Following or count as a new note', async ({page}) => {
+  await open(page);
+  await expect(page.locator('#stream article')).toHaveCount(2);
+  await run(page, `
+    const d = notesDemo;
+    const repost = d.events.find(e => e.kind === 6 && e.pubkey === d.maya);
+    const eligibleParent = d.events.find(e => e.kind === 1 && e.pubkey === d.jules);
+    const now = Math.floor(Date.now()/1000) + 2;
+    d.emit(d.jules, 1, 'Reference to a repost', [['e', repost.id, '', 'root']], now);
+    d.emit(d.maya, 1, 'Reference to a note', [['e', eligibleParent.id, '', 'root']], now);
+  `);
+  await expect(page.locator('#arrival button')).toHaveText('↑ 1 new note');
+  await page.locator('#arrival button').click();
+  await expect(page.locator('#stream article:focus')).toContainText('Reference to a note');
+  await expect(page.locator('#stream')).not.toContainText('Reference to a repost');
+});
+
+test('a reposted reply labels an unresolved parent without attributing it to a tagged person', async ({page}) => {
+  await open(page, `
+    const d = notesDemo;
+    const withheldId = 'a'.repeat(64);
+    const reply = d.emit(d.lee, 1, 'See you at ten.', [['e', withheldId, '', 'root'], ['p', d.jules]]);
+    d.emit(d.maya, 6, '', [['e', reply.id], ['p', d.lee]]);
+  `);
+  const row = page.locator('#stream article').filter({hasText:'See you at ten.'});
+  await expect(row).toContainText('Maya Wu reposted');
+  await expect(row.locator('strong')).toHaveText('Lee Park');
+  await expect(row.getByText('Reply', {exact:true})).toBeVisible();
+  await expect(row).not.toContainText('Jules Chan');
+});

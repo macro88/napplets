@@ -163,6 +163,11 @@ button:disabled {
   display: block;
   font-size: 0.78rem;
 }
+.reply-context {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
 .credit {
   font-size: 0.82rem;
   margin: 0 0 10px;

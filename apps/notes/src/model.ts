@@ -37,8 +37,9 @@ export function feedRows(
       )
         include(original, e.created_at, e.pubkey);
     } else if (e.kind === 1) {
-      const parent = references(e).parent;
-      if (!parent || follows.has(events.get(parent)?.pubkey ?? ''))
+      const parentId = references(e).parent;
+      const parent = parentId ? events.get(parentId) : undefined;
+      if (!parentId || (parent?.kind === 1 && follows.has(parent.pubkey)))
         include(e, e.created_at);
     }
   }
