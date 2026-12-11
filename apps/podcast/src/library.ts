@@ -82,8 +82,21 @@ export class LibraryStore {
     }
     this.ready = true;
   }
+  refreshEpisodes(episodes: Episode[]): Promise<void> {
+    return this.change((lib) => {
+      let changed = false;
+      for (const episode of episodes) {
+        const saved = lib.episodes[episode.id];
+        if (saved && JSON.stringify(saved) !== JSON.stringify(episode)) {
+          lib.episodes[episode.id] = episode;
+          changed = true;
+        }
+      }
+      if (!changed) return false;
+    });
+  }
   change(
-    edit: (lib: Library) => void,
+    edit: (lib: Library) => void | false,
     activate?: () => Promise<void>,
   ): Promise<void> {
     const work = this.writes.then(async () => {
@@ -92,7 +105,7 @@ export class LibraryStore {
           "Library storage is unavailable. Reopen Podcast after allowing storage.",
         );
       const copy = structuredClone(this.data);
-      edit(copy);
+      if (edit(copy) === false) return;
       // Keep only episodes which the listener can return to.
       const keep = new Set([
         copy.current,

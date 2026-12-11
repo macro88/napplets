@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Locator } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { bech32 } from "@scure/base";
 import { createHash } from "node:crypto";
@@ -256,6 +256,152 @@ test("a mixed queue survives relaunch and can be reordered with the relay offlin
     .getByRole("button", { name: "Play The last crossing", exact: true })
     .click();
   await expect(f.locator(".episodeTitle")).toHaveText("The last crossing");
+});
+
+test("a queued RSS episode reopens with the refreshed audio and its saved position", async ({
+  page,
+}) => {
+  const url = "https://fieldnotes.example/feed.xml";
+  const oldAudio = "https://fieldnotes.example/harbour.m4a";
+  const newAudio = "https://fieldnotes.example/harbour-v2.mp3";
+  let f = await open(page, controlled);
+  const button = (name: string) => f.getByRole("button", { name, exact: true });
+  const previewFeed = async () => {
+    await button("Home").click();
+    await button("Add RSS feed").click();
+    await f.getByLabel("Public feed URL").fill(url);
+    await button("Preview feed").click();
+  };
+  const saved = () =>
+    f
+      .locator("body")
+      .evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+
+  await previewFeed();
+  await button("Follow show").click();
+  await button("Open The last crossing").click();
+  await button("Play episode").click();
+  await f.locator("body").evaluate(() => window.tick(8));
+  await button("Bookmark this moment").click();
+  for (const title of [B, C]) {
+    await button("Home").click();
+    await button("Open " + title).click();
+    await button("Add last").click();
+  }
+  await button("Queue").click();
+  await button("Play " + B).click();
+  await previewFeed();
+  await button("Open The last crossing").click();
+  await button("Add last").click();
+  const before = JSON.parse(await saved());
+  const id = before.queue[1];
+  expect(before.episodes[id].audio).toBe(oldAudio);
+
+  await f.locator("body").evaluate(
+    async (_el, { url, oldAudio, newAudio }) => {
+      const bytes = window.napplet.resource.bytes;
+      const xml = await (await bytes(url)).text();
+      const updated = xml
+        .replace(oldAudio, newAudio)
+        .replace('type="audio/mp4"', 'type="audio/mpeg"');
+      window.napplet.resource.bytes = async (u) =>
+        u === url
+          ? new Blob([updated], { type: "application/rss+xml" })
+          : bytes(u);
+      const setItem = window.napplet.storage.setItem;
+      window.napplet.storage.setItem = async () => {
+        window.napplet.storage.setItem = setItem;
+        throw Error("Storage temporarily unavailable");
+      };
+    },
+    { url, oldAudio, newAudio },
+  );
+  await previewFeed();
+  await expect(
+    f.getByText(/Could not save the updated episodes/),
+  ).toBeVisible();
+  expect(JSON.parse(await saved())).toEqual(before);
+  await button("Preview feed").click();
+  await expect(button("Open The last crossing")).toBeVisible();
+  const snapshot = await saved();
+  const after = JSON.parse(snapshot);
+  expect(after).toEqual({
+    ...before,
+    episodes: {
+      ...before.episodes,
+      [id]: { ...before.episodes[id], audio: newAudio, mime: "audio/mpeg" },
+    },
+  });
+  expect(after.bookmarks).toContainEqual({ id, time: 8 });
+  expect(after.positions[id]).toBe(8);
+
+  f = await open(
+    page,
+    `${controlled}
+    const create = media.createSession;
+    window.sources = [];
+    media.createSession = opts => {
+      window.sources.push(opts.source);
+      return opts.source.url === ${JSON.stringify(oldAudio)}
+        ? {error: "Publisher retired the original URL"} : create(opts);
+    };
+    delete window.napplet.resource;
+  `,
+    snapshot,
+  );
+  await button("Queue").click();
+  await expect(f.locator("[data-main] .rowTitle")).toHaveText([
+    B,
+    C,
+    "The last crossing",
+  ]);
+  await button("Play The last crossing").click();
+  await expect(f.locator(".episodeTitle")).toHaveText("The last crossing");
+  expect(await f.locator("body").evaluate(() => window.sources)).toEqual([
+    { url: newAudio, mimeType: "audio/mpeg" },
+  ]);
+  await expect(f.locator("[data-main] [data-position]")).toHaveText("0:08");
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, viewport: { width: 352, height: 526 } });
+  test("episode titles have a 48-pixel tap target on Home, Queue and the mini-player", async ({
+    page,
+  }) => {
+    const f = await open(page, controlled);
+    const button = (name: string) =>
+      f.getByRole("button", { name, exact: true });
+    const checkTarget = async (target: Locator) => {
+      await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      const size = await target.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const ownsPoint = (x: number, y: number) =>
+          el.contains(document.elementFromPoint(x, y));
+        return {
+          width: r.width,
+          height: r.height,
+          top: ownsPoint(r.x + r.width / 2, r.top + 2),
+          bottom: ownsPoint(r.x + r.width / 2, r.bottom - 2),
+        };
+      });
+      expect(size.width).toBeGreaterThanOrEqual(48);
+      expect(size.height).toBeGreaterThanOrEqual(48);
+      expect(size.top && size.bottom).toBe(true);
+    };
+
+    await checkTarget(button(A));
+    await checkTarget(button("Open " + C));
+    await button("Open " + C).tap({ position: { x: 6, y: 44 } });
+    await button("Add last").tap();
+    await button("Home").tap();
+    await button("Play episode").tap();
+    await button("Open queue").tap();
+    await checkTarget(button("Open " + C));
+    await checkTarget(button("Play " + C));
+    await checkTarget(button("Open player for " + A));
+    await button("Open player for " + A).tap({ position: { x: 6, y: 44 } });
+    await expect(f.getByRole("heading", { name: "Now playing" })).toBeVisible();
+  });
 });
 
 test("a failed library write or refused source keeps the original episode and its position", async ({

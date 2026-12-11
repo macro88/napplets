@@ -31,12 +31,13 @@ pnpm gallery:build --use-built-guests
 pnpm gallery:verify
 ```
 
-The unsigned HTML with the quote-tag fix is 67,947 bytes, SHA-256 `239c1ce65281a5fa9b6dbd37e3d668de8bb361362ebf5c497b8fb8a77bc3f1b4`.
+The unsigned HTML is 68,268 bytes, SHA-256 `d16b0edb2b9cceb42038d793d3f658adb8df3d57d397d12cd24f714ae7fc09c0`.
 
 The production guest is one standalone `dist/index.html`. The build emits an unsigned kind 35129 manifest with identifier `podcast`, icon and two real screenshots. The Studio build retains these files together as `podcast-unsigned`. The source starts from the [upstream boilerplate](https://github.com/napplet/boilerplate/tree/cbbebe9bd56271277b054535c0a8d720a588f61d) and uses SDK 0.39.0.
 
 - Chromium and WebKit exercise real sample audio, pause, mixed-source queue editing and reopen, returning to 20:00, saved and refused writes, public feed failure and recovery, publisher text, private bookmarks and public share review in a restricted frame. Four layouts range from 200 × 160 to 2400 × 1200.
 - Long positions, delivery results, denial, native Play and session retirement use controlled host observations. The trace fixture draws on the pinned model's destroyed-session, storage-success and relay-acknowledged publication records. Model coverage ends at those protocol observations. [Model revision](https://github.com/nostrocket/Nostr-Applet-Protocol-Formal-Verification/tree/7fa21cd5bb54e4772879aeef08b0905d561c9016) · [Artifact tests](tests/podcast.spec.ts)
 - The share regressions inspect the unsigned kind 1 template handed to the shell. Recent and followed-show episodes carry a NIP-18 quote tag with the referenced event ID, its author and an available relay hint. Public RSS episodes with a shareable item GUID carry the NIP-73 identifier and type. Cancelling and bookmarking make zero publish calls. [NIP-18 quote reposts](https://github.com/nostr-protocol/nips/blob/97d3531c44bf2e0869855fc95f6421da75016372/18.md#quote-reposts)
-- All 28 browser cases passed across Chromium and WebKit. Upstream unsigned-artifact conformance passed eight checks. Five signed-manifest checks and the clean-teardown measurement were skipped. The source scan reported three size advisories for the controller and screen rendering.
+- The 32 browser cases include refreshing a queued RSS episode, retiring its old audio URL and reopening at 0:08 with its bookmark and queue order intact. They also exercise taps near the edges of Home, Queue and mini-player titles. Physical Android Chrome measured each title at least 48 × 48 CSS pixels in the gallery.
+- Upstream unsigned-artifact conformance passed eight checks. Five signed-manifest checks and the clean-teardown measurement were skipped. The source scan reported three size advisories for the controller and screen rendering.
 - Device acceptance for startup, 30 minutes locked, native interruptions, continuous play, offline replay and accessibility is pending. This is an unsigned Studio preview. Release and bundling are separate milestones. [Brief](brief.md) · [Design](design.md) · [Native acceptance](host-handoff.md#first-phone-run)
