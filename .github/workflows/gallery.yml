@@ -40,6 +40,12 @@ jobs:
           include-hidden-files: true
           path: |
             apps/nearby-group-chat/dist/
+      - name: Retain unsigned Notes candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: notes-unsigned
+          include-hidden-files: true
+          path: apps/notes/dist/
       - name: Retain unsigned Podcast candidate
         uses: actions/upload-artifact@v4
         with:
