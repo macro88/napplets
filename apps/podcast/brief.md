@@ -14,7 +14,7 @@ On first launch, Home shows recent episodes published on Nostr. Each entry offer
 
 Playing a discovery while another episode is in progress saves the interrupted episode's position and preserves the existing queue. When the discovery finishes naturally, playback returns to the interrupted episode at its saved position. The queued episodes follow in their original order.
 
-Offline listening is required for the first release. A completed download must survive closing and reopening Podcast.
+Offline listening is required for the first release. A listener can download an individual episode or enable **Download my queue on Wi-Fi**. With the setting off, adding an episode to the queue does not start a download. With it on, queued episodes download automatically on Wi-Fi. A completed download must survive closing and reopening Podcast.
 
 ## Acceptance examples
 
@@ -23,6 +23,7 @@ Offline listening is required for the first release. A completed download must s
 - With episode A playing at 20:00 and B then C queued, tap Play on discovery D. Let D finish. A resumes at its saved position around 20:00. When A finishes, B plays, followed by C.
 - Start either episode, listen partway, then leave and reopen Podcast. Home identifies the episode and Resume continues from the saved position. Repeat with the other source.
 - Download a full episode while connected and wait for completion. Close Podcast, enable airplane mode, then reopen it. Find the downloaded episode, start it, seek beyond the opening minutes and hear playback continue from that point. Exercise this journey on Android and iPhone.
+- With automatic downloads off, queue two episodes and tap Download on only the first. Only the first becomes available offline. Enable the Wi-Fi setting while on cellular. The second stays queued without transferring audio. Join Wi-Fi and verify it downloads in place. Queue a third episode on Wi-Fi and verify it downloads automatically. The queue order stays the same.
 - Proposed recovery example for review during the interview. Paste a public feed that cannot be read. The listener can see which feed failed, retry it, and play the previously queued episodes in their original order.
 
 ## Host evidence
@@ -33,4 +34,6 @@ Hypergolic v0.6.0 is the target shell. Its development candidate decoded an 87-m
 
 Offline listening depends on the shell retaining the complete audio and making it playable again after reopening without a network connection. The target candidate's documented progressive playback covers streaming. Durable downloads remain a dependency for design and verification.
 
-The next decision is how a listener prepares their queue for offline use. Manual per-episode downloads and optional automatic downloads of queued episodes on Wi-Fi are under consideration.
+Design must also establish how the shell enforces Wi-Fi-only transfers when connectivity changes.
+
+The next interview decision is whether a listener can bookmark a passage privately, share its timestamp on Nostr, or do both in the first release.
