@@ -8,6 +8,7 @@ import {
   type NostrFilter,
 } from '@napplet/sdk';
 import { capturePosition, returnToPosition, type Position } from './navigation.js';
+import { threadParent } from './thread-parent.js';
 import { NotePlayback } from './playback.js';
 import { newDeliveryId, readDelivery } from './host-delivery.js';
 import { runtimeHasDomain } from './domain-availability.js';
@@ -852,46 +853,9 @@ export class Session {
       content.replaceChildren();
       const { parent, root } = references(note);
       if (parent) {
-        const context = el('div');
-        content.append(context);
-        if (root && root !== parent)
-          context.append(
-            btn(
-              'View thread root',
-              () => void this.open({ page: 'thread', id: root }),
-            ),
-          );
-        const loadParent = async () => {
-          const event = await this.source.get(parent);
-          if (!active()) return;
-          context.replaceChildren(
-            ...(root && root !== parent
-              ? [
-                  btn(
-                    'View thread root',
-                    () => void this.open({ page: 'thread', id: root }),
-                  ),
-                ]
-              : []),
-          );
-          context.append(
-            event
-              ? btn(
-                  'Replying to ' +
-                    this.source.name(event.pubkey) +
-                    ' · ' +
-                    event.content.slice(0, 100),
-                  () => void this.open({ page: 'thread', id: parent }),
-                )
-              : state(
-                  'Earlier note unavailable',
-                  btn('Load earlier note', () => void loadParent()),
-                ),
-          );
-        };
-        void loadParent().catch(() => {
-          if (active()) context.textContent = 'Earlier note unavailable';
-        });
+        content.append(threadParent(this.source, parent, root, active, id => {
+          void this.open({ page: 'thread', id });
+        }));
       }
       content.append(
         this.card({ note, at: note.created_at, reposts: [] }, true),

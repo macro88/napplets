@@ -480,3 +480,62 @@ test('saving a reply marks only its own bookmark in the thread', async ({page}) 
   await marked.click();
   await expect(reply.getByRole('button',{name:'Bookmark Robin’s note'})).toHaveAttribute('aria-pressed','false');
 });
+
+async function openColdReply(page: Page, fault: 'none' | 'offline' | 'wrong-kind') {
+  await open(page, `
+    notesDemo.change('');
+    const root = notesDemo.original;
+    const wrongKind = ${JSON.stringify(fault)} === 'wrong-kind';
+    const parent = wrongKind
+      ? notesDemo.emit(notesDemo.robin, 30023, 'Long-form article', [['d', 'story']])
+      : notesDemo.emit(notesDemo.robin, 1, 'Meet at the new gate.', [['e', root.id, '', 'root']]);
+    const reply = notesDemo.emit(notesDemo.maya, 1, 'I have arrived.', [['e', root.id, '', 'root'], ['e', parent.id, '', 'reply']]);
+    window.coldReplyId = reply.id;
+    window.parentFault = ${JSON.stringify(fault)};
+    const lookup = napplet.outbox.getEvent;
+    napplet.outbox.getEvent = async id => {
+      if (id === parent.id && window.parentFault === 'offline') throw Error('Offline');
+      return lookup(id);
+    };
+    const query = napplet.outbox.query;
+    napplet.outbox.query = filters => filters.every(f => f.kinds?.includes(1) && !f['#e'] && !f.ids)
+      ? Promise.resolve({events: []}) : query(filters);
+  `);
+  await expect(page.getByText('No public notes found on your relays.')).toBeVisible();
+  await page.getByLabel('Open a public note').fill(await run(page, 'coldReplyId'));
+  await page.getByRole('button', {name: 'Open note', exact: true}).click();
+  await expect(page.locator('#content p.body')).toHaveText('I have arrived.');
+}
+
+test('a cold public reply names the author it answered', async ({page}) => {
+  await openColdReply(page, 'none');
+  await expect(page.locator('#content article strong').first()).toHaveText('Maya Wu');
+  await expect(page.getByRole('button', {name: 'Replying to Robin · Meet at the new gate.'})).toBeVisible();
+});
+
+test('an unavailable direct parent can be retried without losing the root or focus', async ({page}) => {
+  await openColdReply(page, 'offline');
+  const root = page.getByRole('button', {name: 'View thread root'});
+  const retry = page.getByRole('button', {name: 'Load earlier note'});
+  await expect(root).toBeVisible();
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(retry).toBeFocused();
+  await run(page, "parentFault = 'none'");
+  await retry.click();
+  const parent = page.getByRole('button', {name: 'Replying to Robin · Meet at the new gate.'});
+  await expect(parent).toBeFocused();
+  await expect(page.locator('#content p.body')).toHaveText('I have arrived.');
+  await parent.click();
+  await expect(page.locator('#content p.body')).toHaveText('Meet at the new gate.');
+  await page.locator('#back').click();
+  await expect(root).toBeVisible();
+  await expect(page.locator('#content p.body')).toHaveText('I have arrived.');
+});
+
+test('a referenced event of a different kind is not displayed as a parent note', async ({page}) => {
+  await openColdReply(page, 'wrong-kind');
+  await expect(page.getByText('Earlier note unavailable')).toBeVisible();
+  await expect(page.locator('#content')).not.toContainText('Long-form article');
+  await expect(page.getByRole('button', {name: 'View thread root'})).toBeVisible();
+});
