@@ -91,7 +91,8 @@ h2,
 }
 h1 {
   font-size: 1.5rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  text-wrap: balance;
 }
 h2 {
   font-size: 1.4rem;
@@ -113,6 +114,16 @@ header {
 }
 header h1 {
   flex: 1;
+  min-width: 0;
+}
+header:has(.homeAdd, > [data-action="feed"]),
+.homeAdd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+header:has(.homeAdd, > [data-action="feed"]) h1 {
+  flex-basis: max-content;
 }
 #app {
   container-type: inline-size;
@@ -311,12 +322,37 @@ aside {
   margin: 0;
   gap: 0;
 }
-.rowActions:has(.actions) {
+.rowActions:has([data-action="moment"]) {
   max-width: 50%;
 }
 .rowActions .quiet {
   width: 32px;
   min-height: 36px;
+}
+/* The queue's play, move and remove controls share a separate row. */
+.episodeRow:has([data-action="unqueue"]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 4px;
+}
+.rowActions:has([data-action="unqueue"]) {
+  grid-column: 1 / -1;
+  display: block;
+  max-width: none;
+}
+.rowActions .actions:has([data-action="unqueue"]) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(48px, 1fr));
+  gap: 4px;
+}
+.rowActions .actions:has([data-action="unqueue"]) .quiet {
+  width: 100%;
+  min-height: 48px;
+  background: var(--well);
+}
+.rowActions .actions:has([data-action="unqueue"]) [data-action="queued"] {
+  color: var(--accent);
+  background: var(--tint);
 }
 nav,
 .mini {
@@ -326,6 +362,10 @@ nav,
   border-top: 1px solid var(--line);
   background: var(--bg);
   padding: 4px 8px;
+  flex: none;
+}
+nav {
+  padding-block-end: max(4px, env(safe-area-inset-bottom, 0px));
 }
 nav button {
   flex: 1;
@@ -343,6 +383,12 @@ nav [aria-current] {
 }
 .mini .rowTitle {
   flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: clip;
 }
 .mini .time,
 .times,
@@ -432,6 +478,7 @@ label {
   margin: 0.5rem 0;
 }
 input:not([type="range"]):not([type="checkbox"]) {
+  font-size: max(16px, 1rem, 1em);
   width: 100%;
   padding: 0.68rem 0.8rem;
   background: var(--well);
@@ -465,19 +512,15 @@ input:not([type="range"]):not([type="checkbox"]) {
   border-bottom: 1px solid var(--line);
   border-radius: 0;
 }
-#notice:not(:empty) {
-  position: fixed;
-  z-index: 3;
-  bottom: 64px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: 94%;
-  padding: 0.65rem 0.9rem;
+.statusLine:not(:empty) {
+  flex: none;
+  max-block-size: min(4em, 15vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 0.5rem 0.9rem;
   background: var(--ink);
   color: var(--bg);
-  border-radius: 8px;
-  pointer-events: none;
+  text-align: center;
 }
 .sr {
   position: absolute;
@@ -492,7 +535,7 @@ input:not([type="range"]):not([type="checkbox"]) {
     min-height: 48px;
     min-width: 48px;
   }
-  .rowActions:has(.actions) {
+  .rowActions:has([data-action="moment"]) {
     max-width: 52%;
   }
 }
@@ -539,6 +582,16 @@ input:not([type="range"]):not([type="checkbox"]) {
     flex-wrap: wrap;
   }
 }
+@media (max-width: 239px) {
+  #app:has(.tiny + .layout:not(.feedOpen)) + #notice:not(:empty) {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    overflow-wrap: anywhere;
+    padding: 10px;
+  }
+}
 @container (max-width:239px) {
   .tiny {
     display: block;
@@ -561,6 +614,16 @@ input:not([type="range"]):not([type="checkbox"]) {
     display: none;
   }
 }
+/* When the shell or keyboard shortens the viewport, keep every control reachable. */
+@media (max-height: 400px) {
+  .center {
+    overflow: auto;
+  }
+  [data-main] {
+    flex: none;
+    overflow: visible;
+  }
+}
 @media (max-height: 245px) {
   .cover.large {
     display: none;
@@ -576,5 +639,117 @@ input:not([type="range"]):not([type="checkbox"]) {
   }
   .featureWords {
     padding-top: 0;
+  }
+}
+
+/* In touch WebKit, let Dynamic Type supply the root size used by rem. */
+@supports (font: -apple-system-body) {
+  @media (pointer: coarse) {
+    :root {
+      font: -apple-system-body;
+      line-height: 1.42;
+    }
+    h2,
+    h3,
+    .empty,
+    .playerState,
+    .mini .time {
+      overflow-wrap: anywhere;
+    }
+    .glyph {
+      width: min(1.25rem, 36px);
+      height: min(1.25rem, 36px);
+    }
+    .transport,
+    .times {
+      flex-wrap: wrap;
+    }
+    nav button span {
+      max-inline-size: 100%;
+    }
+    @container (max-width: 14rem) {
+      /* Keep controls outside the episode scroll area. At the largest
+         settings allow twice the standard 17pt body and heading sizes. */
+      .layout {
+        grid-template-rows: minmax(0, 1fr);
+        font-size: min(1rem, 34px);
+        line-height: 1.22;
+      }
+      [data-main] {
+        flex: 1 1 0;
+        min-block-size: 0;
+        overflow: auto;
+        padding: 8px 12px 16px;
+      }
+      header,
+      header:has(.homeAdd),
+      .homeAdd,
+      button {
+        gap: 6px;
+      }
+      header {
+        margin-bottom: 6px;
+      }
+      h1,
+      h2,
+      .titleLink,
+      .episodeTitle {
+        text-wrap: balance;
+        line-height: 1.1;
+      }
+      h1 {
+        font-size: min(1.5rem, 51px);
+      }
+      h2 {
+        font-size: min(1.4rem, 48px);
+      }
+      h3,
+      .reading,
+      .passage p {
+        font-size: 1em;
+      }
+      .titleLink,
+      .episodeTitle {
+        font-size: min(1.6rem, 55px);
+      }
+      .sub,
+      .times {
+        font-size: 0.86em;
+      }
+      h2,
+      h3,
+      .feature h2,
+      .actions,
+      .playerState,
+      .reading {
+        margin-block: 6px;
+      }
+      .cover.large,
+      nav .glyph,
+      .homeAdd .glyph {
+        display: none;
+      }
+      .featureWords {
+        padding-top: 0;
+      }
+      .glyph {
+        width: 26px;
+        height: 26px;
+      }
+      button:not(.quiet, .circle, .rowTitle, .titleLink) {
+        padding: 4px 6px;
+      }
+      nav button {
+        font-size: 0.77em;
+        line-height: 1.1;
+      }
+      .mini .rowTitle {
+        -webkit-line-clamp: 1;
+        line-clamp: 1;
+      }
+      .statusLine:not(:empty) {
+        padding: 4px 8px;
+      }
+    }
   }
 }

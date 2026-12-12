@@ -6,6 +6,7 @@ import {
   type Theme,
   type Subscription,
   type NostrEvent,
+  type RelayEventResult,
 } from "@napplet/sdk";
 import { runtimeHasDomain } from "./domain-availability.ts";
 import {
@@ -17,7 +18,6 @@ import {
   shareRef,
   publicReferenceTags,
   type Episode,
-  type Feed,
   type Passage,
 } from "./catalog.ts";
 import { LibraryStore, lineUp, move } from "./library.ts";
@@ -37,6 +37,7 @@ import {
   marks,
   queueView,
   type ScreenState,
+  type Show,
   type View,
   type Route,
   type ShareDraft,
@@ -51,8 +52,7 @@ const subs: Subscription[] = [];
 let route: Route = { view: "home" },
   history: Route[] = [],
   recent: Episode[] = [],
-  catalog = new Map<string, Episode>(),
-  feed: Feed | undefined;
+  catalog = new Map<string, Episode>();
 let catalogStatus = "Looking for recent episodes…",
   feedUrl = "",
   feedError = "",
@@ -68,10 +68,24 @@ let initialized = false,
   initFailure = "",
   lastSignature = "",
   messageTimer = 0;
-function say(text: string) {
+let noticeKind: "bookmark" | undefined;
+// Keep the live region mounted across renders. Its visible copy takes up
+// space above the mini-player so messages never cover playback controls.
+function visibleNotice() {
+  return route.view === "share" && noticeKind === "bookmark"
+    ? ""
+    : (notice.textContent ?? "");
+}
+function setNotice(text: string, kind?: "bookmark") {
+  noticeKind = kind;
   notice.textContent = text;
+  const line = root.querySelector(".statusLine");
+  if (line) line.textContent = visibleNotice();
+}
+function say(text: string, kind?: "bookmark") {
+  setNotice(text, kind);
   clearTimeout(messageTimer);
-  messageTimer = window.setTimeout(() => (notice.textContent = ""), 5500);
+  messageTimer = window.setTimeout(() => setNotice(""), 5500);
 }
 const player = new Player(lib, playerUpdate, say);
 const find = (id?: string | null) =>
@@ -81,14 +95,29 @@ const where = () =>
   player.connected
     ? player.position
     : (lib.data.positions[lib.data.current ?? ""] ?? 0);
+const momentTime = () => Math.floor(player.pendingMoment ?? where());
 const back = () => {
+  const showId = route.view === "show" ? route.id : undefined;
   route = history.pop() ?? { view: "home" };
   render();
+  const source = showId && Array.from(
+    root.querySelectorAll<HTMLElement>('[data-main] [data-action="open-show"]'),
+  ).find((button) => button.dataset.id === showId);
+  if (source) source.focus();
+  else root.querySelector<HTMLElement>("[data-main] h1")?.focus({ preventScroll: true });
 };
-function go(view: View, id?: string, tab = false) {
+function go(view: View | Show, id?: string, tab = false) {
+  if (view === "feed") {
+    feedRequest++;
+    feedLoading = false;
+    feedError = "";
+  }
+  const next: Route = typeof view === "string"
+    ? { view, id }
+    : { view: "show", id, show: view };
   if (tab) history = [];
-  else if (route.view !== view || route.id !== id) history.push(route);
-  route = { view, id };
+  else if (route.view !== next.view || route.id !== next.id) history.push(route);
+  route = next;
   render();
   root
     .querySelector<HTMLElement>("[data-main] h1")
@@ -99,6 +128,7 @@ function playerUpdate() {
     player.status,
     player.connected,
     player.restoringPosition,
+    player.pendingMoment,
     player.actions.join(),
     lib.data.current,
     Math.ceil(player.duration),
@@ -115,17 +145,77 @@ function playerUpdate() {
   if (slider && slider !== document.activeElement)
     slider.value = String(where());
 }
+let showTerm = "",
+  searchStatus = "",
+  searchRequest = 0;
+const showSearchRelay = "wss://search.nos.today";
+const showMatches = new Map<string, string>();
+async function searchShows() {
+  const term = showTerm.trim().toLowerCase();
+  const ticket = ++searchRequest;
+  showMatches.clear();
+  searchStatus = term ? "Searching Nostr…" : "Enter a show name.";
+  render();
+  if (!term) return;
+  const accountName = term.replace(/\s/g, "");
+  const terms = new Set([term, accountName]);
+  let incomplete = false;
+  for (const query of terms) {
+    try {
+      const filter = { kinds: [0, 10154], search: query, limit: 32 };
+      const result = await outbox.query([filter], {
+        relays: [showSearchRelay],
+        timeoutMs: 10000,
+      });
+      if (ticket !== searchRequest || disposed) return;
+      for (const { event } of result.events) {
+        let title: unknown;
+        if (event.kind === 10154)
+          title = event.tags.find((t) => t[0] === "title")?.[1];
+        else if (event.kind === 0) {
+          try {
+            const profile = JSON.parse(event.content);
+            title = profile.display_name || profile.displayName || profile.name;
+          } catch {
+            continue;
+          }
+        }
+        if (
+          typeof title === "string" &&
+          title
+            .toLowerCase()
+            .replace(/\s/g, "")
+            .includes(term.replace(/\s/g, ""))
+        )
+          showMatches.set("nostr:" + event.pubkey, title.slice(0, 200));
+      }
+      incomplete ||= Boolean(result.error || result.incomplete);
+      if (showMatches.size) break;
+    } catch {
+      incomplete = true;
+    }
+    if (ticket !== searchRequest || disposed) return;
+  }
+  searchStatus = showMatches.size
+    ? "Select a publisher to see its episodes."
+    : incomplete
+      ? "Results may be incomplete. Try searching again."
+      : "No matching publishers found.";
+  if (!disposed && ticket === searchRequest) render();
+}
 function viewState(): ScreenState {
   return {
     route,
     recent,
     catalogStatus,
+    showTerm,
+    showMatches,
+    searchStatus,
     current,
     find,
     where,
     lib,
     player,
-    feed,
     feedUrl,
     feedError,
     feedLoading,
@@ -141,6 +231,7 @@ function render() {
   if (disposed) return;
   const before = root.querySelector<HTMLElement>("[data-main]");
   const scroll = before?.scrollTop ?? 0;
+  const panelScroll = before?.parentElement?.scrollTop ?? 0;
   const routeKey = route.view + "-" + (route.id ?? "");
   const same = before?.dataset.route === routeKey;
   const active = document.activeElement as HTMLInputElement | null;
@@ -148,6 +239,7 @@ function render() {
     same && active && root.contains(active)
       ? {
           id: active.id,
+          heading: active === before?.querySelector("h1"),
           action: active.dataset.action,
           key: active.dataset.id,
           start:
@@ -169,20 +261,30 @@ function render() {
     root,
     `<div class="tiny">${tiny ? `<div class="sub">${current() ? "Continue listening" : esc(tiny.show)}</div><h2>${esc(tiny.title)}</h2>${btn(current() ? "toggle" : "play", player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", { id: tiny.id, icon: player.status === "Playing" ? "pause" : "play", text: player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", style: "primary" })}` : route.view === "feed" ? "" : btn("feed", "Add RSS feed")}</div>
   <div class="layout ${["feed", "show", "episode"].includes(route.view) ? "feedOpen" : ""}"><aside class="browse"><h2>Recent on Nostr</h2>${btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" })}${recent.map((e) => row(e)).join("")}${catalogStatus ? empty(catalogStatus) + btn("refresh", "Refresh episodes") : ""}</aside>
-  <section class="center"><div data-main data-route="${esc(routeKey)}">${content(state)}</div>${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}${nav(state)}</section>
+  <section class="center">
+    <div data-main data-route="${esc(routeKey)}">${content(state)}</div>
+    <div class="statusLine" aria-hidden="true">${esc(visibleNotice())}</div>
+    ${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}
+    ${nav(state)}
+  </section>
   <aside class="asideQueue">${route.view === "queue" ? "" : queueView(state, true)}${route.view === "bookmarks" ? "" : marks(state, true)}</aside></div>`,
   );
   const main = root.querySelector<HTMLElement>("[data-main]")!;
-  if (same) main.scrollTop = scroll;
+  if (same) {
+    main.scrollTop = scroll;
+    main.parentElement!.scrollTop = panelScroll;
+  }
   const h = main.querySelector("h1");
   if (h) h.tabIndex = -1;
   if (restore) {
-    const target = restore.id
-      ? document.getElementById(restore.id)
-      : Array.from(main.querySelectorAll<HTMLElement>("[data-action]")).find(
-          (n) =>
-            n.dataset.action === restore.action && n.dataset.id === restore.key,
-        );
+    const target = restore.heading
+      ? h
+      : restore.id
+        ? document.getElementById(restore.id)
+        : Array.from(main.querySelectorAll<HTMLElement>("[data-action]")).find(
+            (n) =>
+              n.dataset.action === restore.action && n.dataset.id === restore.key,
+          );
     target?.focus({ preventScroll: true });
     if (target instanceof HTMLInputElement && restore.start !== null)
       target.setSelectionRange(restore.start, restore.start);
@@ -242,16 +344,105 @@ async function refresh() {
     render();
   }
 }
+function openNostrShow(id: string) {
+  const cached = new Map<string, Episode>();
+  for (const e of [...Object.values(lib.data.episodes), ...catalog.values()])
+    if (e.showId === id) cached.set(e.id, e);
+  const show: Show = {
+    id,
+    title: showMatches.get(id) || lib.data.followed[id] || "Nostr podcast",
+    episodes: [...cached.values()],
+    loading: runtimeHasDomain("outbox"),
+  };
+  if (!show.loading) show.message = "Nostr episode lookup is unavailable.";
+  // Playback can prune a completed episode from storage while this row
+  // is still visible. Keep the displayed episode independently addressable.
+  for (const e of show.episodes) catalog.set(e.id, e);
+  go(show, id);
+  // Network reads must not hold the click lock while the listener navigates.
+  if (show.loading) void loadShowEpisodes(show, route);
+}
+
+async function loadShowEpisodes(show: Show, owner: Route) {
+  const author = show.id.slice(6);
+  const rows: RelayEventResult[] = [];
+  const relevant = () =>
+    !disposed && (route === owner || history.includes(owner));
+  const merge = () => {
+    const items = nostrEpisodes(
+      rows.filter(({ event }) => event.pubkey === author),
+      [],
+    );
+    const cached = new Map(show.episodes.map((e) => [e.id, e]));
+    for (const e of items) {
+      e.show = show.title;
+      e.relayHint ??= cached.get(e.id)?.relayHint;
+      cached.delete(e.id);
+      catalog.set(e.id, e);
+    }
+    show.episodes = [...items, ...cached.values()];
+    return items.length;
+  };
+  let incomplete = false;
+  let found = 0;
+  try {
+    const result = await outbox.query(
+      [{ kinds: [54, 1], authors: [author], limit: 70 }],
+      { authors: [author], timeoutMs: 9000 },
+    );
+    if (!relevant()) return;
+    incomplete = Boolean(result.incomplete || result.error);
+    rows.push(...result.events);
+    found = merge();
+  } catch {
+    incomplete = true;
+  }
+  if (!relevant()) return;
+  if (showMatches.has(show.id) && (incomplete || !found)) {
+    if (found && route === owner) render();
+    try {
+      const filter = {
+        kinds: [54, 1],
+        authors: [author],
+        search: show.title.toLowerCase().replace(/\s/g, ""),
+        limit: 40,
+      };
+      const indexed = await outbox.query([filter], {
+        relays: [showSearchRelay],
+        timeoutMs: 10000,
+      });
+      if (!relevant()) return;
+      incomplete ||= Boolean(indexed.incomplete || indexed.error);
+      rows.push(...indexed.events);
+      found = merge();
+    } catch {
+      incomplete = true;
+    }
+  }
+  if (!relevant()) return;
+  show.loading = false;
+  if (incomplete)
+    show.message = show.episodes.length
+      ? "Episode results may be incomplete."
+      : "Could not complete the episode lookup.";
+  else if (!found)
+    show.message = show.episodes.length
+      ? "No playable episodes returned. Showing cached episodes."
+      : "No playable episodes found.";
+  if (route === owner) render();
+}
+
 async function openFeed(input: string) {
   const url = https(input);
   if (!url) throw Error("Enter a public HTTPS feed URL.");
   const request = ++feedRequest;
+  const owner = route;
   feedUrl = input;
   feedLoading = true;
   feedError = "";
   render();
   const stillOpen = () =>
-    !disposed && request === feedRequest && route.view === "feed";
+    !disposed && request === feedRequest && route === owner;
   let failure =
     "Could not read this public feed. Check the URL and try again. Some shells restrict RSS files.";
   try {
@@ -261,14 +452,13 @@ async function openFeed(input: string) {
       "Could not save the updated episodes to your library. Try opening the feed again.";
     await lib.refreshEpisodes(parsed.episodes);
     if (!stillOpen()) return;
-    feed = parsed;
     for (const e of parsed.episodes) catalog.set(e.id, e);
-    go("show");
+    go(parsed);
   } catch {
     if (stillOpen()) feedError = failure;
   } finally {
     if (request === feedRequest) feedLoading = false;
-    render();
+    if (stillOpen()) render();
   }
 }
 async function readExtra(e: Episode, kind: "transcript" | "chapters") {
@@ -293,8 +483,14 @@ async function readExtra(e: Episode, kind: "transcript" | "chapters") {
   }
 }
 async function handle(action: string, id: string) {
-  const ep = find(id) ?? current();
+  const ep = find(id);
   switch (action) {
+    case "submit-search":
+      void searchShows();
+      return;
+    case "show-search":
+      go("show-search");
+      return;
     case "retry-init":
       await init();
       return;
@@ -312,7 +508,6 @@ async function handle(action: string, id: string) {
       if (!feedLoading) await openFeed(feedUrl);
       return;
     case "feed":
-      feedError = "";
       go("feed");
       return;
     case "detail":
@@ -335,7 +530,7 @@ async function handle(action: string, id: string) {
               : "discover",
         );
         go("player");
-      }
+      } else say("This episode is no longer available.");
       return;
     case "toggle":
       await player.toggle();
@@ -346,13 +541,13 @@ async function handle(action: string, id: string) {
     case "mark": {
       const e = current();
       if (!e) return;
-      const time = Math.floor(where());
+      const time = momentTime();
       await lib.change((l) => {
         if (!l.bookmarks.some((m) => m.id === e.id && m.time === time))
           l.bookmarks.unshift({ id: e.id, time });
         l.episodes[e.id] = e;
       });
-      say("Saved at " + formatTime(time));
+      say("Saved at " + formatTime(time), "bookmark");
       break;
     }
     case "moment": {
@@ -378,17 +573,48 @@ async function handle(action: string, id: string) {
       break;
     case "up":
     case "down":
-      await lib.change((l) => move(l.queue, id, action === "up" ? -1 : 1));
-      break;
-    case "unqueue":
+    case "unqueue": {
+      const removing = action === "unqueue";
+      const index = lib.data.queue.indexOf(id);
+      if (index < 0) return;
       await lib.change((l) => {
-        l.queue = l.queue.filter((k) => k !== id);
+        if (removing) l.queue = l.queue.filter((k) => k !== id);
+        else move(l.queue, id, action === "up" ? -1 : 1);
       });
-      break;
+      const queue = lib.data.queue;
+      const focused = document.activeElement;
+      const restore =
+        focused instanceof HTMLButtonElement &&
+        focused.dataset.action === action &&
+        focused.dataset.id === id;
+      render();
+      say(
+        removing
+          ? `Removed ${ep?.title ?? "episode"} from the queue.`
+          : `Moved to position ${queue.indexOf(id) + 1} of ${queue.length}.`,
+      );
+      if (restore && route.view === "queue") {
+        // Keep focus on the moved episode. After removal, focus the next
+        // title (or previous at the end), never another destructive action.
+        const key = removing ? (queue[index] ?? queue[index - 1]) : id;
+        const buttons = Array.from(
+          root.querySelectorAll<HTMLButtonElement>("[data-main] button:enabled"),
+        ).filter((button) => button.dataset.id === key);
+        const control = (name: string) =>
+          buttons.find((button) => button.dataset.action === name);
+        const target = removing
+          ? control("detail")
+          : (control(action) ?? control(action === "up" ? "down" : "up"));
+        const next = target ?? root.querySelector<HTMLElement>("[data-main] h1");
+        next?.focus({ preventScroll: true });
+        next?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
     case "follow":
     case "follow-show": {
-      const showId = action === "follow-show" ? feed?.id : ep?.showId,
-        title = action === "follow-show" ? feed?.title : ep?.show;
+      const showId = action === "follow-show" ? route.show?.id : ep?.showId,
+        title = action === "follow-show" ? route.show?.title : ep?.show;
       if (!showId || !title) return;
       await lib.change((l) => {
         if (l.followed[showId]) delete l.followed[showId];
@@ -407,38 +633,7 @@ async function handle(action: string, id: string) {
         await openFeed(id.slice(4));
         return;
       }
-      const title = lib.data.followed[id] || "Nostr podcast";
-      let items = [
-        ...catalog.values(),
-        ...Object.values(lib.data.episodes),
-      ].filter((e) => e.showId === id);
-      if (runtimeHasDomain("outbox")) {
-        try {
-          const result = await outbox.query(
-            [{ kinds: [54], authors: [id.slice(6)], limit: 70 }],
-            { timeoutMs: 4500 },
-          );
-          const fresh = nostrEpisodes(
-            result.events.filter(({ event }) => event.pubkey === id.slice(6)),
-            [],
-          ).map((e) => ({ ...e, show: title }));
-          const cached = new Map(items.map((e) => [e.id, e]));
-          for (const e of fresh) {
-            e.relayHint ??= cached.get(e.id)?.relayHint;
-            cached.delete(e.id);
-          }
-          items = [...fresh, ...cached.values()];
-        } catch {
-          say("Showing episodes already in your library.");
-        }
-      }
-      feed = {
-        id,
-        title,
-        episodes: [...new Map(items.map((e) => [e.id, e])).values()],
-      };
-      for (const e of feed.episodes) catalog.set(e.id, e);
-      go("show");
+      openNostrShow(id);
       return;
     }
     case "bookmarks":
@@ -474,7 +669,7 @@ async function handle(action: string, id: string) {
         say("This shell has not granted public posting.");
         return;
       }
-      const time = Math.floor(where());
+      const time = momentTime();
       draft = {
         ep: e,
         time,
@@ -557,8 +752,18 @@ root.addEventListener("keydown", (e) => {
     if (!feedLoading) void openFeed(feedUrl).catch((e) => say(e.message));
   }
 });
+root.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.target as Element).id === "showTerm") {
+    e.preventDefault();
+    void searchShows();
+  }
+});
 root.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id === "showTerm") {
+    showTerm = el.value;
+    searchRequest++;
+  }
   if (el.id === "feedURL") feedUrl = el.value;
   if (el.id === "findText") {
     search = el.value;

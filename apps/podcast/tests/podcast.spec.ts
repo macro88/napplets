@@ -437,6 +437,54 @@ test("a failed library write or refused source keeps the original episode and it
   expect(saved.returning).toBe(null);
 });
 
+test("bookmarks and shares use the saved time until the shell confirms resume", async ({
+  page,
+}) => {
+  let f = await open(page, controlled);
+  const button = (name: string) => f.getByRole("button", { name, exact: true });
+  await button("Play episode").click();
+  await f.locator("body").evaluate(() => window.tick(53));
+  const snapshot = await f
+    .locator("body")
+    .evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  f = await open(
+    page,
+    controlled + `
+      media.onCapabilities=(id,fn)=>{fn(["seek"]);return {close(){}}};
+      media.sendCommand=(id,action,value)=>window.commands.push({id,action,value});
+    `,
+    snapshot,
+  );
+  await button("Resume at 0:53").click();
+  const body = f.locator("body");
+  await expect(f.getByText(/Awaiting player/)).toBeVisible();
+  await button("Bookmark 0:53").click();
+  await expect(f.getByRole("status")).toContainText("Saved at 0:53");
+  await button("Share 0:53").click();
+  await expect(f.locator(".shareBody")).toContainText("Start at 0:53");
+  await button("Cancel").click();
+
+  await body.evaluate(() => window.tick(0));
+  expect(await body.evaluate(() => window.commands)).toEqual([
+    { id: "s1", action: "seek", value: 53 },
+  ]);
+  await button("Share 0:53").click();
+  await body.evaluate(() => window.tick(53));
+  await body.evaluate(() => window.tick(68));
+  await expect(f.locator(".shareBody")).toContainText("Start at 0:53");
+  await button("Cancel").click();
+  await button("Bookmark this moment").click();
+  const saved = JSON.parse(
+    await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1")),
+  );
+  expect(saved.bookmarks).toEqual([
+    { id: saved.current, time: 68 },
+    { id: saved.current, time: 53 },
+  ]);
+  await button("Share moment").click();
+  await expect(f.locator(".shareBody")).toContainText("Start at 1:08");
+});
+
 test("native Play approval and a non-seekable stream preserve the recorded resume point", async ({
   page,
 }) => {
@@ -459,6 +507,10 @@ test("native Play approval and a non-seekable stream preserve the recorded resum
   await expect(f.locator(".times [data-position]")).toHaveText("0:02");
   await expect(f.getByText(/Saved position 1:02:02/)).toBeVisible();
   await expect(f.getByRole("slider")).toBeDisabled();
+  await f.getByRole("button", { name: "Bookmark this moment" }).click();
+  await expect(f.getByRole("status")).toContainText("Saved at 0:02");
+  await f.getByRole("button", { name: "Share moment" }).click();
+  await expect(f.locator(".shareBody")).toContainText("Start at 0:02");
   expect(await f.locator("body").evaluate(() => window.commands)).toEqual([]);
 });
 
@@ -589,3 +641,37 @@ for (const entry of ["recent", "followed show", "RSS"]) {
     ]);
   });
 }
+
+test("search the singular show name and play a publisher's audio note", async ({
+  page,
+}) => {
+  const f = await open(
+    page,
+    controlled +
+      `
+    const original = window.napplet.outbox.query;
+    const author = "b".repeat(64);
+    window.napplet.outbox.query = async (filters, options) => {
+      const filter = filters[0];
+      const common = {pubkey: author, created_at: 1, tags: []};
+      if (filter.search === "no solution") return {events:[],incomplete:true};
+      if (filter.search === "nosolution" && options.relays[0] === "wss://search.nos.today")
+        return {events:[{event:{...common,kind:0,id:"c".repeat(64),content:JSON.stringify({display_name:"No Solutions"})}}]};
+      if (options?.authors?.includes(author) && filter.kinds.includes(1)) return {events:[],incomplete:true};
+      if (filter.search === "nosolutions" && filter.authors?.includes(author) && options.relays[0] === "wss://search.nos.today")
+        return {events:[{event:{...common,kind:1,id:"d".repeat(64),content:"30: Napplets w/ Sandwich\\nhttps://example.org/episode.m4a\\n#NoSolutions"}}]};
+      return original(filters,options);
+    };`,
+  );
+  await f.getByRole("button", { name: "Search", exact: true }).click();
+  await f.getByLabel("Show name").fill("no solution");
+  await f.getByRole("button", { name: "Search shows" }).click();
+  await f.getByRole("button", { name: "No Solutions", exact: true }).click();
+  await f
+    .getByRole("button", { name: "Open 30: Napplets w/ Sandwich" })
+    .click();
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await expect(
+    f.getByRole("heading", { name: "Now playing", exact: true }),
+  ).toBeVisible();
+});

@@ -76,12 +76,12 @@ export function mini(ep: Episode, status: string, t: number) {
 // Parse in a detached template. Only Podcast's inert display elements and
 // control attributes can be mounted. Artwork enters separately through RESOURCE.
 const displayElements = new Set(
-  "article aside button div h1 h2 h3 header input label nav p path section span strong svg".split(
+  "article aside button div h1 h2 h3 header input label nav p path progress section span strong svg".split(
     " ",
   ),
 );
 const displayAttributes = new Set(
-  "aria-current aria-hidden aria-label autocomplete checked class d data-action data-cover data-id data-main data-position data-route disabled for id max min required step type value viewBox".split(
+  "aria-current aria-hidden aria-label aria-live maxlength autocomplete checked class d data-action data-cover data-id data-main data-position data-route disabled for id max min required step type value viewBox".split(
     " ",
   ),
 );

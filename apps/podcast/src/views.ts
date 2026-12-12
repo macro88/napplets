@@ -17,6 +17,7 @@ import {
   row,
 } from "./presentation.ts";
 export type View =
+  | "show-search"
   | "home"
   | "queue"
   | "library"
@@ -30,13 +31,17 @@ export type View =
   | "downloads"
   | "share"
   | "controls";
-export type Route = { view: View; id?: string };
+export type Route = { view: View; id?: string; show?: Show };
 export type ShareDraft = {
   ep: Episode;
   time: number;
   content: string;
   tags: string[][];
   state: "ready" | "sending" | "uncertain";
+};
+export type Show = Feed & {
+  loading?: boolean;
+  message?: string;
 };
 export interface ScreenState {
   route: Route;
@@ -47,12 +52,14 @@ export interface ScreenState {
   where: () => number;
   lib: LibraryStore;
   player: Player;
-  feed?: Feed;
   feedUrl: string;
   feedError: string;
   feedLoading: boolean;
   readingStatus: string;
   passages: Passage[];
+  showTerm: string;
+  showMatches: Map<string, string>;
+  searchStatus: string;
   search: string;
   draft?: ShareDraft;
   initialized: boolean;
@@ -76,20 +83,36 @@ export function nav(state: ScreenState) {
   );
 }
 function home(state: ScreenState) {
-  const { current, recent, catalogStatus, where, initialized } = state;
+  const { current, recent, catalogStatus, where, initialized, player } = state;
   const ep = current();
+  const playing = ep && player.connected && player.status === "Playing";
+  const openPlayer =
+    playing ||
+    (ep && player.connected &&
+      (player.status === "Buffering" || player.status === "Awaiting player"));
+  const actionLabel = openPlayer
+    ? "Open player"
+    : ep
+      ? "Resume at " + formatTime(player.pendingMoment ?? where())
+      : "Play episode";
   const featured = ep ?? recent[0];
   const list = recent.filter((e) => e.id !== featured?.id);
   return (
     heading(
-      ep ? "Continue listening" : "Recent on Nostr",
+      playing ? "Now playing" : ep ? "Continue listening" : "Recent on Nostr",
       '<span class="homeAdd">' +
+        btn("show-search", "Search", { text: "Search" }) +
         btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" }) +
         "</span>",
     ) +
     (featured
       ? `<article class="feature">${cover(featured, true)}<div class="featureWords"><div class="sub">${esc(featured.show)}${featured.duration ? " · " + durationLabel(featured.duration) : ""}</div>
-    <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${btn(ep ? "resume" : "play", ep ? "Resume at " + formatTime(where()) : "Play episode", { id: featured.id, style: "primary", icon: "play", text: ep ? "Resume at " + formatTime(where()) : "Play episode" })}</div></article>`
+    <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${btn(openPlayer ? "player" : ep ? "resume" : "play", actionLabel, {
+      id: featured.id,
+      style: "primary",
+      icon: openPlayer ? "headphones" : "play",
+      text: actionLabel,
+    })}</div></article>`
       : "") +
     '<div class="homeFeed">' +
     (ep && list.length ? "<h2>Recent on Nostr</h2>" : "") +
@@ -232,7 +255,11 @@ function playerView(state: ScreenState) {
       empty("Choose an episode to start listening.")
     );
   const active = player.status === "Playing",
-    len = player.duration || e.duration || 0;
+    len = player.duration || e.duration || 0,
+    pending =
+      player.pendingMoment === undefined ? "" : formatTime(player.pendingMoment),
+    bookmarkLabel = pending ? "Bookmark " + pending : "Bookmark",
+    shareLabel = pending ? "Share " + pending : "Share moment";
   return (
     heading(
       "Now playing",
@@ -254,14 +281,17 @@ function playerView(state: ScreenState) {
       icon: active ? "pause" : "play",
       style: "heroControl",
     }) +
-    btn("mark", "Bookmark this moment", { icon: "mark", text: "Bookmark" }) +
+    btn("mark", pending ? bookmarkLabel : "Bookmark this moment", {
+      icon: "mark",
+      text: bookmarkLabel,
+    }) +
     "</div>" +
     actions(
       btn("controls", "Speed and sleep timer", {
         icon: "clock",
         text: "Speed & sleep",
       }),
-      btn("share", "Share moment", { icon: "share", text: "Share moment" }),
+      btn("share", shareLabel, { icon: "share", text: shareLabel }),
     ) +
     readingLinks(e)
   );
@@ -306,7 +336,6 @@ export function content(state: ScreenState) {
     find,
     route,
     lib,
-    feed,
     feedLoading,
     feedUrl,
     feedError,
@@ -316,8 +345,19 @@ export function content(state: ScreenState) {
     draft,
     player,
   } = state;
+  const feed = route.show;
   const e = find(route.id);
   switch (route.view) {
+    case "show-search":
+      return (
+        heading("Search shows", "", true) +
+        `<div class="feedForm"><label for="showTerm">Show name</label><input type="search" maxlength="100" id="showTerm" value="${esc(state.showTerm)}">${btn("submit-search", "Search shows", { style: "primary" })}</div><p aria-live="polite">${esc(state.searchStatus)}</p>` +
+        [...state.showMatches]
+          .map(([id, title]) =>
+            btn("open-show", title, { id, text: title, style: "listLink" }),
+          )
+          .join("")
+      );
     case "home":
       return home(state);
     case "queue":
@@ -365,8 +405,16 @@ export function content(state: ScreenState) {
               { style: "primary" },
             ) +
             "<h3>Episodes</h3>" +
-            (feed.episodes.map((e) => row(e)).join("") ||
-              empty("This show has no playable episodes."))
+            (feed.loading
+              ? '<p class="empty">Loading episodes… <progress aria-label="Loading episodes"></progress></p>'
+              : feed.message
+                ? `<p aria-live="polite">${esc(feed.message)}</p>` +
+                  btn("open-show", "Retry episodes", { id: feed.id })
+                : "") +
+            feed.episodes.map((e) => row(e)).join("") +
+            (!feed.loading && !feed.message && !feed.episodes.length
+              ? empty("This show has no playable episodes.")
+              : "")
           : "")
       );
     case "chapters":

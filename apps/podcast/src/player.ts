@@ -38,6 +38,12 @@ export class Player {
   get restoringPosition() {
     return this.pendingSeek;
   }
+  get pendingMoment() {
+    // A non-seekable stream can advance while the saved point stays protected.
+    if (this.position > 0 && !this.actions.includes("seek"))
+      return undefined;
+    return this.pendingSeek;
+  }
   private enqueue(task: () => Promise<void>) {
     const op = this.sequence.then(task);
     this.sequence = op.catch(() => {});
@@ -111,7 +117,8 @@ export class Player {
     this.actions = [];
     this.position = 0;
     this.duration = ep.duration ?? 0;
-    this.lastSaved = startAt;
+    // A bookmark or cue is a requested seek, not a saved checkpoint.
+    this.lastSaved = this.lib.data.positions[ep.id] ?? 0;
     this.lastTick = 0;
     this.pendingSeek = startAt > 0 ? startAt : undefined;
     this.sentSeek = false;
@@ -173,6 +180,7 @@ export class Player {
         if (
           this.pendingSeek !== undefined &&
           this.sentSeek &&
+          this.actions.includes("seek") &&
           Math.abs(s.position - this.pendingSeek) < 5
         )
           this.pendingSeek = undefined;
@@ -250,6 +258,7 @@ export class Player {
     this.pendingSeek = t;
     this.sentSeek = true;
     mediaSendCommand(this.id, "seek", t);
+    if (this.pendingSeek !== undefined) this.update();
   }
   resume() {
     if (this.id && this.actions.includes("play"))

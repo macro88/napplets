@@ -179,7 +179,7 @@ export function nostrEpisodes(
       a.event.id.localeCompare(b.event.id),
   )) {
     if (
-      ev.kind !== 54 ||
+      (ev.kind !== 54 && ev.kind !== 1) ||
       !/^[a-f0-9]{64}$/.test(ev.id) ||
       !/^[a-f0-9]{64}$/.test(ev.pubkey)
     )
@@ -196,20 +196,44 @@ export function nostrEpisodes(
         const url = https(t[1]);
         return url ? [{ url, mime: t[2] || undefined }] : [];
       });
+    // Some podcast publishers announce each episode as a titled audio note.
+    const lines = ev.content
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    if (ev.kind === 1) {
+      const url = https(lines[1]);
+      if (
+        !url ||
+        !lines[0] ||
+        !/\.(mp3|m4a|aac|ogg|opus|wav)$/i.test(new URL(url).pathname)
+      )
+        continue;
+      sources.splice(0, sources.length, { url, mime: undefined });
+    }
     const source = sources[0];
     if (!source) continue;
     const show = names.get(ev.pubkey);
+    const title =
+      clean(label(ev, "title") || (ev.kind === 1 ? lines[0] : "")) ||
+      "Untitled episode";
+    let description = label(ev, "description") || ev.content;
+    if (ev.kind === 1) {
+      const [first, second, ...notes] = description.trim().split(/\r?\n/);
+      if (first?.trim() === title && https(second) === source.url)
+        description = notes.join("\n");
+    }
     episodes.set(ev.id, {
       id: "nostr:" + ev.id,
       showId: "nostr:" + ev.pubkey,
       relayHint,
       show: (show && label(show, "title")) || "Nostr podcast",
-      title: clean(label(ev, "title")) || "Untitled episode",
+      title,
       audio: source.url,
       mime: source.mime,
       alternatives: sources.slice(1),
       image: https(label(ev, "image") || (show && label(show, "image"))),
-      description: clean(label(ev, "description") || ev.content, 1500),
+      description: clean(description, 1500),
       published: ev.created_at,
       duration: parseTime(label(ev, "duration")),
       chapters: https(label(ev, "chapters")),
