@@ -116,13 +116,13 @@ header h1 {
   flex: 1;
   min-width: 0;
 }
-header:has(.homeAdd),
+header:has(.homeAdd, > [data-action="feed"]),
 .homeAdd {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-header:has(.homeAdd) h1 {
+header:has(.homeAdd, > [data-action="feed"]) h1 {
   flex-basis: max-content;
 }
 #app {
@@ -668,18 +668,87 @@ input:not([type="range"]):not([type="checkbox"]) {
       max-inline-size: 100%;
     }
     @container (max-width: 14rem) {
-      .center {
-        overflow: auto;
+      /* Keep controls outside the episode scroll area. At the largest
+         settings allow twice the standard 17pt body and heading sizes. */
+      .layout {
+        grid-template-rows: minmax(0, 1fr);
+        font-size: min(1rem, 34px);
+        line-height: 1.22;
       }
       [data-main] {
-        flex: none;
-        overflow: visible;
+        flex: 1 1 0;
+        min-block-size: 0;
+        overflow: auto;
+        padding: 8px 12px 16px;
       }
-      .mini {
-        flex-wrap: wrap;
+      header,
+      header:has(.homeAdd),
+      .homeAdd,
+      button {
+        gap: 6px;
+      }
+      header {
+        margin-bottom: 6px;
+      }
+      h1,
+      h2,
+      .titleLink,
+      .episodeTitle {
+        text-wrap: balance;
+        line-height: 1.1;
+      }
+      h1 {
+        font-size: min(1.5rem, 51px);
+      }
+      h2 {
+        font-size: min(1.4rem, 48px);
+      }
+      h3,
+      .reading,
+      .passage p {
+        font-size: 1em;
+      }
+      .titleLink,
+      .episodeTitle {
+        font-size: min(1.6rem, 55px);
+      }
+      .sub,
+      .times {
+        font-size: 0.86em;
+      }
+      h2,
+      h3,
+      .feature h2,
+      .actions,
+      .playerState,
+      .reading {
+        margin-block: 6px;
+      }
+      .cover.large,
+      nav .glyph,
+      .homeAdd .glyph {
+        display: none;
+      }
+      .featureWords {
+        padding-top: 0;
+      }
+      .glyph {
+        width: 26px;
+        height: 26px;
+      }
+      button:not(.quiet, .circle, .rowTitle, .titleLink) {
+        padding: 4px 6px;
+      }
+      nav button {
+        font-size: 0.77em;
+        line-height: 1.1;
       }
       .mini .rowTitle {
-        flex-basis: 100%;
+        -webkit-line-clamp: 1;
+        line-clamp: 1;
+      }
+      .statusLine:not(:empty) {
+        padding: 4px 8px;
       }
     }
   }
