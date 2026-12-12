@@ -237,6 +237,15 @@ try {
   await notes.locator("form").getByRole("button", {name:"Reply", exact:true}).click();
   await notes.locator("#content .body").filter({hasText:"Which route did you take?"}).waitFor();
   await page.getByRole("link", {name: "All napplets"}).click();
+  await page.getByRole("link", {name: "Try People"}).click();
+  const people = page.frameLocator("iframe");
+  await people.getByRole("button", {name: "Discover"}).click();
+  await people.getByRole("button", {name: /Coastal photographers/}).click();
+  await people.getByRole("button", {name: /Select Mira Vale/}).click();
+  await people.getByRole("button", {name: "Review 1 follow"}).click();
+  await people.getByRole("button", {name: "Continue to approval"}).click();
+  await people.getByText("Following updated.").waitFor();
+  await page.getByRole("link", {name: "All napplets"}).click();
   await page.getByRole("link", {name: "Try Podcast"}).click();
   const podcast = page.frameLocator("iframe");
   const control = (name) => podcast.getByRole("button", { name, exact: true });
@@ -286,7 +295,7 @@ try {
   await podcast.getByLabel("Find a phrase").fill("horn");
   await podcast.getByText("A higher horn answers the first.").waitFor();
   await podcastShot("transcript");
-  console.log("Discover, Profile, Shortwave, Notes and Podcast playable flows passed.");
+  console.log("Discover, Profile, Shortwave, Notes, People and Podcast playable flows passed.");
 } finally {
   await browser?.close();
   server.close();
