@@ -641,3 +641,46 @@ input:not([type="range"]):not([type="checkbox"]) {
     padding-top: 0;
   }
 }
+
+/* In touch WebKit, let Dynamic Type supply the root size used by rem. */
+@supports (font: -apple-system-body) {
+  @media (pointer: coarse) {
+    :root {
+      font: -apple-system-body;
+      line-height: 1.42;
+    }
+    h2,
+    h3,
+    .empty,
+    .playerState,
+    .mini .time {
+      overflow-wrap: anywhere;
+    }
+    .glyph {
+      width: min(1.25rem, 36px);
+      height: min(1.25rem, 36px);
+    }
+    .transport,
+    .times {
+      flex-wrap: wrap;
+    }
+    nav button span {
+      max-inline-size: 100%;
+    }
+    @container (max-width: 14rem) {
+      .center {
+        overflow: auto;
+      }
+      [data-main] {
+        flex: none;
+        overflow: visible;
+      }
+      .mini {
+        flex-wrap: wrap;
+      }
+      .mini .rowTitle {
+        flex-basis: 100%;
+      }
+    }
+  }
+}

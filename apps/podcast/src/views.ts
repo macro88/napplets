@@ -31,13 +31,17 @@ export type View =
   | "downloads"
   | "share"
   | "controls";
-export type Route = { view: View; id?: string };
+export type Route = { view: View; id?: string; show?: Show };
 export type ShareDraft = {
   ep: Episode;
   time: number;
   content: string;
   tags: string[][];
   state: "ready" | "sending" | "uncertain";
+};
+export type Show = Feed & {
+  loading?: boolean;
+  message?: string;
 };
 export interface ScreenState {
   route: Route;
@@ -48,7 +52,6 @@ export interface ScreenState {
   where: () => number;
   lib: LibraryStore;
   player: Player;
-  feed?: Feed;
   feedUrl: string;
   feedError: string;
   feedLoading: boolean;
@@ -333,7 +336,6 @@ export function content(state: ScreenState) {
     find,
     route,
     lib,
-    feed,
     feedLoading,
     feedUrl,
     feedError,
@@ -343,6 +345,7 @@ export function content(state: ScreenState) {
     draft,
     player,
   } = state;
+  const feed = route.show;
   const e = find(route.id);
   switch (route.view) {
     case "show-search":
@@ -402,8 +405,16 @@ export function content(state: ScreenState) {
               { style: "primary" },
             ) +
             "<h3>Episodes</h3>" +
-            (feed.episodes.map((e) => row(e)).join("") ||
-              empty("This show has no playable episodes."))
+            (feed.loading
+              ? '<p class="empty">Loading episodes… <progress aria-label="Loading episodes"></progress></p>'
+              : feed.message
+                ? `<p aria-live="polite">${esc(feed.message)}</p>` +
+                  btn("open-show", "Retry episodes", { id: feed.id })
+                : "") +
+            feed.episodes.map((e) => row(e)).join("") +
+            (!feed.loading && !feed.message && !feed.episodes.length
+              ? empty("This show has no playable episodes.")
+              : "")
           : "")
       );
     case "chapters":

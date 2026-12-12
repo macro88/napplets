@@ -6,6 +6,7 @@ import {
   type Theme,
   type Subscription,
   type NostrEvent,
+  type RelayEventResult,
 } from "@napplet/sdk";
 import { runtimeHasDomain } from "./domain-availability.ts";
 import {
@@ -17,7 +18,6 @@ import {
   shareRef,
   publicReferenceTags,
   type Episode,
-  type Feed,
   type Passage,
 } from "./catalog.ts";
 import { LibraryStore, lineUp, move } from "./library.ts";
@@ -37,6 +37,7 @@ import {
   marks,
   queueView,
   type ScreenState,
+  type Show,
   type View,
   type Route,
   type ShareDraft,
@@ -51,8 +52,7 @@ const subs: Subscription[] = [];
 let route: Route = { view: "home" },
   history: Route[] = [],
   recent: Episode[] = [],
-  catalog = new Map<string, Episode>(),
-  feed: Feed | undefined;
+  catalog = new Map<string, Episode>();
 let catalogStatus = "Looking for recent episodes…",
   feedUrl = "",
   feedError = "",
@@ -90,13 +90,27 @@ const where = () =>
     : (lib.data.positions[lib.data.current ?? ""] ?? 0);
 const momentTime = () => Math.floor(player.pendingMoment ?? where());
 const back = () => {
+  const showId = route.view === "show" ? route.id : undefined;
   route = history.pop() ?? { view: "home" };
   render();
+  const source = showId && Array.from(
+    root.querySelectorAll<HTMLElement>('[data-main] [data-action="open-show"]'),
+  ).find((button) => button.dataset.id === showId);
+  if (source) source.focus();
+  else root.querySelector<HTMLElement>("[data-main] h1")?.focus({ preventScroll: true });
 };
-function go(view: View, id?: string, tab = false) {
+function go(view: View | Show, id?: string, tab = false) {
+  if (view === "feed") {
+    feedRequest++;
+    feedLoading = false;
+    feedError = "";
+  }
+  const next: Route = typeof view === "string"
+    ? { view, id }
+    : { view: "show", id, show: view };
   if (tab) history = [];
-  else if (route.view !== view || route.id !== id) history.push(route);
-  route = { view, id };
+  else if (route.view !== next.view || route.id !== next.id) history.push(route);
+  route = next;
   render();
   root
     .querySelector<HTMLElement>("[data-main] h1")
@@ -195,7 +209,6 @@ function viewState(): ScreenState {
     where,
     lib,
     player,
-    feed,
     feedUrl,
     feedError,
     feedLoading,
@@ -219,6 +232,7 @@ function render() {
     same && active && root.contains(active)
       ? {
           id: active.id,
+          heading: active === before?.querySelector("h1"),
           action: active.dataset.action,
           key: active.dataset.id,
           start:
@@ -256,12 +270,14 @@ function render() {
   const h = main.querySelector("h1");
   if (h) h.tabIndex = -1;
   if (restore) {
-    const target = restore.id
-      ? document.getElementById(restore.id)
-      : Array.from(main.querySelectorAll<HTMLElement>("[data-action]")).find(
-          (n) =>
-            n.dataset.action === restore.action && n.dataset.id === restore.key,
-        );
+    const target = restore.heading
+      ? h
+      : restore.id
+        ? document.getElementById(restore.id)
+        : Array.from(main.querySelectorAll<HTMLElement>("[data-action]")).find(
+            (n) =>
+              n.dataset.action === restore.action && n.dataset.id === restore.key,
+          );
     target?.focus({ preventScroll: true });
     if (target instanceof HTMLInputElement && restore.start !== null)
       target.setSelectionRange(restore.start, restore.start);
@@ -321,16 +337,105 @@ async function refresh() {
     render();
   }
 }
+function openNostrShow(id: string) {
+  const cached = new Map<string, Episode>();
+  for (const e of [...Object.values(lib.data.episodes), ...catalog.values()])
+    if (e.showId === id) cached.set(e.id, e);
+  const show: Show = {
+    id,
+    title: showMatches.get(id) || lib.data.followed[id] || "Nostr podcast",
+    episodes: [...cached.values()],
+    loading: runtimeHasDomain("outbox"),
+  };
+  if (!show.loading) show.message = "Nostr episode lookup is unavailable.";
+  // Playback can prune a completed episode from storage while this row
+  // is still visible. Keep the displayed episode independently addressable.
+  for (const e of show.episodes) catalog.set(e.id, e);
+  go(show, id);
+  // Network reads must not hold the click lock while the listener navigates.
+  if (show.loading) void loadShowEpisodes(show, route);
+}
+
+async function loadShowEpisodes(show: Show, owner: Route) {
+  const author = show.id.slice(6);
+  const rows: RelayEventResult[] = [];
+  const relevant = () =>
+    !disposed && (route === owner || history.includes(owner));
+  const merge = () => {
+    const items = nostrEpisodes(
+      rows.filter(({ event }) => event.pubkey === author),
+      [],
+    );
+    const cached = new Map(show.episodes.map((e) => [e.id, e]));
+    for (const e of items) {
+      e.show = show.title;
+      e.relayHint ??= cached.get(e.id)?.relayHint;
+      cached.delete(e.id);
+      catalog.set(e.id, e);
+    }
+    show.episodes = [...items, ...cached.values()];
+    return items.length;
+  };
+  let incomplete = false;
+  let found = 0;
+  try {
+    const result = await outbox.query(
+      [{ kinds: [54, 1], authors: [author], limit: 70 }],
+      { authors: [author], timeoutMs: 9000 },
+    );
+    if (!relevant()) return;
+    incomplete = Boolean(result.incomplete || result.error);
+    rows.push(...result.events);
+    found = merge();
+  } catch {
+    incomplete = true;
+  }
+  if (!relevant()) return;
+  if (showMatches.has(show.id) && (incomplete || !found)) {
+    if (found && route === owner) render();
+    try {
+      const filter = {
+        kinds: [54, 1],
+        authors: [author],
+        search: show.title.toLowerCase().replace(/\s/g, ""),
+        limit: 40,
+      };
+      const indexed = await outbox.query([filter], {
+        relays: [showSearchRelay],
+        timeoutMs: 10000,
+      });
+      if (!relevant()) return;
+      incomplete ||= Boolean(indexed.incomplete || indexed.error);
+      rows.push(...indexed.events);
+      found = merge();
+    } catch {
+      incomplete = true;
+    }
+  }
+  if (!relevant()) return;
+  show.loading = false;
+  if (incomplete)
+    show.message = show.episodes.length
+      ? "Episode results may be incomplete."
+      : "Could not complete the episode lookup.";
+  else if (!found)
+    show.message = show.episodes.length
+      ? "No playable episodes returned. Showing cached episodes."
+      : "No playable episodes found.";
+  if (route === owner) render();
+}
+
 async function openFeed(input: string) {
   const url = https(input);
   if (!url) throw Error("Enter a public HTTPS feed URL.");
   const request = ++feedRequest;
+  const owner = route;
   feedUrl = input;
   feedLoading = true;
   feedError = "";
   render();
   const stillOpen = () =>
-    !disposed && request === feedRequest && route.view === "feed";
+    !disposed && request === feedRequest && route === owner;
   let failure =
     "Could not read this public feed. Check the URL and try again. Some shells restrict RSS files.";
   try {
@@ -340,14 +445,13 @@ async function openFeed(input: string) {
       "Could not save the updated episodes to your library. Try opening the feed again.";
     await lib.refreshEpisodes(parsed.episodes);
     if (!stillOpen()) return;
-    feed = parsed;
     for (const e of parsed.episodes) catalog.set(e.id, e);
-    go("show");
+    go(parsed);
   } catch {
     if (stillOpen()) feedError = failure;
   } finally {
     if (request === feedRequest) feedLoading = false;
-    render();
+    if (stillOpen()) render();
   }
 }
 async function readExtra(e: Episode, kind: "transcript" | "chapters") {
@@ -372,7 +476,7 @@ async function readExtra(e: Episode, kind: "transcript" | "chapters") {
   }
 }
 async function handle(action: string, id: string) {
-  const ep = find(id) ?? current();
+  const ep = find(id);
   switch (action) {
     case "submit-search":
       void searchShows();
@@ -397,7 +501,6 @@ async function handle(action: string, id: string) {
       if (!feedLoading) await openFeed(feedUrl);
       return;
     case "feed":
-      feedError = "";
       go("feed");
       return;
     case "detail":
@@ -420,7 +523,7 @@ async function handle(action: string, id: string) {
               : "discover",
         );
         go("player");
-      }
+      } else say("This episode is no longer available.");
       return;
     case "toggle":
       await player.toggle();
@@ -503,8 +606,8 @@ async function handle(action: string, id: string) {
     }
     case "follow":
     case "follow-show": {
-      const showId = action === "follow-show" ? feed?.id : ep?.showId,
-        title = action === "follow-show" ? feed?.title : ep?.show;
+      const showId = action === "follow-show" ? route.show?.id : ep?.showId,
+        title = action === "follow-show" ? route.show?.title : ep?.show;
       if (!showId || !title) return;
       await lib.change((l) => {
         if (l.followed[showId]) delete l.followed[showId];
@@ -523,60 +626,7 @@ async function handle(action: string, id: string) {
         await openFeed(id.slice(4));
         return;
       }
-      const title =
-        showMatches.get(id) || lib.data.followed[id] || "Nostr podcast";
-      let items = [
-        ...catalog.values(),
-        ...Object.values(lib.data.episodes),
-      ].filter((e) => e.showId === id);
-      if (runtimeHasDomain("outbox")) {
-        try {
-          const result = await outbox.query(
-            [{ kinds: [54, 1], authors: [id.slice(6)], limit: 70 }],
-            { authors: [id.slice(6)], timeoutMs: 9000 },
-          );
-          const rows = [...result.events];
-          if (
-            showMatches.has(id) &&
-            (result.incomplete || result.error || !rows.length)
-          ) {
-            const filter = {
-              kinds: [54, 1],
-              authors: [id.slice(6)],
-              search: title.toLowerCase().replace(/\s/g, ""),
-              limit: 40,
-            };
-            try {
-              const indexed = await outbox.query([filter], {
-                relays: [showSearchRelay],
-                timeoutMs: 10000,
-              });
-              rows.push(...indexed.events);
-            } catch {
-              // Episodes from the publisher's relays are still usable.
-            }
-          }
-          const fresh = nostrEpisodes(
-            rows.filter(({ event }) => event.pubkey === id.slice(6)),
-            [],
-          ).map((e) => ({ ...e, show: title }));
-          const cached = new Map(items.map((e) => [e.id, e]));
-          for (const e of fresh) {
-            e.relayHint ??= cached.get(e.id)?.relayHint;
-            cached.delete(e.id);
-          }
-          items = [...fresh, ...cached.values()];
-        } catch {
-          say("Showing episodes already in your library.");
-        }
-      }
-      feed = {
-        id,
-        title,
-        episodes: [...new Map(items.map((e) => [e.id, e])).values()],
-      };
-      for (const e of feed.episodes) catalog.set(e.id, e);
-      go("show");
+      openNostrShow(id);
       return;
     }
     case "bookmarks":

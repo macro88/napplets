@@ -214,19 +214,26 @@ export function nostrEpisodes(
     const source = sources[0];
     if (!source) continue;
     const show = names.get(ev.pubkey);
+    const title =
+      clean(label(ev, "title") || (ev.kind === 1 ? lines[0] : "")) ||
+      "Untitled episode";
+    let description = label(ev, "description") || ev.content;
+    if (ev.kind === 1) {
+      const [first, second, ...notes] = description.trim().split(/\r?\n/);
+      if (first?.trim() === title && https(second) === source.url)
+        description = notes.join("\n");
+    }
     episodes.set(ev.id, {
       id: "nostr:" + ev.id,
       showId: "nostr:" + ev.pubkey,
       relayHint,
       show: (show && label(show, "title")) || "Nostr podcast",
-      title:
-        clean(label(ev, "title") || (ev.kind === 1 ? lines[0] : "")) ||
-        "Untitled episode",
+      title,
       audio: source.url,
       mime: source.mime,
       alternatives: sources.slice(1),
       image: https(label(ev, "image") || (show && label(show, "image"))),
-      description: clean(label(ev, "description") || ev.content, 1500),
+      description: clean(description, 1500),
       published: ev.created_at,
       duration: parseTime(label(ev, "duration")),
       chapters: https(label(ev, "chapters")),

@@ -76,7 +76,7 @@ export function mini(ep: Episode, status: string, t: number) {
 // Parse in a detached template. Only Podcast's inert display elements and
 // control attributes can be mounted. Artwork enters separately through RESOURCE.
 const displayElements = new Set(
-  "article aside button div h1 h2 h3 header input label nav p path section span strong svg".split(
+  "article aside button div h1 h2 h3 header input label nav p path progress section span strong svg".split(
     " ",
   ),
 );
