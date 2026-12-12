@@ -38,6 +38,12 @@ export class Player {
   get restoringPosition() {
     return this.pendingSeek;
   }
+  get pendingMoment() {
+    // A non-seekable stream can advance while the saved point stays protected.
+    if (this.position > 0 && !this.actions.includes("seek"))
+      return undefined;
+    return this.pendingSeek;
+  }
   private enqueue(task: () => Promise<void>) {
     const op = this.sequence.then(task);
     this.sequence = op.catch(() => {});
@@ -173,6 +179,7 @@ export class Player {
         if (
           this.pendingSeek !== undefined &&
           this.sentSeek &&
+          this.actions.includes("seek") &&
           Math.abs(s.position - this.pendingSeek) < 5
         )
           this.pendingSeek = undefined;
@@ -250,6 +257,7 @@ export class Player {
     this.pendingSeek = t;
     this.sentSeek = true;
     mediaSendCommand(this.id, "seek", t);
+    if (this.pendingSeek !== undefined) this.update();
   }
   resume() {
     if (this.id && this.actions.includes("play"))

@@ -68,10 +68,17 @@ let initialized = false,
   initFailure = "",
   lastSignature = "",
   messageTimer = 0;
-function say(text: string) {
+// Keep the live region mounted across renders. Its visible copy takes up
+// space above the mini-player so messages never cover playback controls.
+function setNotice(text: string) {
   notice.textContent = text;
+  const line = root.querySelector(".statusLine");
+  if (line) line.textContent = text;
+}
+function say(text: string) {
+  setNotice(text);
   clearTimeout(messageTimer);
-  messageTimer = window.setTimeout(() => (notice.textContent = ""), 5500);
+  messageTimer = window.setTimeout(() => setNotice(""), 5500);
 }
 const player = new Player(lib, playerUpdate, say);
 const find = (id?: string | null) =>
@@ -81,6 +88,7 @@ const where = () =>
   player.connected
     ? player.position
     : (lib.data.positions[lib.data.current ?? ""] ?? 0);
+const momentTime = () => Math.floor(player.pendingMoment ?? where());
 const back = () => {
   route = history.pop() ?? { view: "home" };
   render();
@@ -99,6 +107,7 @@ function playerUpdate() {
     player.status,
     player.connected,
     player.restoringPosition,
+    player.pendingMoment,
     player.actions.join(),
     lib.data.current,
     Math.ceil(player.duration),
@@ -202,6 +211,7 @@ function render() {
   if (disposed) return;
   const before = root.querySelector<HTMLElement>("[data-main]");
   const scroll = before?.scrollTop ?? 0;
+  const panelScroll = before?.parentElement?.scrollTop ?? 0;
   const routeKey = route.view + "-" + (route.id ?? "");
   const same = before?.dataset.route === routeKey;
   const active = document.activeElement as HTMLInputElement | null;
@@ -230,11 +240,19 @@ function render() {
     root,
     `<div class="tiny">${tiny ? `<div class="sub">${current() ? "Continue listening" : esc(tiny.show)}</div><h2>${esc(tiny.title)}</h2>${btn(current() ? "toggle" : "play", player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", { id: tiny.id, icon: player.status === "Playing" ? "pause" : "play", text: player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", style: "primary" })}` : route.view === "feed" ? "" : btn("feed", "Add RSS feed")}</div>
   <div class="layout ${["feed", "show", "episode"].includes(route.view) ? "feedOpen" : ""}"><aside class="browse"><h2>Recent on Nostr</h2>${btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" })}${recent.map((e) => row(e)).join("")}${catalogStatus ? empty(catalogStatus) + btn("refresh", "Refresh episodes") : ""}</aside>
-  <section class="center"><div data-main data-route="${esc(routeKey)}">${content(state)}</div>${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}${nav(state)}</section>
+  <section class="center">
+    <div data-main data-route="${esc(routeKey)}">${content(state)}</div>
+    <div class="statusLine" aria-hidden="true">${esc(notice.textContent ?? "")}</div>
+    ${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}
+    ${nav(state)}
+  </section>
   <aside class="asideQueue">${route.view === "queue" ? "" : queueView(state, true)}${route.view === "bookmarks" ? "" : marks(state, true)}</aside></div>`,
   );
   const main = root.querySelector<HTMLElement>("[data-main]")!;
-  if (same) main.scrollTop = scroll;
+  if (same) {
+    main.scrollTop = scroll;
+    main.parentElement!.scrollTop = panelScroll;
+  }
   const h = main.querySelector("h1");
   if (h) h.tabIndex = -1;
   if (restore) {
@@ -413,7 +431,7 @@ async function handle(action: string, id: string) {
     case "mark": {
       const e = current();
       if (!e) return;
-      const time = Math.floor(where());
+      const time = momentTime();
       await lib.change((l) => {
         if (!l.bookmarks.some((m) => m.id === e.id && m.time === time))
           l.bookmarks.unshift({ id: e.id, time });
@@ -445,13 +463,44 @@ async function handle(action: string, id: string) {
       break;
     case "up":
     case "down":
-      await lib.change((l) => move(l.queue, id, action === "up" ? -1 : 1));
-      break;
-    case "unqueue":
+    case "unqueue": {
+      const removing = action === "unqueue";
+      const index = lib.data.queue.indexOf(id);
+      if (index < 0) return;
       await lib.change((l) => {
-        l.queue = l.queue.filter((k) => k !== id);
+        if (removing) l.queue = l.queue.filter((k) => k !== id);
+        else move(l.queue, id, action === "up" ? -1 : 1);
       });
-      break;
+      const queue = lib.data.queue;
+      const focused = document.activeElement;
+      const restore =
+        focused instanceof HTMLButtonElement &&
+        focused.dataset.action === action &&
+        focused.dataset.id === id;
+      render();
+      say(
+        removing
+          ? `Removed ${ep?.title ?? "episode"} from the queue.`
+          : `Moved to position ${queue.indexOf(id) + 1} of ${queue.length}.`,
+      );
+      if (restore && route.view === "queue") {
+        // Keep focus on the moved episode. After removal, focus the next
+        // title (or previous at the end), never another destructive action.
+        const key = removing ? (queue[index] ?? queue[index - 1]) : id;
+        const buttons = Array.from(
+          root.querySelectorAll<HTMLButtonElement>("[data-main] button:enabled"),
+        ).filter((button) => button.dataset.id === key);
+        const control = (name: string) =>
+          buttons.find((button) => button.dataset.action === name);
+        const target = removing
+          ? control("detail")
+          : (control(action) ?? control(action === "up" ? "down" : "up"));
+        const next = target ?? root.querySelector<HTMLElement>("[data-main] h1");
+        next?.focus({ preventScroll: true });
+        next?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
     case "follow":
     case "follow-show": {
       const showId = action === "follow-show" ? feed?.id : ep?.showId,
@@ -563,7 +612,7 @@ async function handle(action: string, id: string) {
         say("This shell has not granted public posting.");
         return;
       }
-      const time = Math.floor(where());
+      const time = momentTime();
       draft = {
         ep: e,
         time,

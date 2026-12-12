@@ -80,13 +80,23 @@ export function nav(state: ScreenState) {
   );
 }
 function home(state: ScreenState) {
-  const { current, recent, catalogStatus, where, initialized } = state;
+  const { current, recent, catalogStatus, where, initialized, player } = state;
   const ep = current();
+  const playing = ep && player.connected && player.status === "Playing";
+  const openPlayer =
+    playing ||
+    (ep && player.connected &&
+      (player.status === "Buffering" || player.status === "Awaiting player"));
+  const actionLabel = openPlayer
+    ? "Open player"
+    : ep
+      ? "Resume at " + formatTime(player.pendingMoment ?? where())
+      : "Play episode";
   const featured = ep ?? recent[0];
   const list = recent.filter((e) => e.id !== featured?.id);
   return (
     heading(
-      ep ? "Continue listening" : "Recent on Nostr",
+      playing ? "Now playing" : ep ? "Continue listening" : "Recent on Nostr",
       '<span class="homeAdd">' +
         btn("show-search", "Search", { text: "Search" }) +
         btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" }) +
@@ -94,7 +104,12 @@ function home(state: ScreenState) {
     ) +
     (featured
       ? `<article class="feature">${cover(featured, true)}<div class="featureWords"><div class="sub">${esc(featured.show)}${featured.duration ? " · " + durationLabel(featured.duration) : ""}</div>
-    <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${btn(ep ? "resume" : "play", ep ? "Resume at " + formatTime(where()) : "Play episode", { id: featured.id, style: "primary", icon: "play", text: ep ? "Resume at " + formatTime(where()) : "Play episode" })}</div></article>`
+    <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${btn(openPlayer ? "player" : ep ? "resume" : "play", actionLabel, {
+      id: featured.id,
+      style: "primary",
+      icon: openPlayer ? "headphones" : "play",
+      text: actionLabel,
+    })}</div></article>`
       : "") +
     '<div class="homeFeed">' +
     (ep && list.length ? "<h2>Recent on Nostr</h2>" : "") +
@@ -237,7 +252,11 @@ function playerView(state: ScreenState) {
       empty("Choose an episode to start listening.")
     );
   const active = player.status === "Playing",
-    len = player.duration || e.duration || 0;
+    len = player.duration || e.duration || 0,
+    pending =
+      player.pendingMoment === undefined ? "" : formatTime(player.pendingMoment),
+    bookmarkLabel = pending ? "Bookmark " + pending : "Bookmark",
+    shareLabel = pending ? "Share " + pending : "Share moment";
   return (
     heading(
       "Now playing",
@@ -259,14 +278,17 @@ function playerView(state: ScreenState) {
       icon: active ? "pause" : "play",
       style: "heroControl",
     }) +
-    btn("mark", "Bookmark this moment", { icon: "mark", text: "Bookmark" }) +
+    btn("mark", pending ? bookmarkLabel : "Bookmark this moment", {
+      icon: "mark",
+      text: bookmarkLabel,
+    }) +
     "</div>" +
     actions(
       btn("controls", "Speed and sleep timer", {
         icon: "clock",
         text: "Speed & sleep",
       }),
-      btn("share", "Share moment", { icon: "share", text: "Share moment" }),
+      btn("share", shareLabel, { icon: "share", text: shareLabel }),
     ) +
     readingLinks(e)
   );
