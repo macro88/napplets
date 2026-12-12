@@ -1,6 +1,6 @@
 # People · Design review
 
-**Proposed visual direction · 12 December 2026**
+**Approved visual direction · 12 December 2026**
 [Confirmed brief](../brief.md) · [Build specification](spec.md) · [Shell sizing study](capacity.md)
 
 ## Find a person without losing your place
@@ -33,4 +33,4 @@ Two silhouettes distinguish People from the single portrait in Profile. The [opa
 
 **Proposed listing** — “Choose who to follow, organise private groups and review changes to your list.” Capture the built Members view with a mix of existing, selected and unselected people. Suggested alt text — “Two photographers selected for review beside an existing follow.” Verify actual cropping at card and detail sizes. These boards are concept art only.
 
-The three 1,536 × 1,024 studies and master were created with the built-in image generator. The group study used the light study as a style reference. [Generation prompts](prompts.md). All sample identities and photography are illustrative. The small-size preview uses the existing repository icons and the proposed master. Approval is outstanding.
+The three 1,536 × 1,024 studies and master were created with the built-in image generator. The group study used the light study as a style reference. [Generation prompts](prompts.md). All sample identities and photography are illustrative. The small-size preview uses the existing repository icons and the proposed master. The author approved this direction and icon for implementation. See the [running guest capture](../artwork/members.png).

@@ -1,6 +1,6 @@
 # People · Proposed build specification
 
-**Design review only.** No product code or host changes. The [brief](../brief.md) defines outcomes. The [capacity study](capacity.md) separates tunable limits from contract gaps.
+**Approved design handoff.** See the [implementation notes](../build-spec.md) for current coverage. The [brief](../brief.md) defines outcomes. The [capacity study](capacity.md) separates tunable limits from contract gaps.
 
 ## Studio handoff
 

@@ -1,0 +1,27 @@
+version: 1
+sourceDir: dist
+relays: []
+blossomServers: []
+defaultTarget: named
+named:
+  - people
+discover:
+  enabled: true
+  roots:
+    - .
+signing:
+  mode: interactive
+conformance:
+  command: napplet-conformance
+paja:
+  command: kehto
+metadata:
+  name: people
+  title: People
+  description: Choose who to follow, organise private groups and review changes to your list.
+  archetypes: []
+  topics:
+    - nostr
+    - people
+    - contacts
+    - follows

@@ -1,7 +1,7 @@
 # People
 
-**Ready for design · 12 December 2026**
-The author confirmed the full first-release scope and acceptance examples after the Studio interview. The [design proposal](design/README.md) awaits visual approval. This directory contains design material only.
+**Design approved · Unsigned development build · 12 December 2026**
+The author confirmed the full first-release scope and acceptance examples after the Studio interview. The author approved [Coast Journal, Two Horizons, private groups and the two-person icon](design/README.md) for Build. See the [working guest](README.md) for supported paths and open requirements.
 
 ## First release
 
@@ -36,4 +36,4 @@ The [Studio research method](../../.agents/skills/napplet-research/SKILL.md) inf
 
 ## Visual direction and handoff
 
-Review [three studies and the two-person icon](design/README.md). The proposal pairs Two Horizons with Coast Journal. Photographs and people are synthetic examples. A future listing should show the actual selective-follow screen, separately captured from a verified build. The [build specification](design/spec.md) records required capabilities, fallbacks and unanswered contract questions. No design selection, device result, release or protocol conformance is claimed.
+The approved studies pair Coast Journal with Two Horizons. The [Members screenshot](artwork/members.png) shows the running build with synthetic portraits and a sample account. The [design handoff](design/spec.md) describes the full target. Compare it with the [implementation notes](build-spec.md). Device acceptance and release remain open.
