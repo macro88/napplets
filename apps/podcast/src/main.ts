@@ -68,15 +68,22 @@ let initialized = false,
   initFailure = "",
   lastSignature = "",
   messageTimer = 0;
+let noticeKind: "bookmark" | undefined;
 // Keep the live region mounted across renders. Its visible copy takes up
 // space above the mini-player so messages never cover playback controls.
-function setNotice(text: string) {
+function visibleNotice() {
+  return route.view === "share" && noticeKind === "bookmark"
+    ? ""
+    : (notice.textContent ?? "");
+}
+function setNotice(text: string, kind?: "bookmark") {
+  noticeKind = kind;
   notice.textContent = text;
   const line = root.querySelector(".statusLine");
-  if (line) line.textContent = text;
+  if (line) line.textContent = visibleNotice();
 }
-function say(text: string) {
-  setNotice(text);
+function say(text: string, kind?: "bookmark") {
+  setNotice(text, kind);
   clearTimeout(messageTimer);
   messageTimer = window.setTimeout(() => setNotice(""), 5500);
 }
@@ -256,7 +263,7 @@ function render() {
   <div class="layout ${["feed", "show", "episode"].includes(route.view) ? "feedOpen" : ""}"><aside class="browse"><h2>Recent on Nostr</h2>${btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" })}${recent.map((e) => row(e)).join("")}${catalogStatus ? empty(catalogStatus) + btn("refresh", "Refresh episodes") : ""}</aside>
   <section class="center">
     <div data-main data-route="${esc(routeKey)}">${content(state)}</div>
-    <div class="statusLine" aria-hidden="true">${esc(notice.textContent ?? "")}</div>
+    <div class="statusLine" aria-hidden="true">${esc(visibleNotice())}</div>
     ${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}
     ${nav(state)}
   </section>
@@ -540,7 +547,7 @@ async function handle(action: string, id: string) {
           l.bookmarks.unshift({ id: e.id, time });
         l.episodes[e.id] = e;
       });
-      say("Saved at " + formatTime(time));
+      say("Saved at " + formatTime(time), "bookmark");
       break;
     }
     case "moment": {
