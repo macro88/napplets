@@ -8,9 +8,9 @@ This pnpm workspace holds independently buildable Napplet guests. Each app keeps
 
 ## Napplet Studio
 
-From this checkout, invoke `$napplet-studio` with an idea, for example “Help our running group save routes and share them later.” Studio begins new guests with a focused interview, records acceptance examples in the guest brief, and asks you to confirm its understanding before design. Use `$napplet-understand` for the interview alone. To resume, name the guest and the stage you want to work on.
+From this checkout, invoke `$napplet-studio` with an idea, for example “Help our running group save routes and share them later.” For a new guest, Studio researches comparable apps, defines a quality rubric and interviews you one decision at a time. Confirm the brief and review the design before development. Studio verifies the build and scores it against the rubric. Ask for refinement to fix gaps and rerun checks. Publication requires separate authorization. To resume, name the guest and the stage you want to work on.
 
-[Studio workflow](.agents/skills/napplet-studio/SKILL.md) · [Understand interview](.agents/skills/napplet-understand/SKILL.md)
+[Studio workflow](.agents/skills/napplet-studio/SKILL.md) · [Research and benchmark](.agents/skills/napplet-research/SKILL.md) · [Understand interview](.agents/skills/napplet-understand/SKILL.md) · [Evaluate and refine](.agents/skills/napplet-evaluate/SKILL.md)
 
 ### One pull request per napplet
 
