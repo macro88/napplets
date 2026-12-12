@@ -1,9 +1,13 @@
-import { identity, intent, outbox, type NostrEvent } from '@napplet/sdk';
-import { runtimeHasDomain } from './domain-availability.js';
+import { ActivityList } from './list.js';
+import { ReplyEditor } from './editor.js';
+import { Controls } from './controls.js';
+import { type NostrEvent } from '@napplet/sdk';
+import { reader } from './reader.js';
+import { Review } from './review.js';
 import { Data } from './data.js';
-import { Store, type Audience, type Draft } from './store.js';
-import { hex, replyTo, type Row } from './model.js';
-import { View, el, button, icon, join, select, when } from './view.js';
+import { Store, type Audience } from './store.js';
+import { type Row } from './model.js';
+import { View, el, button, select } from './view.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) =>
   document.querySelector<T>(s)!;
@@ -23,19 +27,19 @@ export class Inbox {
   private rows: Row[] = [];
   private selected?: Row;
   private busy = false;
-  private expanded = new Map<string, number>();
+  private list: ActivityList;
+  private controls: Controls;
   private warnings = new Set<string>();
   private abort = new AbortController();
-  private dwell = new Map<string, number>();
-  private lastScroll = 0;
+  private review: Review;
   private watch = 0;
   private saveTimer = 0;
   private resumeId?: string;
   private updates = Promise.resolve();
   private formVersion = 0;
-  private sending = new Set<string>();
+  private editor: ReplyEditor;
   private seen = new Set<string>();
-  constructor(private me: string) {
+  constructor(me: string) {
     this.data = new Data(me);
     this.view = new View(this.data);
     this.store = new Store(me, (message) => {
@@ -44,6 +48,33 @@ export class Inbox {
         this.status();
       }
     });
+    this.review = new Review(this.store);
+    this.controls = new Controls(this.data, this.store, {
+      visible: () => this.rows.filter((r) => this.eligible(r)),
+      switch: (all, name) => this.switch(all, name),
+      mark: (ids) => this.review.mark(ids),
+      anchor: () => this.anchor(),
+      refresh: () => this.refresh(),
+      render: () => this.render(),
+    });
+    this.list = new ActivityList(this.data, this.view, this.store, {
+      visible: () =>
+        this.rows.filter(
+          (r) => this.eligible(r) && !this.state.pending.includes(r.id),
+        ),
+      selected: () => this.selected?.id,
+      open: (row) => this.open(row),
+      reader: (row) => this.reader(row),
+      render: () => this.render(),
+      anchor: () => this.anchor(),
+      refresh: () => this.refresh(),
+    });
+    this.editor = new ReplyEditor(
+      this.data,
+      this.view,
+      this.store,
+      () => this.selected?.id,
+    );
   }
   private get state() {
     return this.store.state;
@@ -72,12 +103,11 @@ export class Inbox {
     this.resumeId = this.state.selected;
     $('#talk').onclick = () => this.switch(false);
     $('#all').onclick = () => this.switch(true);
-    $('#more').onclick = () => this.menu();
+    $('#more').onclick = () => this.controls.menu();
     document.addEventListener(
       'scroll',
       () => {
-        this.lastScroll = performance.now();
-        this.dwell.clear();
+        this.review.pause();
         clearTimeout(this.saveTimer);
         this.saveTimer = window.setTimeout(() => {
           this.anchor();
@@ -89,16 +119,16 @@ export class Inbox {
     document.addEventListener(
       'visibilitychange',
       () => {
-        this.dwell.clear();
+        this.review.pause();
         if (!document.hidden) void this.refresh();
       },
       { signal },
     );
     window.addEventListener('online', () => void this.refresh(), { signal });
-    window.addEventListener('blur', () => this.dwell.clear(), { signal });
+    window.addEventListener('blur', () => this.review.pause(), { signal });
     await this.refresh();
     if (!signal.aborted) {
-      this.watch = window.setInterval(() => this.review(), 200);
+      this.watch = window.setInterval(() => this.review.review(), 200);
       const row = this.rows.find((r) => r.id === this.resumeId);
       if (row?.event) await this.open(row);
     }
@@ -169,7 +199,7 @@ export class Inbox {
           this.rows.find((r) => r.id === e.id)?.conversation ||
           (!this.all && e.kind !== 3)
         )
-          this.toolbar();
+          this.controls.toolbar();
         else this.render();
       })
       .catch(() => {
@@ -222,356 +252,21 @@ export class Inbox {
     this.render();
     void this.store.persist();
   }
-  private menu() {
-    const action = this.all
-      ? 'Mark all as read'
-      : 'Mark all conversations as read' +
-        (this.scope === 'Everyone' ? '' : ' · ' + this.scope);
-    sheet.replaceChildren(
-      button(
-        action,
-        () => {
-          sheet.close();
-          this.mark(this.rows.filter((r) => this.eligible(r)).map((r) => r.id));
-          this.anchor();
-          this.render();
-        },
-        'option',
-      ),
-      button(
-        'Refresh',
-        () => {
-          sheet.close();
-          void this.refresh();
-        },
-        'option',
-      ),
-      button('Cancel', () => sheet.close(), 'option'),
-    );
-    sheet.showModal();
-  }
-  private audience() {
-    sheet.replaceChildren(el('h3', '', 'Who appears in Conversations'));
-    const options: Record<Audience, string> = {
-      Everyone: 'All public conversations addressed to you.',
-      Following: 'People you follow.',
-      'Wider Network': 'People you follow and people they follow.',
-    };
-    for (const name of Object.keys(options) as Audience[]) {
-      const option = button(
-        '',
-        async () => {
-          sheet.close();
-          if (name === 'Wider Network' && !this.data.wider)
-            await this.data.network();
-          if (!this.data.closed) this.switch(false, name);
-        },
-        'option',
-      );
-      option.disabled = name !== 'Everyone' && !this.data.follows;
-      option.append(
-        join(
-          el('strong', '', name),
-          el(
-            'small',
-            '',
-            option.disabled ? 'Following unavailable' : options[name],
-          ),
-        ),
-        this.scope === name ? '✓' : '',
-      );
-      sheet.append(option);
-    }
-    sheet.append(button('Cancel', () => sheet.close(), 'option'));
-    sheet.showModal();
-  }
-  private toolbar() {
-    $('#talk').setAttribute('aria-pressed', String(!this.all));
-    $('#all').setAttribute('aria-pressed', String(this.all));
-    const pending = this.rows.filter(
-      (r) => this.eligible(r) && this.state.pending.includes(r.id),
-    );
-    controls.replaceChildren();
-    if (!this.all)
-      controls.append(button(this.scope + ' ⌄', () => this.audience()));
-    else
-      controls.append(
-        el('h3', '', 'All activity'),
-        button('✓✓  Mark all as read', () => {
-          this.mark(this.rows.map((r) => r.id));
-          this.anchor();
-          this.render();
-        }),
-      );
-    const cue = el('div');
-    cue.id = 'cue';
-    cue.setAttribute('aria-live', 'polite');
-    if (pending.length) {
-      const replies = pending.every(
-        (r) =>
-          r.reason.startsWith('Replied') || r.reason.startsWith('Commented'),
-      );
-      const label = replies ? 'reply' : 'conversation';
-      cue.append(
-        button(
-          '↑ ' +
-            pending.length +
-            ' new ' +
-            (pending.length === 1
-              ? label
-              : replies
-                ? 'replies'
-                : 'conversations'),
-          () => {
-            const ids = new Set(pending.map((r) => r.id));
-            this.state.pending = this.state.pending.filter(
-              (id) => !ids.has(id),
-            );
-            this.render();
-            const target = stream.querySelector<HTMLElement>(
-              '[data-id="' + pending.at(-1)!.id + '"]',
-            );
-            target?.focus({ preventScroll: true });
-            target?.scrollIntoView({ block: 'start' });
-            this.anchor();
-            void this.store.persist();
-          },
-        ),
-      );
-    }
-    controls.append(cue);
-  }
-  private mark(ids: string[]) {
-    const batch = new Set(ids);
-    this.state.read.push(...ids);
-    this.state.pending = this.state.pending.filter((id) => !batch.has(id));
-    for (const id of batch) {
-      this.dwell.delete(id);
-      document
-        .querySelectorAll('[data-review="' + id + '"] .new')
-        .forEach((n) => n.remove());
-    }
-    void this.store.persist();
-  }
-  private review() {
-    if (
-      document.hidden ||
-      sheet.open ||
-      !document.hasFocus() ||
-      performance.now() - this.lastScroll < 180
-    ) {
-      this.dwell.clear();
-      return;
-    }
-    const pane = this.selected
-        ? $('#exchange').clientHeight &&
-          getComputedStyle($('#exchange')).overflowY !== 'visible'
-          ? $('#exchange')
-          : detail
-        : scroll(),
-      rect = pane.getBoundingClientRect(),
-      now = performance.now(),
-      read: string[] = [];
-    for (const n of pane.querySelectorAll<HTMLElement>('[data-review]')) {
-      const id = n.dataset.review!;
-      if (this.state.read.includes(id)) continue;
-      const box = n.getBoundingClientRect(),
-        body = (n.querySelector('p') || n).getBoundingClientRect();
-      if (
-        box.top < rect.top - 2 ||
-        body.top + Math.min(body.height / 2, rect.height / 3) > rect.bottom ||
-        !box.width
-      ) {
-        this.dwell.delete(id);
-        continue;
-      }
-      if (!this.dwell.has(id)) this.dwell.set(id, now);
-      else if (now - this.dwell.get(id)! >= 1500) read.push(id);
-    }
-    if (read.length) this.mark(read);
-  }
   private render() {
-    this.dwell.clear();
-    this.toolbar();
+    this.review.pause();
+    this.controls.toolbar();
     this.status();
-    const shown = this.rows.filter(
-      (r) => this.eligible(r) && !this.state.pending.includes(r.id),
-    );
-    const groups = new Map<string, Row[]>(),
-      targets = new Set<string>();
-    for (const r of shown)
-      if (r.group) {
-        const key = r.group + r.target!.id;
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key)!.push(r);
-      }
-    stream.replaceChildren();
-    for (const row of shown) {
-      const id = row.target?.id,
-        duplicate = id && targets.has(id);
-      if (id) targets.add(id);
-      if (row.group) {
-        const key = row.group + id,
-          members = groups.get(key)!;
-        if (row === members[0])
-          stream.append(this.group(key, members, !!duplicate));
-      } else stream.append(this.entry(row, !!duplicate));
-    }
-    if (!shown.length)
-      stream.append(
-        el(
-          'div',
-          'empty',
-          this.data.warnings.size
-            ? 'No matching activity loaded.'
-            : this.all
-              ? 'No public activity found on the relays checked.'
-              : 'No conversations found in this view.',
-        ),
-      );
+    this.list.render();
     this.restore();
   }
-  private entry(r: Row, short: boolean) {
-    const item = el('article', this.selected?.id === r.id ? 'selected' : '');
-    item.dataset.id = r.id;
-    item.dataset.review = r.id;
-    item.tabIndex = -1;
-    item.append(this.view.by(r, !this.state.read.includes(r.id)));
-    if (r.text) item.append(select(r.text));
-    if (r.missing)
-      item.append(
-        el('div', 'ref', 'Original unavailable'),
-        button('Retry', () => void this.refresh()),
-      );
-    if (r.target)
-      item.append(this.view.source(r.target, short ? 'short' : 'compact'));
-    if (r.event) {
-      const actions = el('div', 'actions');
-      const reply = button(
-        r.missing ? 'View context' : 'Reply',
-        () => void this.open(r),
-      );
-      reply.prepend(icon('reply'));
-      reply.setAttribute(
-        'aria-label',
-        (r.missing ? 'View context for ' : 'Reply to ') +
-          this.data.name(r.actor),
-      );
-      actions.append(reply, this.reader(r));
-      item.append(actions);
-    }
-    return item;
-  }
-  private group(key: string, rows: Row[], duplicate: boolean) {
-    const row = rows[0],
-      n = el('div', 'bundle'),
-      limit = this.expanded.get(key) ?? 0;
-    n.dataset.id = row.id;
-    if (!duplicate) n.append(this.view.source(row.target!, 'compact'));
-    else
-      n.append(
-        el('small', '', row.target!.content.slice(0, 45) || 'Same post'),
-      );
-    const count = new Set(rows.map((r) => r.actor)).size;
-    const toggle = button(
-      '',
-      () => {
-        this.anchor();
-        this.expanded.set(key, limit ? 0 : 3);
-        this.render();
-        stream
-          .querySelector<HTMLElement>('[data-id="' + row.id + '"] .group')
-          ?.focus({ preventScroll: true });
-      },
-      'group',
-    );
-    toggle.setAttribute('aria-expanded', String(!!limit));
-    toggle.append(
-      icon(row.group === 'reacted' ? 'heart' : 'repost'),
-      join(
-        this.data.name(row.actor) +
-          (count > 1
-            ? ' and ' + (count - 1) + (count === 2 ? ' other' : ' others')
-            : '') +
-          ' ' +
-          row.group,
-      ),
-      limit ? '⌃' : '⌄',
-    );
-    n.append(toggle);
-    if (limit) {
-      const list = el('div', 'people');
-      for (const r of rows.slice(0, limit)) {
-        const person = el('div', 'person');
-        person.dataset.review = r.id;
-        const who = el('strong', '', this.data.name(r.actor));
-        who.title = r.actor;
-        person.append(
-          this.view.avatar(r.actor),
-          who,
-          el('small', '', r.actor.slice(-5)),
-          r.group === 'reacted' ? r.text || '+' : '',
-          when(r.time),
-        );
-        if (!this.state.read.includes(r.id))
-          person.append(el('span', 'new', 'New'));
-        list.append(person);
-      }
-      if (rows.length > limit)
-        list.append(
-          button(
-            'View all ' +
-              rows.length +
-              (row.group === 'reacted' ? ' reactions' : ' reposts'),
-            () => {
-              this.anchor();
-              this.expanded.set(key, rows.length);
-              this.render();
-            },
-          ),
-        );
-      n.append(list);
-    }
-    return n;
-  }
   private reader(row: Row) {
-    const action = button('Open thread', async () => {
-      this.anchor();
-      let response;
-      if (runtimeHasDomain('intent'))
-        try {
-          const readers = await intent.available('note');
-          const supportsTarget =
-            readers.available &&
-            readers.archetype === 'note' &&
-            readers.candidates.some((c) =>
-              c.contracts?.some(
-                (t) =>
-                  t.convention === 'napplet:note/open' &&
-                  t.params.length === 1 &&
-                  t.params[0] === 'target',
-              ),
-            );
-          if (supportsTarget && !this.data.closed && action.isConnected)
-            response = await intent.open('napplet:note/open', {
-              payload: { target: { type: 'event', id: row.id } },
-            });
-        } catch {
-          /* The inline exchange remains usable. */
-        }
-      if (this.data.closed || response?.ok || !action.isConnected) return;
-      if (this.selected?.id !== row.id) await this.open(row);
-      if (this.selected?.id === row.id && !this.data.closed) {
-        const info = $('#reader');
-        info.className = 'message';
-        info.replaceChildren(
-          'No compatible reader opened. You can reply here.',
-          select(row.id, 'meta'),
-        );
-      }
-    });
-    action.append(icon('open'));
-    return action;
+    return reader(
+      row,
+      this.data,
+      () => this.anchor(),
+      () => this.selected?.id,
+      (r) => this.open(r),
+    );
   }
   private back() {
     const id = this.selected?.id;
@@ -591,7 +286,7 @@ export class Inbox {
     this.selected = row;
     this.state.selected = row.id;
     void this.store.persist();
-    this.dwell.clear();
+    this.review.pause();
     const v = ++this.formVersion;
     detail.hidden = false;
     if (wide()) this.render();
@@ -637,7 +332,7 @@ export class Inbox {
           ),
         );
       for (const r of related.slice(0, 3)) {
-        const preview = this.entry(r, true);
+        const preview = this.list.entry(r, true);
         delete preview.dataset.review;
         preview.querySelector('.ref')?.remove();
         pane.append(preview);
@@ -651,7 +346,7 @@ export class Inbox {
     }
     try {
       const draft = await this.store.draft(row.id);
-      if (v === this.formVersion) this.composer(form, row, draft);
+      if (v === this.formVersion) this.editor.show(form, row, draft);
     } catch {
       if (v === this.formVersion)
         form.append(
@@ -659,137 +354,5 @@ export class Inbox {
           button('Retry', () => void this.open(row)),
         );
     }
-  }
-  private composer(
-    container: HTMLElement,
-    row: Row,
-    draft: Draft,
-    message = '',
-  ) {
-    if (this.data.closed || this.selected?.id !== row.id) return;
-    const name = this.data.name(row.actor);
-    if (draft.status) {
-      const receipt = el('div', 'receipt');
-      receipt.append(
-        el(
-          'strong',
-          '',
-          draft.status === 'published'
-            ? '✓ Published'
-            : this.sending.has(row.id)
-              ? 'Waiting for shell review…'
-              : 'Delivery unconfirmed',
-        ),
-        select(draft.text),
-      );
-      if (draft.status === 'pending' && !this.sending.has(row.id)) {
-        receipt.append(
-          el(
-            'small',
-            '',
-            'Check your shell for delivery status. Sending again could create a duplicate.',
-          ),
-        );
-        if (draft.id) receipt.append(select(draft.id, 'meta'));
-      }
-      if (draft.status === 'published')
-        receipt.append(
-          button('Write another reply', () => {
-            void this.store.write(row.id, { text: '' });
-            this.composer(container, row, { text: '' });
-          }),
-        );
-      container.replaceChildren(receipt);
-      return;
-    }
-    const form = el('form'),
-      top = el('div', 'line'),
-      input = el('textarea'),
-      footer = el('div', 'compose');
-    top.append(
-      join(el('strong', '', 'Reply to ' + name)),
-      el('small', '', message || (draft.text ? 'Draft restored' : '')),
-    );
-    input.value = draft.text;
-    input.setAttribute('aria-label', 'Replying to ' + name);
-    input.placeholder = 'Write a public reply…';
-    input.maxLength = 4000;
-    const send = button(
-      'Send reply ↑',
-      () => void this.send(row, input.value, container),
-      'primary',
-    );
-    send.disabled = !input.value.trim();
-    input.oninput = () => {
-      send.disabled = !input.value.trim();
-      void this.store.write(row.id, { text: input.value });
-    };
-    footer.append(
-      this.view.avatar(this.me),
-      join(
-        el('strong', '', this.data.name(this.me)),
-        el('div', 'meta', 'Public reply'),
-      ),
-      send,
-    );
-    form.append(top, input, footer);
-    form.onsubmit = (e) => e.preventDefault();
-    container.replaceChildren(form);
-  }
-  private async send(row: Row, text: string, container: HTMLElement) {
-    if (this.sending.has(row.id) || !text.trim() || this.data.closed) return;
-    this.sending.add(row.id);
-    const pending: Draft = { text, status: 'pending' };
-    this.composer(container, row, pending);
-    let result: Draft = { text },
-      message = 'Draft kept';
-    try {
-      const template = replyTo(row.event!, text);
-      if (!(await this.store.write(row.id, pending)))
-        throw Error('Storage unavailable');
-      if (
-        this.data.closed ||
-        (await identity.getPublicKey()) !== this.me ||
-        this.data.closed
-      )
-        throw Error('Account changed');
-      result = pending;
-      const receipt = await outbox.publish(template, {
-        toInboxes: [row.actor],
-      });
-      const id = receipt.eventId || receipt.event?.id;
-      if (hex(id)) result = { ...pending, id };
-      if (
-        receipt.ok &&
-        hex(id) &&
-        (!receipt.event ||
-          (receipt.event.pubkey === this.me &&
-            receipt.event.id === id &&
-            receipt.event.content === text &&
-            receipt.event.kind === template.kind &&
-            JSON.stringify(receipt.event.tags) ===
-              JSON.stringify(template.tags)))
-      )
-        result = { text, status: 'published', id };
-      else if (
-        !receipt.ok &&
-        !id &&
-        /^(user-denied|approval denied|user-cancelled|cancelled|declined|signing declined|required inbox unavailable|no relay accepted the event)$/i.test(
-          receipt.error ?? '',
-        )
-      ) {
-        result = { text };
-        if (receipt.error === 'no relay accepted the event')
-          message = 'Rejected · Draft kept';
-        if (receipt.error === 'required inbox unavailable')
-          message = 'Inbox unavailable · Draft kept';
-      }
-    } catch {
-      if (!result.status) message = 'Could not send · Draft kept';
-    }
-    await this.store.write(row.id, result);
-    this.sending.delete(row.id);
-    if (!this.data.closed && this.selected?.id === row.id)
-      this.composer($('#editor'), row, result, message);
   }
 }

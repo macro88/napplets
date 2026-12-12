@@ -71,8 +71,12 @@ export class Store {
   async start() {
     try {
       this.state = await this.read('review', blank());
-    } catch {
-      this.warning('Read status lasts for this session.');
+    } catch (error) {
+      this.warning(
+        error instanceof SyntaxError
+          ? 'Saved review history could not be decoded.'
+          : 'Read status lasts for this session.',
+      );
     }
   }
   persist() {

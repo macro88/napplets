@@ -15,12 +15,11 @@ import {
   observe,
   references,
   supported,
-  tag,
   type Row,
   type Observation,
 } from './model.js';
 
-type Zap = Awaited<ReturnType<typeof identity.getZaps>>[number];
+import { projectReceipt, type Zap } from './receipt.js';
 const short = (k: string) => k.slice(0, 8) + '…' + k.slice(-4);
 export class Data {
   events = new Map<string, Event>();
@@ -354,68 +353,12 @@ export class Data {
         });
     }
     for (const z of this.zaps) {
-      const row = this.receipt(z);
+      const row = projectReceipt(z, this.me, this.get, this.muted);
       if (row) rows.push(row);
     }
     return [...new Map(rows.map((r) => [r.id, r])).values()].sort(
       (a, b) => b.time - a.time || a.id.localeCompare(b.id),
     );
-  }
-  // The shell must validate the signature, provider and invoice. Verify the
-  // projection against the same receipt before associating a public target.
-  private receipt(z: Zap): Row | undefined {
-    const receipt = this.get(z.eventId);
-    if (
-      !receipt ||
-      receipt.content !== '' ||
-      ['p', 'P', 'a', 'e', 'description', 'bolt11'].some(
-        (t) => receipt.tags.filter((x) => x[0] === t).length > 1,
-      ) ||
-      (tag(receipt, 'P') && tag(receipt, 'P') !== z.sender) ||
-      receipt.kind !== 9735 ||
-      !hex(z.sender) ||
-      this.muted.has(z.sender) ||
-      !Number.isSafeInteger(z.amount) ||
-      z.amount <= 0 ||
-      tag(receipt, 'p') !== this.me
-    )
-      return;
-    try {
-      const req = JSON.parse(tag(receipt, 'description')!) as Event;
-      if (
-        ['p', 'amount', 'e', 'a'].some(
-          (t) => req.tags.filter((x) => x[0] === t).length > 1,
-        ) ||
-        req.kind !== 9734 ||
-        req.pubkey !== z.sender ||
-        req.tags.some((t) => t[0] === 'anon') ||
-        tag(req, 'p') !== this.me ||
-        req.content !== (z.content ?? '') ||
-        !tag(receipt, 'bolt11')
-      )
-        return;
-      if (
-        tag(req, 'amount') !== undefined &&
-        Number(tag(req, 'amount')) !== z.amount
-      )
-        return;
-      for (const k of ['e', 'a']) if (tag(receipt, k) !== tag(req, k)) return;
-      const ref = tag(req, 'e') || tag(req, 'a'),
-        target = this.get(ref);
-      if (ref && target?.pubkey !== this.me) return;
-      if (target && tag(req, 'a') && address(target) !== tag(req, 'a')) return;
-      return {
-        id: z.eventId,
-        actor: z.sender,
-        time: receipt.created_at,
-        reason: 'Zapped ' + (z.amount / 1000).toLocaleString() + ' sats',
-        text: req.content,
-        target,
-        conversation: !!req.content.trim(),
-      };
-    } catch {
-      return;
-    }
   }
   async paint(url: string, img: HTMLImageElement, author: string) {
     if (
