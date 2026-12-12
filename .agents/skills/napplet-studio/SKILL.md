@@ -1,11 +1,19 @@
 ---
 name: napplet-studio
-description: Start or resume authoring a portable Nostr napplet in this workspace, from the human interview and design through artifact verification and an authorized release.
+description: Start or resume authoring a portable Nostr napplet in this workspace, from competitive research and benchmarking through interview, design, build, verification, evaluation, refinement and authorized release.
 ---
 
 # Napplet Studio
 
-For a new idea, open [Napplet Understand](../napplet-understand/SKILL.md) first. Carry out its interview in this conversation. For an existing guest, read its current brief, source, release record and the user's request. Resume at the requested stage. Reopen Understand on the affected behavior when the requested outcome has changed. A request to discuss, verify, or prepare a release ends at that stage.
+## Choose the starting point
+
+Respect the requested stage and stopping point. Reuse existing research, the brief, source, scorecard and release record when resuming.
+
+- **New napplet.** Use [Research](../napplet-research/SKILL.md) to gather evidence and define the benchmark. Then conduct [Understand](../napplet-understand/SKILL.md) in this conversation, one decision at a time. Confirm the brief before design.
+- **Major feature.** Refresh evidence and rubric checks for affected journeys. Reopen Understand only for changed behavior.
+- **Product improvement.** Resume from the current [evaluation](../napplet-evaluate/SKILL.md) and refine within scope.
+- **Bug fix.** Reproduce, fix and verify the regression. Rerun affected checks without restarting discovery.
+- **Single stage.** Research, interview, scoring, verification and release preparation can each stand alone. Stop after the requested work.
 
 ## One pull request per napplet
 
@@ -15,7 +23,7 @@ Before merging, verify that the [Playable gallery workflow](../../../.github/wor
 
 ## First-party visual design
 
-Read [the Studio family direction](family-design.md) and the guest brief before choosing artwork. Bring a distinct subject and icon to each napplet. Show the design images before development when the author requests a visual review. Record the selected direction in the brief.
+Read [the Studio family direction](family-design.md) and the guest brief before choosing artwork. Bring a distinct subject and icon to each napplet. For new guests, major visual changes or requested reviews, show original studies of the key journeys and family icon in context. Explain how the research and rubric informed the choices. Obtain design approval before development. Record the selected direction in the brief.
 
 For a Discover release, include an icon and at least one screenshot of the working guest. Verify the actual Discover feed and detail views with the candidate event, including small-screen cropping and a failed media fetch. During the release dry run check the media declarations and byte hashes. Before relay publication, download and verify the HTML and every referenced artwork blob from at least one common mirror.
 
@@ -32,6 +40,8 @@ Use the workspace pnpm version and an independently buildable guest under `apps/
 Read the [upstream test skill](../../../studio/upstream/napplet-web/skills/napplet-test/SKILL.md). Give each guest a package-local `verify` script that runs its existing source checks, builds `dist/index.html` and tests the result. Run `pnpm guests:verify` and `pnpm guests:quality` from the workspace. The first runs each package's verification followed by upstream artifact conformance. The second reports advisory findings and engine coverage. For a React guest pin React Doctor in that guest's devDependencies and supply a `quality:react` script that scans it. Review diagnostics in context. Track skipped checks explicitly.
 
 Exercise the brief's acceptance examples against the built artifact. Use appropriate pinned traces from the [executable Lean model](https://github.com/nostrocket/Nostr-Applet-Protocol-Formal-Verification) for protocol exchanges the guest uses. Compare the actual guest requests and observable outcomes with those examples. Identify any gaps or deliberate model choices. Record the proof's scope, the artifact scenarios exercised, and the shell versions on which the user flow ran. Hypergolic is one possible shell. Use the installed Hypergolic dev-install workflow when physical Hypergolic acceptance is requested.
+
+After technical verification in the full workflow, [evaluate the build](../napplet-evaluate/SKILL.md) against its benchmark. When refinement is in scope, fix, verify and rescore until the target is demonstrated or remaining work is blocked. Keep technical verification and product scores separate. An explicitly authorized alpha may proceed with disclosed quality gaps.
 
 On release preparation, check the publisher, stable identifier, required capabilities, artifact hash and destinations in a dry run. Publish only within the user's release authorization. Retrieve the signed event and artifact from the destinations, verify their identity and hash, and open the exact release on the intended shell. On partial failure preserve the event and retry the missing destination under the same authorization.
 
