@@ -117,7 +117,8 @@ export class Player {
     this.actions = [];
     this.position = 0;
     this.duration = ep.duration ?? 0;
-    this.lastSaved = startAt;
+    // A bookmark or cue is a requested seek, not a saved checkpoint.
+    this.lastSaved = this.lib.data.positions[ep.id] ?? 0;
     this.lastTick = 0;
     this.pendingSeek = startAt > 0 ? startAt : undefined;
     this.sentSeek = false;
