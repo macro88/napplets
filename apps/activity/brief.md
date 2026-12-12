@@ -1,6 +1,6 @@
 # Activity · First release
 
-**Brief confirmed · 12 December 2026.** The author confirmed the first-release recap, limits and recovery behaviour after the Studio interview. [Visual studies](design/README.md) await approval. [Build handoff](build-spec.md) lists technical gaps. No implementation or release is approved.
+**Visual direction approved for Build · 12 December 2026.** The author confirmed the first-release recap, limits and recovery behaviour after the Studio interview. The author approved the [visual studies and bell](design/README.md) for Build. [Build handoff](build-spec.md) lists technical gaps. See the [working guest and verification scope](README.md).
 
 ## The promise
 
@@ -32,4 +32,4 @@ These examples map to the eight dimensions of the Activity research benchmark v0
 
 **Failures and limits.** Retain loaded rows and position on refresh failure and offer Retry. A missing parent leaves the child readable. Keep drafts and read state local and account-specific. Defer individual Mark unread, cross-device sync and device push. No shell privilege, hardcoded peer, wallet management or general notification aggregation.
 
-**Visual direction under review.** Two Horizons and Coast Journal, warm orange bell, a coastal photography story with fictional authors. Proposed listing capture after development is the working Conversations view with two public questions, a source preview and the new-replies cue. The reviewer must approve the visual direction before implementation.
+**Approved visual direction.** Two Horizons and Coast Journal, warm orange bell, a coastal photography story with fictional authors. Proposed listing capture after development is the working Conversations view with two public questions, a source preview and the new-replies cue. Release approval remains separate.

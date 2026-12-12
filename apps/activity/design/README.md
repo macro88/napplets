@@ -1,6 +1,6 @@
 # Activity · Design review
 
-**Proposed · 12 December 2026** · [Confirmed brief](../brief.md) · [Build handoff](../build-spec.md)
+**Approved for Build · 12 December 2026** · [Confirmed brief](../brief.md) · [Build handoff](../build-spec.md)
 
 These are static studies with fictional content. The frame starts at the guest’s first control. The shell supplies the app name, account controls and signing review.
 
@@ -49,6 +49,6 @@ The [bell master](activity-icon.png) is a 1,254 px square opaque RGB PNG. The si
 
 **Proposed listing copy** — Find and answer public replies across Nostr. Catch up on mentions, quotes, reactions, reposts, follows and zaps.
 
-After implementation, capture the actual guest in Conversations. Suggested alt text — Two readers ask about a tide pool article while five new replies wait above. Test Discover feed and detail cropping and a missing image before any release. None of these studies is publication media.
+See the [working guest capture](../artwork/conversations.png). Suggested alt text — Two readers ask about a tide pool article while five new replies wait above. Test Discover feed and detail cropping and a missing image before any release. None of these studies is publication media.
 
 **Artwork provenance.** Original static layouts typeset in Chromium at 2×. Screen illustrations use bounded views of the project’s generated [Notes study](../../notes/design/following-thread.png) and [People coastal study](https://github.com/macro88/napplets/blob/320bb19474926020c9502fb4693dc5c46fba4dd8/apps/people/design/coast-journal.png). Portraits are fictional and names are illustrative. The comparison uses the project artwork for [Profile](../../profile/artwork/profile.webp), [Discover](../../discovery/artwork/discover.webp), [Notes](../../notes/artwork/notes.webp) and [People](https://github.com/macro88/napplets/blob/46d1f54700992d43f98fba3df1cd692d8afff28f/apps/people/artwork/people.png). No peer asset is a runtime dependency. The Activity icon was generated for this study with OpenAI image generation. The brief was an upright, solid orange notification bell with a separate clapper, centred on a full square of warm charcoal, flat geometry and no text, motion lines, badges or frame.

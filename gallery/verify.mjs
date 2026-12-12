@@ -228,6 +228,14 @@ try {
   await chat.getByRole("button",{name:"Create room",exact:true}).click();
   await chat.getByRole("heading",{name:"Flight deck"}).waitFor();
   await page.getByRole("link", {name:"All napplets"}).click();
+  await page.getByRole("link", {name:"Try Activity"}).click();
+  const activity = page.frameLocator("iframe");
+  await activity.getByRole("button", {name:"↑ 5 new replies"}).waitFor();
+  await activity.getByRole("button", {name:"Reply to Maya Chen"}).first().click();
+  await activity.getByLabel("Replying to Maya Chen").fill("A polariser helped.");
+  await activity.getByRole("button", {name:"Send reply", exact:false}).click();
+  await activity.getByText("✓ Published").waitFor();
+  await page.getByRole("link", {name:"All napplets"}).click();
   await page.getByRole("link", {name:"Try Notes"}).click();
   const notes = page.frameLocator("iframe");
   await notes.getByRole("button", {name:"↑ 20 new notes"}).click();
@@ -286,7 +294,7 @@ try {
   await podcast.getByLabel("Find a phrase").fill("horn");
   await podcast.getByText("A higher horn answers the first.").waitFor();
   await podcastShot("transcript");
-  console.log("Discover, Profile, Shortwave, Notes and Podcast playable flows passed.");
+  console.log("Activity, Discover, Profile, Shortwave, Notes and Podcast playable flows passed.");
 } finally {
   await browser?.close();
   server.close();

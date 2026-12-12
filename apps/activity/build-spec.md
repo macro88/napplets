@@ -1,6 +1,6 @@
 # Activity · Design handoff
 
-**12 December 2026 · Proposed for visual review.** [Seventeen acceptance examples](brief.md) define the first release. [Study boards and icon](design/README.md) show the proposed treatment. Technical choices below are design assumptions for validation during Build.
+**12 December 2026 · Visual direction approved for Build.** [Seventeen acceptance examples](brief.md) define the first release. [Study boards and icon](design/README.md) show the proposed treatment. Technical choices below are design assumptions for validation during Build.
 
 ## Build spec
 
@@ -19,12 +19,12 @@ optional domains and fallbacks:
   intent: Keep the exchange inline.
 SDK helpers:
   identity: [getPublicKey, onChanged, getRelays, getFollows, getMutes, getZaps]
-  outbox: [query, subscribe, getEvent, publish]
+  outbox: [query, subscribe, publish]
   storage: [getItem, setItem, removeItem]
   common: [decodeNip19]
   resource: [bytes]
   theme: [themeGet, themeOnChanged]
-  intent: [open]
+  intent: [available, open]
 data flow: Account → public event candidates → verified relationships → two views sharing read IDs. Draft → reviewed public reply → receipt.
 relay escape hatches: none
 config schema: none
@@ -85,7 +85,7 @@ Keep **Reply** and **Open thread** distinct. Save editable text on change with o
 
 ## Layout and input
 
-Use a system sans for messages, metadata and controls, with serif headings for article titles and dates. No app masthead. Map theme background, foreground and primary colours through html, body, root, surfaces, separators, selection, focus and status tokens. Check contrast for both themes. Use the proposed [orange bell](design/activity-icon.png) only after visual approval. Keep the full opaque square and test actual Discover masks and crops with the working guest.
+Use a system sans for messages, metadata and controls, with serif headings for article titles and dates. No app masthead. Map theme background, foreground and primary colours through html, body, root, surfaces, separators, selection, focus and status tokens. Check contrast for both themes. Use the approved [orange bell](design/activity-icon.png). Keep the full opaque square and test actual Discover masks and crops with the working guest.
 
 | Available space | Behaviour |
 | --- | --- |
