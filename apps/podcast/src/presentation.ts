@@ -120,7 +120,12 @@ function updateChildren(parent: Element, incoming: Element | DocumentFragment) {
       ["id", "data-id", "data-action", "data-cover"].every(key =>
         old.getAttribute(key) === (next as Element).getAttribute(key))) {
       const fresh = next as Element;
-      if (old.hasAttribute("data-cover")) continue;
+      if (old.hasAttribute("data-cover") && old.querySelector("img")) {
+        old.setAttribute("class", fresh.getAttribute("class") ?? "");
+        const label = old.querySelector("span");
+        if (label && label.textContent !== fresh.textContent) label.textContent = fresh.textContent;
+        continue;
+      }
       for (const attr of old.getAttributeNames())
         if (!fresh.hasAttribute(attr) && attr !== "tabindex") old.removeAttribute(attr);
       for (const attr of fresh.attributes)

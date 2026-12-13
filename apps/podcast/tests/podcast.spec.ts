@@ -60,6 +60,7 @@ const controlled = `
  media.sendCommand=(id,action,value)=>{window.commands.push({id,action,value});if(action==="play" || action==="seek")st.get(id)?.({status:"playing",position:action==="seek"?value:0,duration:4700});if(action==="pause")st.get(id)?.({status:"paused",duration:4700})};
  media.destroySession=(id)=>ends.get(id)?.({sessionId:id,reason:"destroyed"});
  window.tick=(position)=>st.get(cur)?.({status:"playing",position,duration:4700});
+ window.errorSample=()=>st.get(cur)?.({status:"stopped",position:0,reason:"error"});
  window.finish=()=>st.get(cur)?.({status:"stopped",position:4700,duration:4700,reason:"ended"});
  window.retire=(reason)=>ends.get(cur)?.({sessionId:cur,reason});
 `;
@@ -702,6 +703,7 @@ test("membership XML stays local through follow and manual Atom refresh", async 
         <psc:chapter start="0" title="Opening"/>
         <psc:chapter start="8" title="FAKEPATH"/>
         <psc:chapter start="9" title="FAKEPAGE"/>
+        <psc:chapter start="10" title="FAKEKEY"/>
       </psc:chapters>
     </item>
     <item><title>FAKEPAGE</title><enclosure url="https://example.org/FAKEFEED.mp3"/></item>
@@ -710,6 +712,11 @@ test("membership XML stays local through follow and manual Atom refresh", async 
     <item><title>Restricted</title><enclosure url="https://user:FAKEPASS@example.org/file"/></item>
   </channel></rss>`;
   await button("Add RSS feed").click();
+  await body.evaluate(() => { window.calls = []; });
+  await f.getByLabel("Public feed URL").fill("https://example.org/feed?token=FAKEFEED");
+  await button("Preview feed").click();
+  await expect(f.getByText(/without keys, queries/)).toBeVisible();
+  expect(await body.evaluate(() => window.calls)).toEqual([]);
   await f.getByLabel("RSS or Atom XML").fill(rss);
   await button("Import feed").click();
   await expect(f.locator("#importProblem")).toContainText("public HTTPS");
@@ -738,4 +745,46 @@ test("membership XML stays local through follow and manual Atom refresh", async 
   expect(after.imported[show][0]).toEqual(before.imported[show][0]);
   expect(JSON.stringify(after)).not.toContain("FAKE");
   expect(await body.evaluate(() => [window.calls, window.opens])).toEqual([[], []]);
+});
+
+test("immediate reconnect waits for the last good position after a decoder error", async ({ page }) => {
+  const f = await open(page, controlled);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  const body = f.locator("body");
+  await body.evaluate(() => {
+    const store = window.napplet.storage, write = store.setItem.bind(store);
+    let once = true;
+    store.setItem = async (...args) => {
+      if (once) {
+        once = false;
+        await new Promise(resolve => { window.releaseWrite = resolve; });
+        throw Error("temporarily busy");
+      }
+      return write(...args);
+    };
+    window.tick(1142);
+    window.errorSample();
+    window.retire("error");
+  });
+  await f.getByRole("button", { name: "Resume", exact: true }).click();
+  await body.evaluate(() => window.releaseWrite());
+  await expect.poll(() => body.evaluate(() => window.commands)).toContainEqual({
+    id: "s2", action: "seek", value: 1142,
+  });
+});
+
+test("removing a bookmark leaves focus on a safe action", async ({ page }) => {
+  const f = await open(page, controlled);
+  const button = (name: string) => f.getByRole("button", { name, exact: true });
+  await button("Play episode").click();
+  for (const time of [19, 62]) {
+    await f.locator("body").evaluate((_, time) => window.tick(time), time);
+    await button("Bookmark this moment").click();
+    await expect(f.getByRole("status")).toHaveText(time === 19 ? "Saved at 0:19" : "Saved at 1:02");
+  }
+  await button("Library").click();
+  await button("Bookmarks").click();
+  await button("Remove bookmark").first().press("Enter");
+  await expect(button("Remove bookmark")).toHaveCount(1);
+  await expect(f.locator('[data-main] [data-action="moment"]')).toBeFocused();
 });

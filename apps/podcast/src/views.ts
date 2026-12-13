@@ -260,8 +260,9 @@ function episode(state: ScreenState, e: Episode) {
     (e.description ? '<p class="reading">' + esc(e.description) + "</p>" : "")
   );
 }
-function readingLinks(e: Episode) {
+function readingLinks(e: Episode, share = "") {
   return actions(
+    share,
     e.embeddedChapters?.length || e.chapters
       ? btn("chapters", "Chapters", { id: e.id })
       : "",
@@ -310,14 +311,12 @@ function playerView(state: ScreenState) {
       text: bookmarkLabel,
     }) +
     "</div>" +
-    actions(
-      btn("controls", "Speed and sleep timer", {
-        icon: "clock",
-        text: "Speed & sleep",
-      }),
-      shareRef(e) ? btn("share", shareLabel, { icon: "share", text: shareLabel }) : "",
-    ) +
-    readingLinks(e) +
+    readingLinks(e, shareRef(e) ? btn("share", shareLabel, {
+      icon: "share", text: pending ? shareLabel : "Share",
+    }) : "") +
+    btn("controls", "Speed and sleep timer unavailable", {
+      icon: "clock", text: "Speed & sleep unavailable", style: "quiet",
+    }) +
     (!shareRef(e) ? empty("Private listening. Bookmarks stay here. Public sharing is unavailable.") : "")
   );
 }

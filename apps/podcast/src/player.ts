@@ -63,12 +63,14 @@ export class Player {
     const old = this.episode,
       oldTime = this.position;
     const saveOld = old && this.id && this.pendingSeek === undefined;
-    const startAt = from ?? (this.retryPoint?.id === ep.id ? this.retryPoint.time : undefined)
-      ?? this.lib.data.positions[ep.id] ?? 0;
+    let startAt = 0;
     let opened: string | undefined;
     await this.lib.change(
       (l) => {
         if (saveOld) l.positions[old] = oldTime;
+        // Resolve resume only once any outstanding checkpoint has finished.
+        startAt = from ?? (this.retryPoint?.id === ep.id ? this.retryPoint.time : undefined)
+          ?? l.positions[ep.id] ?? 0;
         const prev = l.current;
         if (prev && prev !== ep.id && !l.returning && mode === "discover")
           l.returning = prev;

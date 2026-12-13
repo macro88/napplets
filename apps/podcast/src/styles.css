@@ -816,3 +816,29 @@ input:not([type="range"]):not([type="checkbox"]) {
   .trackInfo .episodeTitle { font-size: 1.12rem; }
   .playerState { margin-block: 0.3rem; }
 }
+
+.trackInfo ~ .actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 8px;
+}
+.trackInfo ~ .actions button,
+.trackInfo ~ [data-action="controls"] {
+  min-height: 48px;
+  overflow-wrap: anywhere;
+  padding-inline: 6px;
+}
+.trackInfo ~ [data-action="controls"] {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+/* Leave room to reach Paste above the keyboard with a paused episode. */
+.center:has(textarea:focus) .mini {
+  display: none;
+}
+textarea {
+  scroll-margin-block: 12px;
+}
+.feedForm textarea {
+  height: clamp(88px, 18vh, 160px);
+}

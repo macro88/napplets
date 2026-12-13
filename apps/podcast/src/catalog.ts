@@ -74,7 +74,7 @@ function xml(raw: string) {
     throw Error("This feed contains unreadable XML.");
   return doc.documentElement;
 }
-function publicUrl(candidate: string, localImport = false) {
+export function publicUrl(candidate: string, localImport = false) {
   const safe = https(candidate);
   if (!safe) return;
   const link = new URL(safe);
@@ -120,6 +120,7 @@ function privateAudio(raw: string) {
   const safe = https(raw);
   if (!safe || /[%?#\\]/.test(raw)) return;
   const link = new URL(safe);
+  if (/auth|key|signature|password|session|credential|token/i.test(link.hostname)) return;
   // Content-addressed audio may have a SHA-256 filename.
   if (/^\/[a-f0-9]{64}(?:\.[a-z0-9]{1,5})?$/i.test(link.pathname) &&
       publicUrl(link.origin)) return safe;
@@ -140,11 +141,10 @@ function privateCredentials(channel: Element) {
       const u = new URL(raw, "https://invalid.example");
       for (const value of [u.username, u.password, u.hash.slice(1), ...u.searchParams.values()])
         if (value) secrets.add(value);
-      if (node.localName !== "enclosure" && node.getAttribute("rel") !== "enclosure") {
-        for (const segment of decodeURIComponent(u.pathname).split("/")) {
-          if (segment.length >= 6) secrets.add(segment);
-        }
-      }
+      const path = decodeURIComponent(u.pathname).split("/");
+      // Even a discarded signed enclosure may repeat a key in chapter text.
+      if (node.localName === "enclosure" || node.getAttribute("rel") === "enclosure") path.pop();
+      for (const segment of path) if (segment.length >= 6) secrets.add(segment);
       if (secrets.size > 1024) break;
     } catch { /* Opaque IDs and relative links are discarded. */ }
   }

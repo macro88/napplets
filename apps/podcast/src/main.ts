@@ -13,7 +13,7 @@ import {
 import { runtimeHasDomain } from "./domain-availability.ts";
 import {
   formatTime,
-  https,
+  publicUrl,
   nostrEpisodes,
   parseFeed,
   parsePassages,
@@ -502,8 +502,12 @@ async function importFeed(privateMode = false) {
   } else go(parsed, parsed.id);
 }
 async function openFeed(input: string) {
-  const url = https(input);
-  if (!url) throw Error("Enter a public HTTPS feed URL.");
+  const url = publicUrl(input, true);
+  if (!url) {
+    feedError = "Use a public HTTPS address without keys, queries or fragments. For a membership feed, paste the XML below and choose Import privately.";
+    render();
+    return;
+  }
   const request = ++feedRequest;
   const owner = route;
   feedUrl = input;
@@ -674,11 +678,20 @@ async function handle(action: string, id: string) {
       }
       return;
     }
-    case "unmark":
-      await lib.change((l) => {
-        l.bookmarks.splice(Number(id), 1);
-      });
-      break;
+    case "unmark": {
+      const index = Number(id);
+      const source = document.activeElement;
+      await lib.change((l) => { l.bookmarks.splice(index, 1); });
+      const restore = source instanceof HTMLButtonElement &&
+        source.dataset.action === "unmark" && source === document.activeElement;
+      render();
+      say("Bookmark removed.");
+      if (restore && route.view === "bookmarks") {
+        const moments = root.querySelectorAll<HTMLElement>('[data-main] [data-action="moment"]');
+        (moments[index] ?? moments[index - 1] ?? root.querySelector<HTMLElement>("[data-main] h1"))?.focus();
+      }
+      return;
+    }
     case "next":
     case "last":
       if (ep) {
