@@ -163,7 +163,7 @@ async function searchShows() {
   const panel = root.querySelector<HTMLElement>("[data-main]");
   if (panel) panel.scrollTop = 0;
   const ticket = ++searchRequest;
-  showMatches.clear();
+  // Keep tappable results while refreshing the same query. Edits clear them.
   searchStatus = term ? "Searching Nostr…" : "Enter a show name.";
   render();
   if (!term) return;
@@ -948,7 +948,7 @@ root.addEventListener("input", (e) => {
     route.importProblem = undefined;
     document.getElementById("importProblem")?.remove();
   }
-  if (el.id === "showTerm") {
+  if (el.id === "showTerm" && el.value !== showTerm) {
     showTerm = el.value;
     searchRequest++;
     showMatches.clear();

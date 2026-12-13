@@ -30,12 +30,6 @@
   min-width: 48px;
   min-height: 48px;
 }
-.queueList .queueCurrent {
-  flex-wrap: wrap;
-}
-.queueList .queueCurrent .rowTitle {
-  flex-basis: 10em;
-}
 .queueList .rowActions .actions:has([data-action="unqueue"]) {
   grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
 }
@@ -47,4 +41,10 @@
 .queueList .return h2 {
   margin-block: 2px;
   font-size: 1em;
+}
+
+/* Give the title the space left by the player link, even at maximum text. */
+.queueList .queueCurrent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
 }

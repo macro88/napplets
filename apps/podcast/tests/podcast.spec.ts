@@ -973,4 +973,11 @@ test("collapsed search shows matches before the spaced query settles and keeps t
   await expect(matches).toHaveCount(2);
   await expect(matches.first()).toHaveAccessibleName("No Solutions");
   await expect(matches.last()).toHaveAccessibleName("No Solution A");
+  await field.press("Enter");
+  await expect(f.getByText("Searching Nostr…")).toBeVisible();
+  await expect(matches).toHaveCount(2);
+  await f.locator("body").evaluate(() => window.dispatchEvent(new Event("release-search")));
+  await expect(f.getByText("2 shows", { exact: true })).toBeVisible();
+  await field.fill("something else");
+  await expect(matches).toHaveCount(0);
 });

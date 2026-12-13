@@ -831,3 +831,23 @@ textarea {
 .feedForm textarea {
   height: clamp(88px, 18vh, 160px);
 }
+
+@container (max-width: 19rem) {
+  /* Use the full line for the episode and keep the transport within reach. */
+  [data-route="player-"] h1 {
+    font-size: 1.1em;
+    line-height: 1.12;
+  }
+  .trackInfo { display: block; }
+  .trackInfo .cover { display: none; }
+  .trackInfo .episodeTitle {
+    font: 650 1.05em/1.18 system-ui, sans-serif;
+    text-wrap: balance;
+    margin-block: 4px;
+  }
+  .trackInfo + .playerState { margin-block: 4px; }
+  .queueList .return h2 {
+    font: 600 1em/1.18 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+  }
+}
