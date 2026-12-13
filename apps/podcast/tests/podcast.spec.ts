@@ -700,7 +700,7 @@ test("membership XML stays local through follow and manual Atom refresh", async 
     <item><title>Interview</title><link>https://example.org/episode?access=FAKEPAGE</link>
       <guid>FAKEGUID</guid><description>FAKEDESC</description>
       <enclosure url="https://example.org/audio?key=FAKEAUDIO"/>
-      <enclosure url="${audio}" type="audio/mp4"/>
+      <enclosure url="${audio}" type="Audio/MP4; extra=FAKEVALUE"/>
       <transcript url="https://example.org/FAKETEXT"/>
       <psc:chapters>
         <psc:chapter start="0" title="Opening"/>
@@ -732,13 +732,13 @@ test("membership XML stays local through follow and manual Atom refresh", async 
   const [show] = Object.keys(before.followed);
   expect(show).toMatch(/^import:private:[a-f0-9]{32}$/);
   expect(Object.values(before.episodes)).toEqual([
-    expect.objectContaining({ title: "Interview", audio, embeddedChapters: [{ time: 0, text: "Opening" }] }),
+    expect.objectContaining({ title: "Interview", audio, mime: "audio/mp4", embeddedChapters: [{ time: 0, text: "Opening" }] }),
   ]);
   await button("Refresh from XML").click();
   await expect(f.locator("#importURL")).toHaveCount(0);
   await f.getByLabel("RSS or Atom XML").fill(`<feed xmlns="http://www.w3.org/2005/Atom">
     <title>Crew</title><link rel="self" href="https://example.org/feed?key=FAKE2"/>
-    <entry><title>Interview</title><link rel="enclosure" href="${audio}"/></entry>
+    <entry><title>Interview</title><link rel="enclosure" href="${audio}" type="audio/mp4"/></entry>
     <entry><title>FAKE2</title><link rel="enclosure" href="https://cdn.example/new.mp3"/></entry>
   </feed>`);
   await button("Update privately").click();
@@ -748,6 +748,10 @@ test("membership XML stays local through follow and manual Atom refresh", async 
   expect(after.imported[show][0]).toEqual(before.imported[show][0]);
   expect(JSON.stringify(after)).not.toContain("FAKE");
   expect(await body.evaluate(() => [window.calls, window.opens])).toEqual([[], []]);
+  await button("Play Interview").click();
+  const source = await body.evaluate(() => window.opens.at(-1).source);
+  expect(source).toEqual({ url: audio, mimeType: "audio/mp4" });
+  await expect(button("Share moment")).toHaveCount(0);
 });
 
 test("immediate reconnect waits for the last good position after a decoder error", async ({ page }) => {

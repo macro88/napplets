@@ -206,15 +206,19 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
     if (local) {
       for (const enclosure of enclosures) {
         const audio = privateAudio(enclosure.getAttribute("url") || enclosure.getAttribute("href") || "");
-        const mime = enclosure.getAttribute("type") || undefined;
-        if (!audio || containsCredential?.(audio) || (mime && !/^audio\/[a-z0-9.+-]+$/i.test(mime))) continue;
+        // A hash-only enclosure needs its declared format. Keep only known
+        // media types, never free-form parameters, URLs or publisher metadata.
+        const mime = enclosure.getAttribute("type")?.split(";", 1)[0]?.trim().toLowerCase() || undefined;
+        if (!audio || containsCredential?.(audio)) continue;
+        if (mime ? !/^audio\/(?:mp4|mpeg|mp3|aac|m4a|x-m4a|ogg|opus|wav|flac|webm)$/.test(mime)
+          : !/\.(?:mp3|m4a|aac|ogg|opus|wav|flac|webm)$/i.test(new URL(audio).pathname)) continue;
         const title = label(clean(simple(item, "title"))) || "Untitled episode";
         const id = JSON.stringify([feed.id, audio, title]);
         if (seen.has(id)) break;
         seen.add(id);
         // Explicit allowlist. Never retain XML, GUIDs, publisher links or remote extras.
         feed.episodes.push({
-          id, showId: feed.id, show, title, audio, mime: mime ? label(mime) || undefined : undefined,
+          id, showId: feed.id, show, title, audio, mime,
           description: "", published: 0,
           duration: parseTime(simple(item, "duration")),
           embeddedChapters: podloveChapters(item)?.filter((c) => label(c.text)),
