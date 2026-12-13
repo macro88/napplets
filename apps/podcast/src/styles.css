@@ -520,6 +520,7 @@ input:not([type="range"]):not([type="checkbox"]) {
   min-height: 36px;
 }
 .listLink {
+  min-height: 48px;
   display: block;
   text-align: left;
   width: 100%;

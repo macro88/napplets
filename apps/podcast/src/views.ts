@@ -203,6 +203,16 @@ export function queueView(state: ScreenState, side = false) {
 }
 function collection(state: ScreenState) {
   const { lib } = state;
+  // A second sample must not erase the original return plan. Offer a
+  // separate way back to unfinished episodes outside that plan.
+  const { current, returning, queue, positions } = lib.data;
+  const planned = new Set([current, returning, ...queue]);
+  const unfinished = Object.entries(positions).reverse().flatMap(([id, seconds]) => {
+    const episode = state.find(id);
+    if (!episode || planned.has(id) || seconds <= 0) return [];
+    const label = "Resume at " + formatTime(seconds) + " · " + episode.title + " · " + episode.show;
+    return [btn("resume", label, { id, style: "listLink" })];
+  });
   const links = actions(
     savedTexts().length ? btn("saved-texts", "Saved transcripts") : "",
     btn("downloads", "Downloads", { icon: "download", text: "Downloads" }),
@@ -222,7 +232,8 @@ function collection(state: ScreenState) {
             return btn("open-show", label, { id, text: label, style: "listLink" });
           })
           .join("")
-      : empty("Open a show and choose Follow show to keep it here."))
+      : empty("Open a show and choose Follow show to keep it here.")) +
+    (unfinished.length ? "<h2>Other unfinished episodes</h2>" + unfinished.join("") : "")
   );
 }
 function episode(state: ScreenState, e: Episode) {

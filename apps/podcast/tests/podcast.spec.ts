@@ -861,3 +861,24 @@ test("retiring before a delayed final save refreshes both the stopped clock and 
   await f.getByRole("button", { name: "Home", exact: true }).click();
   await expect(f.getByRole("button", { name: "Resume at 30:01" })).toBeVisible();
 });
+
+test("sampling twice preserves both the original return and the intermediate resume after relaunch", async ({ page }) => {
+  let f = await open(page, controlled);
+  const button = (name: string) => f.getByRole("button", { name, exact: true });
+  await button("Play episode").click();
+  await f.locator("body").evaluate(() => window.tick(81));
+  await button("Home").click();
+  await button("Play " + B).click();
+  await f.locator("body").evaluate(() => window.tick(48));
+  await button("Home").click();
+  await button("Play " + C).click();
+  const saved = await f.locator("body").evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  f = await open(page, controlled, saved);
+  await button("Library").click();
+  await f.getByRole("button", { name: /Resume at 0:48 · A city tuned by ear/ }).click();
+  await expect.poll(() => f.locator("body").evaluate(() => window.commands)).toContainEqual({
+    id: "s1", action: "seek", value: 48,
+  });
+  await button("Open queue").click();
+  await expect(button("Resume at 1:21")).toBeVisible();
+});
