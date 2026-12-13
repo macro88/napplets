@@ -724,7 +724,7 @@ test("late relay results do not move a visible episode under a tap", async ({
 });
 
 test("membership XML stays local through follow and manual Atom refresh", async ({ page }) => {
-  const f = await open(page, controlled + `
+  const f = await open(page, controlled + captureShare + `
     window.calls = [];
     for (const [service, operation] of [["outbox","publish"],["outbox","query"],["resource","bytes"]]) {
       const original = window.napplet[service][operation];
@@ -795,6 +795,31 @@ test("membership XML stays local through follow and manual Atom refresh", async 
   const source = await body.evaluate(() => window.opens.at(-1).source);
   expect(source).toEqual({ url: audio, mimeType: "audio/mp4" });
   await expect(button("Share moment")).toHaveCount(0);
+  await body.evaluate(() => window.tick(13));
+  await button("Bookmark this moment").click();
+  await button("Library").click();
+  await button("Bookmarks").click();
+  await expect(button("Play at 0:13")).toBeVisible();
+  await expect(f.locator('[data-action="share-bookmark"]')).toHaveCount(0);
+  await button("Home").click();
+  await button("Play " + B).click();
+  await body.evaluate(() => window.tick(45));
+  await button("Share moment").click();
+  await expect(f.locator(".shareBody")).toContainText(B);
+  await button("Cancel").click();
+  expect(await body.evaluate(() => window.reviewed)).toEqual([]);
+  // CI host only. Capture and decline the full template before signing.
+  await button("Share moment").click();
+  await button("Review post in shell").click();
+  await expect.poll(() => body.evaluate(() => window.reviewed.length)).toBe(1);
+  const [review] = await body.evaluate(() => window.reviewed);
+  const event = data.events.find(e => e.kind === 54 &&
+    e.tags.some(t => t[0] === "title" && t[1] === B))!;
+  expect(review.tags[0].slice(0, 2)).toEqual(["q", event.id]);
+  expect(review.content).toContain(B + "\nStart at 0:45");
+  expect(JSON.stringify(await body.evaluate(() => [window.calls, window.reviewed])))
+    .not.toMatch(/FAKE|import:private:|Interview/);
+
 });
 
 test("immediate reconnect waits for the last good position after a decoder error", async ({ page }) => {
