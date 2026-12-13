@@ -197,3 +197,15 @@ button.showResult {
   .queueList header .sub { grid-row: 2; grid-column: 1 / -1; }
   .queueList header button { grid-column: 2; grid-row: 1; }
 }
+
+/* On short screens leave room for the entire primary control above the tabs. */
+@media (max-height: 600px) {
+  @container (max-width: 14rem) {
+    header:has(.homeAdd) { gap: 4px; margin-bottom: 4px; }
+    header:has(.homeAdd) h1 { font-size: 1em; line-height: 1.2; }
+    .homeAdd { gap: 4px; }
+    .homeAdd button { padding-block: 4px; }
+    .homeAdd .glyph, nav .glyph { display: none; }
+    .featureWords .sub { line-height: 1.2; }
+  }
+}
