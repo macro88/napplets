@@ -396,6 +396,9 @@ test.describe("on a touch screen", () => {
     await button("Add last").tap();
     await button("Home").tap();
     await button("Play episode").tap();
+    const info = button("Speed and sleep timer unavailable");
+    await checkTarget(info);
+    expect(await info.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
     await button("Open queue").tap();
     await checkTarget(button("Open " + C));
     await checkTarget(button("Play " + C));

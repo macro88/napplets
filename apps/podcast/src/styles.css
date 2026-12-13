@@ -824,6 +824,8 @@ input:not([type="range"]):not([type="checkbox"]) {
 }
 .trackInfo ~ .actions button,
 .trackInfo ~ [data-action="controls"] {
+  width: 100%;
+  height: auto;
   min-height: 48px;
   overflow-wrap: anywhere;
   padding-inline: 6px;

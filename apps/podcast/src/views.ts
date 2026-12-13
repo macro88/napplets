@@ -315,7 +315,7 @@ function playerView(state: ScreenState) {
       icon: "share", text: pending ? shareLabel : "Share",
     }) : "") +
     btn("controls", "Speed and sleep timer unavailable", {
-      icon: "clock", text: "Speed & sleep unavailable", style: "quiet",
+      icon: "clock", text: "Speed & sleep unavailable",
     }) +
     (!shareRef(e) ? empty("Private listening. Bookmarks stay here. Public sharing is unavailable.") : "")
   );
