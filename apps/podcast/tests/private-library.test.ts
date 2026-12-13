@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { storage } from "@napplet/sdk";
+import { shareRef, type Feed } from "../src/catalog.ts";
+import { retainImport, LibraryStore, lineUp } from "../src/library.ts";
+import {
+  loadTranscripts, localTranscript, savedTexts, storeTranscript,
+} from "../src/transcripts.ts";
+
+const showId = "import:https://example.org/feed.xml";
+const episode = {
+  id: JSON.stringify([showId, "guid"]),
+  showId, show: "Stories", title: "Crossing",
+  audio: "https://example.org/old.mp3",
+  feed: "https://example.org/feed.xml",
+  page: "https://example.org/episode",
+  description: "", published: 0,
+};
+
+test("a private import survives refresh, pruning and cold restart", async (t) => {
+  let value: string | null = null;
+  t.mock.method(storage, "getItem", async () => value);
+  t.mock.method(storage, "setItem", async (_: string, raw: string) => { value = raw; });
+  const store = new LibraryStore();
+  await store.load();
+  const removed = { ...episode, id: "older" };
+  const feed: Feed = { id: showId, title: episode.show, episodes: [episode, removed] };
+  await store.change((l) => {
+    retainImport(l, feed);
+    lineUp(l, episode);
+    l.positions[episode.id] = 42;
+  });
+  const fresh = { ...episode, audio: "https://example.org/fresh.mp3" };
+  await store.refreshEpisodes({ ...feed, episodes: [fresh] });
+  const cold = new LibraryStore();
+  await cold.load();
+  assert.deepEqual(cold.data.queue, [episode.id]);
+  assert.equal(cold.data.positions[episode.id], 42);
+  assert.deepEqual(cold.data.imported?.[showId], [episode.id]);
+  assert.equal(cold.data.episodes.older, undefined);
+  assert.equal(cold.data.episodes[episode.id]?.audio, fresh.audio);
+  assert.equal(shareRef(fresh), undefined);
+  assert.equal(shareRef({ ...fresh, page: fresh.page + "?token=FAKE" }), undefined);
+  const large = Array.from({ length: 170 }, (_, i) => ({
+    ...episode, id: String(i), description: "x".repeat(1500),
+  }));
+  await cold.refreshEpisodes({ ...feed, episodes: large });
+  assert.equal(cold.data.imported?.[showId]?.length, 170);
+  assert.equal(cold.data.episodes[episode.id]?.audio, fresh.audio);
+  assert.deepEqual(cold.data.queue, [episode.id]);
+});
+
+test("saved text is recoverable and removable without the source episode", async (t) => {
+  let value: string | null = null;
+  let fail = false;
+  t.mock.method(storage, "getItem", async () => value);
+  t.mock.method(storage, "setItem", async (_: string, raw: string) => {
+    if (fail) throw Error("storage unavailable");
+    value = raw;
+  });
+  await loadTranscripts();
+  await storeTranscript(episode.id, "First passage", episode.title);
+  await loadTranscripts();
+  assert.deepEqual(savedTexts(), [{ id: episode.id, title: episode.title }]);
+  assert.equal(localTranscript(episode.id), "First passage");
+  fail = true;
+  await assert.rejects(storeTranscript(episode.id, "replacement"));
+  assert.equal(localTranscript(episode.id), "First passage");
+  fail = false;
+  await storeTranscript(episode.id);
+  await loadTranscripts();
+  assert.deepEqual(savedTexts(), []);
+});
