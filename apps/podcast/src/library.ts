@@ -1,5 +1,5 @@
 import { storage } from "@napplet/sdk";
-import type { Episode } from "./catalog.ts";
+import type { Episode, Feed } from "./catalog.ts";
 
 export interface Moment {
   id: string;
@@ -9,6 +9,7 @@ export interface Library {
   version: 1;
   episodes: Record<string, Episode>;
   followed: Record<string, string>;
+  imported?: Record<string, string[]>;
   queue: string[];
   current: string | null;
   returning: string | null;
@@ -28,6 +29,14 @@ export const initial = (): Library => ({
   wifi: false,
 });
 const key = "podcast.library.v1";
+// Keep the current imported listing separate from removed episodes that
+// still belong to the queue, playback history or bookmarks.
+export function retainImport(lib: Library, feed: Feed) {
+  lib.followed[feed.id] = feed.title;
+  lib.imported ??= {};
+  lib.imported[feed.id] = feed.episodes.map((e) => e.id);
+  for (const e of feed.episodes) lib.episodes[e.id] = e;
+}
 export function move(queue: string[], id: string, by: number) {
   const i = queue.indexOf(id),
     j = i + by;
@@ -58,6 +67,13 @@ export class LibraryStore {
         !data.positions ||
         !Array.isArray(data.bookmarks) ||
         !data.followed ||
+        Object.entries(data.imported ?? {}).some(
+          ([showId, ids]) =>
+            !showId.startsWith("import:") ||
+            !data.followed[showId] ||
+            !Array.isArray(ids) ||
+            ids.some((id) => data.episodes[id]?.showId !== showId),
+        ) ||
         Object.entries(data.episodes).some(
           ([id, ep]) =>
             !ep ||
@@ -82,10 +98,14 @@ export class LibraryStore {
     }
     this.ready = true;
   }
-  refreshEpisodes(episodes: Episode[]): Promise<void> {
+  refreshEpisodes(feed: Feed): Promise<void> {
     return this.change((lib) => {
+      if (feed.id.startsWith("import:") && lib.followed[feed.id]) {
+        retainImport(lib, feed);
+        return;
+      }
       let changed = false;
-      for (const episode of episodes) {
+      for (const episode of feed.episodes) {
         const saved = lib.episodes[episode.id];
         if (saved && JSON.stringify(saved) !== JSON.stringify(episode)) {
           lib.episodes[episode.id] = episode;
@@ -111,15 +131,25 @@ export class LibraryStore {
         copy.current,
         copy.returning,
         ...copy.queue,
+        ...Object.values(copy.imported ?? {}).flat(),
         ...copy.bookmarks.map((m) => m.id),
         ...Object.keys(copy.positions),
       ]);
       for (const id of Object.keys(copy.episodes))
         if (!keep.has(id)) delete copy.episodes[id];
-      const raw = JSON.stringify(copy);
+      let raw = JSON.stringify(copy);
+      // Prioritize playable sources, chapter times and listener state over
+      // long show notes when a large import would otherwise prevent saving.
+      if (copy.imported && new TextEncoder().encode(raw).length > 245760) {
+        for (const id of Object.values(copy.imported).flat()) {
+          const episode = copy.episodes[id];
+          if (episode?.description) copy.episodes[id] = { ...episode, description: "" };
+        }
+        raw = JSON.stringify(copy);
+      }
       if (new TextEncoder().encode(raw).length > 245760)
         throw Error(
-          "Your library is full. Remove a queue entry or bookmark and try again.",
+          "Library full. Unfollow an imported show or try a feed with fewer episodes.",
         );
       await storage.setItem(key, raw);
       // A new source can preempt the old native player as soon as it opens.

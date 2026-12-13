@@ -19,6 +19,7 @@ export interface Episode {
   duration?: number;
   transcript?: string;
   chapters?: string;
+  embeddedChapters?: Passage[];
 }
 export interface Passage {
   time?: number;
@@ -73,12 +74,76 @@ function xml(raw: string) {
     throw Error("This feed contains unreadable XML.");
   return doc.documentElement;
 }
-export function parseFeed(raw: string, url: string): Feed {
-  const root = xml(raw),
-    channel = root.localName === "feed" ? root : child(root, "channel");
-  if (!channel) throw Error("Enter a public RSS or Atom feed URL.");
+function publicUrl(candidate: string, localImport = false) {
+  const safe = https(candidate);
+  if (!safe) return;
+  const link = new URL(safe);
+  let path: string;
+  try {
+    path = decodeURIComponent(link.pathname);
+  } catch {
+    return;
+  }
+  if (
+    link.search ||
+    link.hash ||
+    /(?:token|secret|private|member|patreon|premium|signed|auth|passkey|access.key)/i.test(
+      link.hostname + path,
+    ) ||
+    /[a-f\d]{24,}/i.test(path) ||
+    (!localImport && /[a-zA-Z\d_-]{35,}/.test(path))
+  )
+    return;
+  return safe;
+}
+function podloveChapters(item: Element): Passage[] | undefined {
+  const chapters = Array.from(item.children).find(
+    (c) =>
+      c.localName === "chapters" &&
+      c.namespaceURI === "http://podlove.org/simple-chapters",
+  );
+  if (!chapters) return;
+  const entries = Array.from(chapters.children)
+    .slice(0, 1000)
+    .flatMap((c) => {
+      if (c.localName !== "chapter" || c.namespaceURI !== chapters.namespaceURI)
+        return [];
+      const time = parseTime(c.getAttribute("start") ?? "");
+      const text = clean(c.getAttribute("title"));
+      return time !== undefined && text ? [{ time, text }] : [];
+    });
+  if (entries.length) return entries.sort((a, b) => a.time - b.time);
+}
+export class FeedUrlError extends Error {}
+export function parseFeed(raw: string, url: string, imported = false): Feed {
+  const limit = 2 * 1024 * 1024;
+  if (imported && (raw.length > limit || new TextEncoder().encode(raw).length > limit))
+    throw Error("Paste a feed no larger than 2 MB.");
+  const root = xml(raw);
+  const channel =
+    root.localName === "feed"
+      ? root
+      : root.localName === "rss" && child(root, "channel");
+  if (!channel) throw Error("Paste a complete RSS or Atom feed.");
+  if (imported) {
+    const self = Array.from(channel.children).find(
+      (c) => c.localName === "link" && c.getAttribute("rel") === "self",
+    )?.getAttribute("href");
+    if (!self && !url)
+      throw new FeedUrlError("This feed has no self link. Enter its original HTTPS feed URL.");
+    const origin = publicUrl(self || url, true);
+    if (!origin)
+      throw new FeedUrlError("Use a public HTTPS feed URL without credentials, query parameters or fragments.");
+    if (url && https(url) !== origin)
+      throw new FeedUrlError("The feed’s self link does not match the original feed URL.");
+    url = origin;
+  }
   const show = clean(simple(channel, "title")) || new URL(url).hostname;
-  const feed: Feed = { id: "rss:" + url, title: show, episodes: [] };
+  const feed: Feed = {
+    id: (imported ? "import:" : "rss:") + url,
+    title: show,
+    episodes: [],
+  };
   const seen = new Set<string>();
   for (const item of Array.from(channel.children)
     .filter((c) => ["item", "entry"].includes(c.localName))
@@ -125,10 +190,10 @@ export function parseFeed(raw: string, url: string): Feed {
       feed: url,
       itemGuid: simple(item, "guid") || undefined,
       page,
-      image: https(
-        art?.getAttribute("href") || (art && simple(art, "url")),
-        url,
-      ),
+      // Pasted XML is unverified. Never request artwork on preview or restore.
+      image: imported
+        ? undefined
+        : https(art?.getAttribute("href") || (art && simple(art, "url")), url),
       description: clean(
         simple(item, "description") || simple(item, "summary"),
         1500,
@@ -140,10 +205,13 @@ export function parseFeed(raw: string, url: string): Feed {
           0) / 1000,
       ),
       duration: parseTime(simple(item, "duration")),
+      embeddedChapters: podloveChapters(item),
       chapters: https(child(item, "chapters")?.getAttribute("url"), url),
       transcript: https(child(item, "transcript")?.getAttribute("url"), url),
     });
   }
+  if (imported && !feed.episodes.length)
+    throw Error("This feed has no playable HTTPS audio episodes.");
   return feed;
 }
 function shareableRelay(value: string): boolean {
@@ -243,6 +311,7 @@ export function nostrEpisodes(
   return [...episodes.values()];
 }
 export function shareRef(ep: Episode): string | undefined {
+  if (ep.showId?.startsWith("import:")) return;
   if (eventKey.test(ep.id))
     return (
       "nostr:" +
@@ -256,26 +325,7 @@ export function shareRef(ep: Episode): string | undefined {
     ep.alternatives?.some((a) => a.url === ep.page)
   )
     return;
-  for (const candidate of [ep.feed, ep.page]) {
-    const safe = https(candidate);
-    if (!safe) return;
-    const link = new URL(safe);
-    let path: string;
-    try {
-      path = decodeURIComponent(link.pathname);
-    } catch {
-      return;
-    }
-    if (
-      link.search ||
-      link.hash ||
-      /(?:token|secret|private|member|patreon|premium|signed|auth|passkey|access.key)/i.test(
-        link.hostname + path,
-      ) ||
-      /(?:[a-f\d]{24,}|[a-zA-Z\d_-]{35,})/.test(path)
-    )
-      return;
-  }
+  if (!publicUrl(ep.feed) || !publicUrl(ep.page)) return;
   return ep.page;
 }
 export function publicReferenceTags(ep: Episode): string[][] {
@@ -324,8 +374,8 @@ export function parsePassages(
   const lines = raw
     .replaceAll("\r", "")
     .trim()
-    .split(/\n\s*\n/)
-    .slice(0, 5000);
+    .split(/\n\s*\n/);
+  if (lines.length > 5000) throw Error("Use a shorter transcript with at most 5,000 passages.");
   const cues: Passage[] = [];
   for (const block of lines) {
     const parts = block.split("\n"),
@@ -338,10 +388,10 @@ export function parsePassages(
       .replace(/<[^>]*>/g, "")
       .trim();
     if (time !== undefined && text)
-      cues.push({ time, text: clean(text, 2400) });
+      cues.push({ time, text });
   }
   if (cues.length) return cues;
   if (/^WEBVTT|-->/i.test(raw.trim()) || /^\s*</.test(raw))
     throw Error("This transcript format is unavailable.");
-  return lines.filter(Boolean).map((text) => ({ text: clean(text, 3000) }));
+  return lines.filter(Boolean).map((text) => ({ text: text.trim() }));
 }

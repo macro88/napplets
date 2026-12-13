@@ -1,3 +1,5 @@
+import { sharedMomentForm } from "./shared-moment.ts";
+import { localTranscript, transcriptForm, savedTexts } from "./transcripts.ts";
 import type { LibraryStore } from "./library.ts";
 import type { Player } from "./player.ts";
 import {
@@ -18,6 +20,7 @@ import {
 } from "./presentation.ts";
 export type View =
   | "show-search"
+  | "shared-moment"
   | "home"
   | "queue"
   | "library"
@@ -26,12 +29,14 @@ export type View =
   | "feed"
   | "show"
   | "chapters"
+  | "saved-texts"
+  | "add-text"
   | "transcript"
   | "bookmarks"
   | "downloads"
   | "share"
   | "controls";
-export type Route = { view: View; id?: string; show?: Show };
+export type Route = { view: View; id?: string; show?: Show; moment?: number; reading?: { passages: Passage[]; status: string; search: string } };
 export type ShareDraft = {
   ep: Episode;
   time: number;
@@ -189,6 +194,7 @@ export function queueView(state: ScreenState, side = false) {
 function collection(state: ScreenState) {
   const { lib } = state;
   const links = actions(
+    savedTexts().length ? btn("saved-texts", "Saved transcripts") : "",
     btn("downloads", "Downloads", { icon: "download", text: "Downloads" }),
     btn("bookmarks", "Bookmarks", { icon: "mark", text: "Bookmarks" }),
   );
@@ -201,25 +207,28 @@ function collection(state: ScreenState) {
     "<h2>Followed shows</h2>" +
     (Object.entries(lib.data.followed).length
       ? Object.entries(lib.data.followed)
-          .map(([id, title]) =>
-            btn("open-show", title, { id, text: title, style: "listLink" }),
-          )
+          .map(([id, title]) => {
+            const label = id.startsWith("import:") ? title + " (imported)" : title;
+            return btn("open-show", label, { id, text: label, style: "listLink" });
+          })
           .join("")
       : empty("Open a show and choose Follow show to keep it here."))
   );
 }
 function episode(state: ScreenState, e: Episode) {
   const { lib } = state;
+  const time = state.route.moment;
+  const play = time === undefined ? "Play episode" : "Play from " + formatTime(time);
   return (
     heading("Episode", "", true) +
     cover(e, true) +
     `<div class="sub">${esc(e.show)}</div><h2 class="episodeTitle">${esc(e.title)}</h2>` +
     (e.description ? '<p class="reading">' + esc(e.description) + "</p>" : "") +
     actions(
-      btn("play", "Play episode", {
+      btn(time === undefined ? "play" : "play-moment", play, {
         id: e.id,
         icon: "play",
-        text: "Play episode",
+        text: play,
         style: "primary",
       }),
       btn("next", "Play next", { id: e.id }),
@@ -242,8 +251,12 @@ function episode(state: ScreenState, e: Episode) {
 }
 function readingLinks(e: Episode) {
   return actions(
-    e.chapters ? btn("chapters", "Chapters", { id: e.id }) : "",
-    e.transcript ? btn("transcript", "Transcript", { id: e.id }) : "",
+    e.embeddedChapters?.length || e.chapters
+      ? btn("chapters", "Chapters", { id: e.id })
+      : "",
+    e.transcript || localTranscript(e.id)
+      ? btn("transcript", "Transcript", { id: e.id })
+      : btn("add-text", "Add transcript", { id: e.id }),
   );
 }
 function playerView(state: ScreenState) {
@@ -348,10 +361,13 @@ export function content(state: ScreenState) {
   const feed = route.show;
   const e = find(route.id);
   switch (route.view) {
+    case "shared-moment":
+      return e ? episode(state, e) : sharedMomentForm(route.moment !== undefined);
     case "show-search":
       return (
         heading("Search shows", "", true) +
         `<div class="feedForm"><label for="showTerm">Show name</label><input type="search" maxlength="100" id="showTerm" value="${esc(state.showTerm)}">${btn("submit-search", "Search shows", { style: "primary" })}</div><p aria-live="polite">${esc(state.searchStatus)}</p>` +
+        btn("open-moment", "Open shared moment") +
         [...state.showMatches]
           .map(([id, title]) =>
             btn("open-show", title, { id, text: title, style: "listLink" }),
@@ -388,17 +404,34 @@ export function content(state: ScreenState) {
         ) +
         btn("back", "Return to player")
       );
-    case "feed":
+    case "feed": {
+      const updating = route.id?.startsWith("import:");
       return (
-        heading("Add RSS feed", "", true) +
-        `<div class="feedForm"><label for="feedURL">Public feed URL</label><input id="feedURL" type="url" required autocomplete="off" value="${esc(feedUrl)}"><p class="sub">Open a public podcast feed from its publisher.</p><button type="button" data-action="preview-feed" class="primary" ${feedLoading ? "disabled" : ""}>${feedLoading ? "Opening feed…" : "Preview feed"}</button></div>` +
-        (feedError ? empty(feedError) : "")
+        heading(updating ? "Refresh from XML" : "Add RSS feed", "", true) +
+        (updating ? "" :
+          `<div class="feedForm"><label for="feedURL">Public feed URL</label><input id="feedURL" type="url" required autocomplete="off" value="${esc(feedUrl)}"><p class="sub">Open a public podcast feed from its publisher.</p><button type="button" data-action="preview-feed" class="primary" ${feedLoading ? "disabled" : ""}>${feedLoading ? "Opening feed…" : "Preview feed"}</button></div>` +
+          (feedError ? empty(feedError) : "") +
+          "<h2>Paste a saved feed</h2>") +
+        `<div class="feedForm">
+          <p class="sub" id="pasteHint">Use public feeds only. Leave out private links and access keys. Imported shows update only when you paste new XML.</p>
+          <label for="feedXML">RSS or Atom XML</label>
+          <textarea id="feedXML" rows="5" required aria-describedby="pasteHint" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none"></textarea>
+          <label for="importURL">Original feed URL</label>
+          <input id="importURL" type="url" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" ${updating ? `readonly value="${esc(route.id!.slice(7))}"` : 'aria-describedby="originHint"'}>
+          ${updating ? "" : '<p id="originHint" class="sub">Enter the HTTPS address if the feed has no self link.</p>'}
+          ${btn("import-feed", updating ? "Update feed" : "Import feed", { style: "primary", disabled: feedLoading })}
+        </div>`
       );
+    }
     case "show":
       return (
         heading("Show", "", true) +
         (feed
           ? `<h2 class="episodeTitle">${esc(feed.title)}</h2>` +
+            (feed.id.startsWith("import:")
+              ? '<p class="sub">Imported feed · Public sharing unavailable</p>' +
+                btn("refresh-import", "Refresh from XML", { id: feed.id })
+              : "") +
             btn(
               "follow-show",
               lib.data.followed[feed.id] ? "Unfollow show" : "Follow show",
@@ -417,6 +450,12 @@ export function content(state: ScreenState) {
               : "")
           : "")
       );
+    case "add-text":
+      return route.id && (e || localTranscript(route.id)) ? transcriptForm(route.id,e) : empty("This episode is unavailable.");
+    case "saved-texts":
+      return heading("Saved transcripts","",true) + (savedTexts().map(({id,title}) =>
+        btn(find(id) ? "transcript" : "add-text",title,{id,style:"listLink"})
+      ).join("") || empty("No saved transcripts."));
     case "chapters":
     case "transcript": {
       const matches = passages
@@ -429,6 +468,11 @@ export function content(state: ScreenState) {
           true,
         ) +
         `<h2>${esc(e?.title)}</h2>` +
+        (route.view === "transcript" && e && localTranscript(e.id)
+          ? btn("add-text","Edit transcript",{id:e.id})
+          : route.view === "transcript" && e && readingStatus && !passages.length
+          ? btn("add-text","Add transcript",{id:e.id})
+          : "") +
         (route.view === "transcript"
           ? `<label for="findText">Find a phrase</label><input type="search" id="findText" value="${esc(search)}">`
           : "") +

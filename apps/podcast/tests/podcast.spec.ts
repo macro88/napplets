@@ -628,7 +628,7 @@ for (const entry of ["recent", "followed show", "RSS"]) {
     await button("Share moment").click();
     const content =
       (entry === "RSS" ? "The last crossing" : B) +
-      "\nStart at 18:42\n" +
+      "\nStart at 18:42 (seek manually if needed)\n" +
       reference;
     await expect(f.locator(".shareBody")).toHaveText(content, {
       useInnerText: true,

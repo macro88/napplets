@@ -1,3 +1,5 @@
+import { parseSharedMoment, resolveMoment } from "./shared-moment.ts";
+import { loadTranscripts, localTranscript, storeTranscript } from "./transcripts.ts";
 import {
   outbox,
   keys,
@@ -10,6 +12,7 @@ import {
 } from "@napplet/sdk";
 import { runtimeHasDomain } from "./domain-availability.ts";
 import {
+  FeedUrlError,
   formatTime,
   https,
   nostrEpisodes,
@@ -18,9 +21,8 @@ import {
   shareRef,
   publicReferenceTags,
   type Episode,
-  type Passage,
 } from "./catalog.ts";
-import { LibraryStore, lineUp, move } from "./library.ts";
+import { LibraryStore, lineUp, move, retainImport } from "./library.ts";
 import { Player } from "./player.ts";
 import {
   button as btn,
@@ -56,11 +58,7 @@ let route: Route = { view: "home" },
 let catalogStatus = "Looking for recent episodes…",
   feedUrl = "",
   feedError = "",
-  feedLoading = false,
-  passages: Passage[] = [],
-  readingStatus = "",
-  search = "",
-  readingRequest = 0;
+  feedLoading = false;
 let draft: ShareDraft | undefined;
 let initialized = false,
   disposed = false,
@@ -96,7 +94,14 @@ const where = () =>
     ? player.position
     : (lib.data.positions[lib.data.current ?? ""] ?? 0);
 const momentTime = () => Math.floor(player.pendingMoment ?? where());
+function resetFeed() {
+  feedRequest++;
+  feedLoading = false;
+  feedError = "";
+  feedUrl = "";
+}
 const back = () => {
+  if (route.view === "feed") resetFeed();
   const showId = route.view === "show" ? route.id : undefined;
   route = history.pop() ?? { view: "home" };
   render();
@@ -106,14 +111,10 @@ const back = () => {
   if (source) source.focus();
   else root.querySelector<HTMLElement>("[data-main] h1")?.focus({ preventScroll: true });
 };
-function go(view: View | Show, id?: string, tab = false) {
-  if (view === "feed") {
-    feedRequest++;
-    feedLoading = false;
-    feedError = "";
-  }
+function go(view: View | Show, id?: string, tab = false, reading?: Route["reading"]) {
+  if (view === "feed" || route.view === "feed") resetFeed();
   const next: Route = typeof view === "string"
-    ? { view, id }
+    ? { view, id, reading }
     : { view: "show", id, show: view };
   if (tab) history = [];
   else if (route.view !== next.view || route.id !== next.id) history.push(route);
@@ -219,9 +220,9 @@ function viewState(): ScreenState {
     feedUrl,
     feedError,
     feedLoading,
-    readingStatus,
-    passages,
-    search,
+    readingStatus: route.reading?.status ?? "",
+    passages: route.reading?.passages ?? [],
+    search: route.reading?.search ?? "",
     draft,
     initialized,
   };
@@ -234,6 +235,11 @@ function render() {
   const panelScroll = before?.parentElement?.scrollTop ?? 0;
   const routeKey = route.view + "-" + (route.id ?? "");
   const same = before?.dataset.route === routeKey;
+  // A player update can repaint the form. Keep pasted material in its
+  // control only while the listener stays on that same screen.
+  const fields = same ? before?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    "textarea, #importURL",
+  ) : undefined;
   const active = document.activeElement as HTMLInputElement | null;
   const restore =
     same && active && root.contains(active)
@@ -243,7 +249,7 @@ function render() {
           action: active.dataset.action,
           key: active.dataset.id,
           start:
-            active.type === "search" || active.type === "text"
+            active.type === "search" || active.type === "text" || active.type === "textarea"
               ? active.selectionStart
               : null,
         }
@@ -270,6 +276,11 @@ function render() {
   <aside class="asideQueue">${route.view === "queue" ? "" : queueView(state, true)}${route.view === "bookmarks" ? "" : marks(state, true)}</aside></div>`,
   );
   const main = root.querySelector<HTMLElement>("[data-main]")!;
+  fields?.forEach((field) => {
+    const target = document.getElementById(field.id);
+    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)
+      target.value = field.value;
+  });
   if (same) {
     main.scrollTop = scroll;
     main.parentElement!.scrollTop = panelScroll;
@@ -286,7 +297,7 @@ function render() {
               n.dataset.action === restore.action && n.dataset.id === restore.key,
           );
     target?.focus({ preventScroll: true });
-    if (target instanceof HTMLInputElement && restore.start !== null)
+    if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && restore.start !== null)
       target.setSelectionRange(restore.start, restore.start);
   }
   covers.refresh();
@@ -432,6 +443,54 @@ async function loadShowEpisodes(show: Show, owner: Route) {
   if (route === owner) render();
 }
 
+function importedShow(id: string, fallback?: Episode): Show {
+  const ids = lib.data.imported?.[id];
+  const episodes = ids
+    ? ids.map((key) => lib.data.episodes[key]!)
+    : [...catalog.values()].filter((e) => e.showId === id);
+  if (!episodes.length && fallback) episodes.push(fallback);
+  return {
+    id,
+    title: lib.data.followed[id] || episodes[0]?.show || "Imported show",
+    episodes,
+  };
+}
+async function importFeed() {
+  const field = root.querySelector<HTMLTextAreaElement>("#feedXML")!;
+  const origin = root.querySelector<HTMLInputElement>("#importURL")!;
+  const raw = field.value.trim();
+  if (!raw) {
+    field.focus();
+    say("Paste RSS or Atom XML to import a feed.");
+    return;
+  }
+  let parsed;
+  try {
+    parsed = parseFeed(raw, route.id?.slice(7) ?? origin.value.trim(), true);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Check the pasted feed.";
+    if (!origin.readOnly && error instanceof FeedUrlError) origin.focus();
+    else field.focus();
+    say(message);
+    return;
+  }
+  const owner = route;
+  try {
+    await lib.refreshEpisodes(parsed);
+  } catch {
+    say("Could not save the imported episodes. Check your library space and try again.");
+    return;
+  }
+  for (const [id, e] of catalog)
+    if (e.showId === parsed.id) catalog.delete(id);
+  for (const e of parsed.episodes) catalog.set(e.id, e);
+  if (disposed || route !== owner) return;
+  const previous = history.at(-1);
+  if (route.id === parsed.id && previous?.show?.id === parsed.id) {
+    previous.show = parsed;
+    back();
+  } else go(parsed, parsed.id);
+}
 async function openFeed(input: string) {
   const url = https(input);
   if (!url) throw Error("Enter a public HTTPS feed URL.");
@@ -450,7 +509,7 @@ async function openFeed(input: string) {
     if (!stillOpen()) return;
     failure =
       "Could not save the updated episodes to your library. Try opening the feed again.";
-    await lib.refreshEpisodes(parsed.episodes);
+    await lib.refreshEpisodes(parsed);
     if (!stillOpen()) return;
     for (const e of parsed.episodes) catalog.set(e.id, e);
     go(parsed);
@@ -462,24 +521,23 @@ async function openFeed(input: string) {
   }
 }
 async function readExtra(e: Episode, kind: "transcript" | "chapters") {
-  const n = ++readingRequest;
-  passages = [];
-  search = "";
-  readingStatus = "Opening publisher text…";
-  go(kind, e.id);
+  const reading: NonNullable<Route["reading"]> = {passages: [], status: "", search: ""};
+  const text = kind === "transcript" && localTranscript(e.id);
+  if (text) reading.passages = parsePassages(text, "transcript");
+  else if (kind === "chapters" && e.embeddedChapters?.length)
+    reading.passages = e.embeddedChapters;
+  else reading.status = "Opening publisher text…";
+  go(kind, e.id, false, reading);
+  if (!reading.status) return;
   try {
     const url = e[kind];
     if (!url) throw Error("The publisher has not supplied this material.");
-    const parsed = parsePassages(await readText(url), kind);
-    if (disposed || n !== readingRequest) return;
-    passages = parsed;
-    readingStatus = parsed.length ? "" : "The publisher supplied no entries.";
+    reading.passages = parsePassages(await readText(url), kind);
+    reading.status = reading.passages.length ? "" : "The publisher supplied no entries.";
   } catch {
-    if (n === readingRequest)
-      readingStatus =
-        "Could not open the publisher’s text. Return to the episode to try again.";
+    reading.status = "Could not open the publisher’s text. Return to the episode to try again.";
   } finally {
-    if (n === readingRequest) render();
+    if (!disposed && route.reading === reading) render();
   }
 }
 async function handle(action: string, id: string) {
@@ -490,6 +548,46 @@ async function handle(action: string, id: string) {
       return;
     case "show-search":
       go("show-search");
+      return;
+    case "open-moment":
+      go("shared-moment");
+      return;
+    case "find-moment": {
+      const owner = route;
+      if (owner.view !== "shared-moment" || owner.moment !== undefined) return;
+      const field = root.querySelector<HTMLTextAreaElement>("#sharedText");
+      const moment = parseSharedMoment(field?.value ?? "");
+      if (!moment) {
+        field?.focus();
+        say("Paste the full Podcast share with its start time and nostr:note link.");
+        return;
+      }
+      if (!runtimeHasDomain("outbox")) {
+        say("Nostr episode lookup is unavailable.");
+        return;
+      }
+      owner.moment = moment.time;
+      render();
+      // Release the click lock while the network is busy so Back still works.
+      void resolveMoment(moment.eventId).catch(() => undefined).then((episode) => {
+        if (disposed || owner !== route) return;
+        if (!episode || (episode.duration && moment.time >= episode.duration)) {
+          owner.moment = undefined;
+          say(episode ? "The shared time is outside this episode." : "Could not find a playable episode. Try again.");
+        } else {
+          catalog.set(episode.id, episode);
+          owner.id = episode.id;
+        }
+        render();
+        root.querySelector<HTMLElement>(episode && owner.id ? "[data-main] h1" : "#sharedText")?.focus();
+      });
+      return;
+    }
+    case "play-moment":
+      if (ep && route.view === "shared-moment" && id === route.id && route.moment !== undefined) {
+        await player.play(ep, "discover", route.moment);
+        go("player");
+      }
       return;
     case "retry-init":
       await init();
@@ -506,6 +604,12 @@ async function handle(action: string, id: string) {
       return;
     case "preview-feed":
       if (!feedLoading) await openFeed(feedUrl);
+      return;
+    case "import-feed":
+      if (!feedLoading) await importFeed();
+      return;
+    case "refresh-import":
+      go("feed", id);
       return;
     case "feed":
       go("feed");
@@ -617,8 +721,12 @@ async function handle(action: string, id: string) {
         title = action === "follow-show" ? route.show?.title : ep?.show;
       if (!showId || !title) return;
       await lib.change((l) => {
-        if (l.followed[showId]) delete l.followed[showId];
-        else l.followed[showId] = title;
+        if (l.followed[showId]) {
+          delete l.followed[showId];
+          if (l.imported) delete l.imported[showId];
+        } else if (showId.startsWith("import:")) {
+          retainImport(l, importedShow(showId, ep));
+        } else l.followed[showId] = title;
       });
       say(
         lib.data.followed[showId]
@@ -628,6 +736,12 @@ async function handle(action: string, id: string) {
       break;
     }
     case "open-show": {
+      if (id.startsWith("import:")) {
+        const show = importedShow(id);
+        for (const e of show.episodes) catalog.set(e.id, e);
+        go(show, id);
+        return;
+      }
       if (id.startsWith("rss:")) {
         go("feed");
         await openFeed(id.slice(4));
@@ -648,9 +762,31 @@ async function handle(action: string, id: string) {
     case "transcript":
       if (ep) await readExtra(ep, action);
       return;
+    case "saved-texts":
+      go("saved-texts");
+      return;
+    case "add-text":
+      go("add-text", id);
+      return;
+    case "save-text":
+    case "remove-text": {
+      if ((!ep && !localTranscript(id)) || route.view !== "add-text" || route.id !== id) return;
+      const field = root.querySelector<HTMLTextAreaElement>("#localText");
+      if (!field) return;
+      const owner = route;
+      await storeTranscript(id, action === "remove-text" ? undefined : field.value, ep?.title);
+      if (disposed || route !== owner) return;
+      history = history.filter(r => r.view !== "transcript" || r.id !== id);
+      if (!ep || action === "remove-text") back();
+      else {
+        route = history.pop() ?? { view: "home" };
+        await readExtra(ep, "transcript");
+      }
+      return;
+    }
     case "cue": {
       const e = find(route.id),
-        p = passages[Number(id)];
+        p = route.reading?.passages[Number(id)];
       if (e && p?.time !== undefined) {
         await player.play(e, "discover", p.time);
         go("player");
@@ -673,7 +809,7 @@ async function handle(action: string, id: string) {
       draft = {
         ep: e,
         time,
-        content: e.title + "\nStart at " + formatTime(time) + "\n" + ref,
+        content: e.title.replace(/[\r\n\u2028\u2029]+/g, " ") + "\nStart at " + formatTime(time) + " (seek manually if needed)\n" + ref,
         tags: publicReferenceTags(e),
         state: "ready",
       };
@@ -766,7 +902,7 @@ root.addEventListener("input", (e) => {
   }
   if (el.id === "feedURL") feedUrl = el.value;
   if (el.id === "findText") {
-    search = el.value;
+    if (route.reading) route.reading.search = el.value;
     render();
   }
 });
@@ -821,6 +957,7 @@ function applyTheme(t: Theme) {
 async function init() {
   try {
     await lib.load();
+    await loadTranscripts().catch(() => say("Saved transcripts could not be opened."));
     initialized = true;
     render();
     void refresh();
@@ -870,6 +1007,12 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener(
   "pagehide",
   (e) => {
+    if (route.view === "feed") resetFeed();
+    root
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, #importURL, #feedURL")
+      .forEach((field) => {
+        field.value = "";
+      });
     player.checkpoint();
     if (e.persisted) return;
     disposed = true;
