@@ -37,7 +37,7 @@ export type View =
   | "downloads"
   | "share"
   | "controls";
-export type Route = { view: View; id?: string; show?: Show; moment?: number; importProblem?: string; reading?: { passages: Passage[]; status: string; search: string } };
+export type Route = { view: View; editingQueue?: boolean; id?: string; show?: Show; moment?: number; importProblem?: string; reading?: { passages: Passage[]; status: string; search: string } };
 export type ShareDraft = {
   ep: Episode;
   time: number;
@@ -118,7 +118,7 @@ function searchView(state: ScreenState) {
       <input type="search" id="showTerm" value="${esc(showTerm)}" maxlength="100" placeholder="Show name" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
       ${btn("submit-search", "Search shows", { style: "primary", icon: "search" })}
     </search>
-    <p class="searchMessage" aria-live="polite">${esc(searchStatus)}</p>` +
+    <p class="searchMessage" aria-live="polite">${searchStatus === "Searching Nostr…" ? '<progress aria-hidden="true" class="lookupSpinner"></progress>' : ""}${esc(searchStatus)}</p>` +
     results.join("") +
     (!searchStatus && !results.length && term ? '<p class="searchHint sub">Press Search to find shows on Nostr.</p>' : "") +
     `<button type="button" class="openMoment" data-action="open-moment">${icon("clock")}<span>Open shared moment</span>${icon("next")}</button>` +
@@ -145,11 +145,11 @@ function home(state: ScreenState) {
       playing ? "Now playing" : ep ? "Continue listening" : "Recent on Nostr",
       '<span class="homeAdd">' +
         btn("show-search", "Search", { icon: "search", text: "Search" }) +
-        btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" }) +
+        btn("feed", "Add RSS feed", { icon: "add", text: "RSS feed" }) +
         "</span>",
     ) +
     (featured
-      ? `<article class="feature">${cover(featured, true)}<div class="featureWords"><div class="sub">${esc(featured.show)}${featured.duration ? " · " + durationLabel(featured.duration) : ""}</div>
+      ? `<article class="feature">${featured.image ? cover(featured, true) : ""}<div class="featureWords"><div class="sub">${esc(featured.show)}${featured.duration ? " · " + durationLabel(featured.duration) : ""}</div>
     <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${btn(openPlayer ? "player" : ep ? "resume" : "play", actionLabel, {
       id: featured.id,
       style: "primary",
@@ -189,7 +189,10 @@ export function queueView(state: ScreenState, side = false) {
   };
   return (
     (side ? "<h2>Up next</h2>" : '<div class="queueList">' +
-      heading("Queue", l.queue.length ? '<span class="sub">Streaming only</span>' : "")) +
+      heading("Queue", l.queue.length
+        ? '<span class="sub">Streaming only</span>' +
+          btn("edit-queue", state.route.editingQueue ? "Done" : "Edit")
+        : "")) +
     (!side && ep
       ? queueRow(ep, btn("player", "Open player", { icon: "next", style: "quiet" }))
       : "") +
@@ -203,7 +206,7 @@ export function queueView(state: ScreenState, side = false) {
           ? [
               queueRow(
                 e,
-                side
+                side || !state.route.editingQueue
                   ? btn("queued", "Play " + e.title, {
                       id,
                       icon: "play",

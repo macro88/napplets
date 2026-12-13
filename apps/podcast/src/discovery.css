@@ -139,3 +139,22 @@ button.showResult {
     flex-direction: row;
   }
 }
+.featureWords:only-child { padding-top: 0; }
+.lookupSpinner {
+  display: inline-block;
+  appearance: none;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 8px;
+  vertical-align: -0.15em;
+  border: 2px solid var(--accent);
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  background: transparent;
+}
+.lookupSpinner::-webkit-progress-bar { background: transparent; }
+.lookupSpinner::-moz-progress-bar { background: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .lookupSpinner { animation: lookup 1s linear infinite; }
+}
+@keyframes lookup { to { transform: rotate(1turn); } }

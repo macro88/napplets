@@ -252,7 +252,12 @@ test("a mixed queue survives relaunch and can be reordered with the relay offlin
   const list = f.locator("[data-main] .queueList .rowTitle > span:first-child");
   await expect(list).toHaveText([C, "The last crossing"]);
   await expect(f.getByRole("button", { name: "Open " + C })).toHaveAccessibleDescription(/Queued #1/);
-  await f.getByRole("button", { name: "Move The last crossing up" }).click();
+  const up = f.getByRole("button", { name: "Move The last crossing up" });
+  await expect(up).toHaveCount(0);
+  await f.getByRole("button", { name: "Edit", exact: true }).click();
+  await up.click();
+  await f.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(up).toHaveCount(0);
   await expect(list).toHaveText(["The last crossing", C]);
   await f
     .getByRole("button", { name: "Play The last crossing", exact: true })
@@ -923,4 +928,33 @@ test("sampling twice preserves both the original return and the intermediate res
   });
   await button("Open queue").click();
   await expect(button("Resume at 1:21")).toBeVisible();
+});
+
+test("collapsed search shows matches before the spaced query settles and keeps their titles and order", async ({ page }) => {
+  const f = await open(page, controlled + `
+    const original = window.napplet.outbox.query;
+    const profile = (key, name) => ({event: {
+      kind: 0, pubkey: key.repeat(64), tags: [], content: JSON.stringify({ name })
+    }});
+    window.napplet.outbox.query = async (filters, options) => {
+      const term = filters[0].search;
+      if (!term) return original(filters, options);
+      if (term === "no solution") {
+        await new Promise(resolve => window.addEventListener("release-search", resolve, {once: true}));
+        return {events: [profile("a", "No Solution A"), profile("b", "No Solutions renamed")]};
+      }
+      return {events: term === "nosolution" ? [profile("b", "No Solutions")] : []};
+    };`);
+  await f.getByRole("button", { name: "Search", exact: true }).click();
+  const field = f.getByLabel("Show name");
+  await field.fill("no solution");
+  await field.press("Enter");
+  const matches = f.getByRole("button", { name: /^No Solution/ });
+  await expect(matches).toHaveAccessibleName("No Solutions");
+  await expect(f.getByText("Searching Nostr…")).toBeVisible();
+  await f.locator("body").evaluate(() => window.dispatchEvent(new Event("release-search")));
+  await expect(f.getByText("2 shows", { exact: true })).toBeVisible();
+  await expect(matches).toHaveCount(2);
+  await expect(matches.first()).toHaveAccessibleName("No Solutions");
+  await expect(matches.last()).toHaveAccessibleName("No Solution A");
 });

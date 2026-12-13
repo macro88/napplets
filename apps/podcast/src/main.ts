@@ -170,7 +170,8 @@ async function searchShows() {
   const accountName = term.replace(/\s/g, "");
   const terms = new Set([term, accountName]);
   let incomplete = false;
-  for (const query of terms) {
+  let pending = terms.size;
+  async function lookup(query: string) {
     try {
       const filter = { kinds: [0, 10154], search: query, limit: 32 };
       const result = await outbox.query([filter], {
@@ -190,28 +191,31 @@ async function searchShows() {
             continue;
           }
         }
+        const id = "nostr:" + event.pubkey;
         if (
+          !showMatches.has(id) &&
           typeof title === "string" &&
-          title
-            .toLowerCase()
-            .replace(/\s/g, "")
-            .includes(term.replace(/\s/g, ""))
+          title.toLowerCase().replace(/\s/g, "").includes(accountName)
         )
-          showMatches.set("nostr:" + event.pubkey, title.slice(0, 200));
+          showMatches.set(id, title.slice(0, 200));
       }
       incomplete ||= Boolean(result.error || result.incomplete);
-      if (showMatches.size) break;
     } catch {
       incomplete = true;
     }
+    pending--;
     if (ticket !== searchRequest || disposed) return;
+    if (pending && showMatches.size && route.view === "show-search")
+      render();
   }
+  await Promise.all(Array.from(terms, lookup));
+  if (ticket !== searchRequest || disposed) return;
   searchStatus = showMatches.size
     ? (showMatches.size === 1 ? "1 show" : showMatches.size + " shows")
     : incomplete
       ? "Results may be incomplete. Try searching again."
       : "No shows found. Try a shorter name.";
-  if (!disposed && ticket === searchRequest) render();
+  if (route.view === "show-search") render();
 }
 function viewState(): ScreenState {
   return {
@@ -568,6 +572,10 @@ async function readExtra(e: Episode, kind: "transcript" | "chapters") {
 async function handle(action: string, id: string) {
   const ep = find(id);
   switch (action) {
+    case "edit-queue":
+      route.editingQueue = !route.editingQueue;
+      render();
+      return;
     case "submit-search":
       void searchShows();
       return;
