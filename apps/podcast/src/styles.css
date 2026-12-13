@@ -383,12 +383,12 @@ nav [aria-current] {
 }
 .mini .rowTitle {
   flex: 1;
-  min-width: 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: clip;
+  min-width: 40px;
+  min-height: 40px;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mini .time,
 .times,
@@ -742,10 +742,6 @@ input:not([type="range"]):not([type="checkbox"]) {
       nav button {
         font-size: 0.77em;
         line-height: 1.1;
-      }
-      .mini .rowTitle {
-        -webkit-line-clamp: 1;
-        line-clamp: 1;
       }
       .statusLine:not(:empty) {
         padding: 4px 8px;
