@@ -278,7 +278,7 @@ function render() {
   const main = root.querySelector<HTMLElement>("[data-main]")!;
   fields?.forEach((field) => {
     const target = document.getElementById(field.id);
-    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)
+    if (target !== field && (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement))
       target.value = field.value;
   });
   if (same) {
@@ -287,7 +287,7 @@ function render() {
   }
   const h = main.querySelector("h1");
   if (h) h.tabIndex = -1;
-  if (restore) {
+  if (restore && !active?.isConnected) {
     const target = restore.heading
       ? h
       : restore.id
@@ -455,7 +455,7 @@ function importedShow(id: string, fallback?: Episode): Show {
     episodes,
   };
 }
-async function importFeed() {
+async function importFeed(privateMode = false) {
   const field = root.querySelector<HTMLTextAreaElement>("#feedXML")!;
   const origin = root.querySelector<HTMLInputElement>("#importURL")!;
   const raw = field.value.trim();
@@ -476,7 +476,9 @@ async function importFeed() {
   }
   let parsed;
   try {
-    parsed = parseFeed(raw, route.id?.slice(7) ?? origin.value.trim(), true);
+    parsed = privateMode || route.id?.startsWith("import:private:")
+      ? parseFeed(raw, route.id ?? "", "private")
+      : parseFeed(raw, route.id?.slice(7) ?? origin.value.trim(), true);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Check the pasted feed.";
     showProblem(message);
@@ -613,8 +615,9 @@ async function handle(action: string, id: string) {
     case "preview-feed":
       if (!feedLoading) await openFeed(feedUrl);
       return;
+    case "import-private":
     case "import-feed":
-      if (!feedLoading) await importFeed();
+      if (!feedLoading) await importFeed(action === "import-private");
       return;
     case "refresh-import":
       go("feed", id);
@@ -823,6 +826,7 @@ async function handle(action: string, id: string) {
         tags: publicReferenceTags(e),
         state: "ready",
       };
+      if (noticeKind === "bookmark") setNotice("");
       go("share");
       return;
     }

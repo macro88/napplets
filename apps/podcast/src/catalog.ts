@@ -115,7 +115,48 @@ function podloveChapters(item: Element): Passage[] | undefined {
   if (entries.length) return entries.sort((a, b) => a.time - b.time);
 }
 export class FeedUrlError extends Error {}
-export function parseFeed(raw: string, url: string, imported = false): Feed {
+// Private imports never resolve relative URLs against a membership link.
+function privateAudio(raw: string) {
+  const safe = https(raw);
+  if (!safe || /[%?#\\]/.test(raw)) return;
+  const link = new URL(safe);
+  // Content-addressed audio may have a SHA-256 filename.
+  if (/^\/[a-f0-9]{64}(?:\.[a-z0-9]{1,5})?$/i.test(link.pathname) &&
+      publicUrl(link.origin)) return safe;
+  // Avoid opaque directory segments, relative sources and signed paths.
+  if (!/^\/[a-z0-9_.-]+\.(?:mp3|m4a|mp4|aac|ogg|opus|wav|flac|webm)$/i.test(link.pathname) ||
+      /auth|key|signature|password|session|credential/i.test(link.hostname + link.pathname)) return;
+  return publicUrl(safe);
+}
+
+function privateCredentials(channel: Element) {
+  // Also drop labels that repeat a credential outside its original link.
+  const secrets = new Set<string>();
+  for (const node of channel.getElementsByTagName("*")) {
+    const raw = node.getAttribute("href") || node.getAttribute("url") ||
+      (["link", "guid", "id"].includes(node.localName) && node.textContent);
+    if (!raw) continue;
+    try {
+      const u = new URL(raw, "https://invalid.example");
+      for (const value of [u.username, u.password, u.hash.slice(1), ...u.searchParams.values()])
+        if (value) secrets.add(value);
+      if (node.localName !== "enclosure" && node.getAttribute("rel") !== "enclosure") {
+        for (const segment of decodeURIComponent(u.pathname).split("/")) {
+          if (segment.length >= 6) secrets.add(segment);
+        }
+      }
+      if (secrets.size > 1024) break;
+    } catch { /* Opaque IDs and relative links are discarded. */ }
+  }
+  if (secrets.size > 1024) throw Error("Too many links in this private feed.");
+  return (text: string) => {
+    for (const secret of secrets) if (text.includes(secret)) return true;
+    return false;
+  };
+}
+
+export function parseFeed(raw: string, url: string, imported: boolean | "private" = false): Feed {
+  const local = imported === "private";
   const limit = 2 * 1024 * 1024;
   if (imported && (raw.length > limit || new TextEncoder().encode(raw).length > limit))
     throw Error("Paste a feed no larger than 2 MB.");
@@ -125,7 +166,7 @@ export function parseFeed(raw: string, url: string, imported = false): Feed {
       ? root
       : root.localName === "rss" && child(root, "channel");
   if (!channel) throw Error("Paste a complete RSS or Atom feed.");
-  if (imported) {
+  if (imported && !local) {
     const self = Array.from(channel.children).find(
       (c) => c.localName === "link" && c.getAttribute("rel") === "self",
     )?.getAttribute("href");
@@ -138,9 +179,17 @@ export function parseFeed(raw: string, url: string, imported = false): Feed {
       throw new FeedUrlError("The feed’s self link does not match the original feed URL.");
     url = origin;
   }
-  const show = clean(simple(channel, "title")) || new URL(url).hostname;
+  const containsCredential = local ? privateCredentials(channel) : undefined;
+  const label = (text: string) =>
+    containsCredential && (/[<>@%=?#/\\]|[a-z0-9_-]{32,}/i.test(text) || containsCredential(text))
+      ? "" : text;
+  const show = label(clean(simple(channel, "title"))) || (local ? "Private podcast" : new URL(url).hostname);
+  if (local && url && !/^import:private:[a-f0-9]{32}$/.test(url))
+    throw Error("Choose a private show to refresh.");
   const feed: Feed = {
-    id: (imported ? "import:" : "rss:") + url,
+    id: local
+      ? url || "import:private:" + hex.encode(crypto.getRandomValues(new Uint8Array(16)))
+      : (imported ? "import:" : "rss:") + url,
     title: show,
     episodes: [],
   };
@@ -154,6 +203,26 @@ export function parseFeed(raw: string, url: string, imported = false): Feed {
         c.localName === "enclosure" ||
         (c.localName === "link" && c.getAttribute("rel") === "enclosure"),
     );
+    if (local) {
+      for (const enclosure of enclosures) {
+        const audio = privateAudio(enclosure.getAttribute("url") || enclosure.getAttribute("href") || "");
+        const mime = enclosure.getAttribute("type") || undefined;
+        if (!audio || containsCredential?.(audio) || (mime && !/^audio\/[a-z0-9.+-]+$/i.test(mime))) continue;
+        const title = label(clean(simple(item, "title"))) || "Untitled episode";
+        const id = JSON.stringify([feed.id, audio, title]);
+        if (seen.has(id)) break;
+        seen.add(id);
+        // Explicit allowlist. Never retain XML, GUIDs, publisher links or remote extras.
+        feed.episodes.push({
+          id, showId: feed.id, show, title, audio, mime: mime ? label(mime) || undefined : undefined,
+          description: "", published: 0,
+          duration: parseTime(simple(item, "duration")),
+          embeddedChapters: podloveChapters(item)?.filter((c) => label(c.text)),
+        });
+        break;
+      }
+      continue;
+    }
     const sources = enclosures
       .map((c) => ({
         url: https(c.getAttribute("url") || c.getAttribute("href"), url),
@@ -210,6 +279,8 @@ export function parseFeed(raw: string, url: string, imported = false): Feed {
       transcript: https(child(item, "transcript")?.getAttribute("url"), url),
     });
   }
+  if (local && !feed.episodes.length)
+    throw Error("Private imports need public HTTPS audio without access keys. No episodes were imported.");
   if (imported && !feed.episodes.length)
     throw Error("This feed has no playable HTTPS audio episodes.");
   return feed;

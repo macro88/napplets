@@ -71,3 +71,30 @@ test("saved text is recoverable and removable without the source episode", async
   await loadTranscripts();
   assert.deepEqual(savedTexts(), []);
 });
+
+test("a retried progress write cannot overtake a rewind or replace a durable save on failure", async (t) => {
+  let value: string | null = null, failures = 0;
+  const writes: number[] = [];
+  t.mock.method(storage, "getItem", async () => value);
+  t.mock.method(storage, "setItem", async (_: string, raw: string) => {
+    writes.push(JSON.parse(raw).positions[episode.id]);
+    if (failures > 0) {
+      failures--;
+      throw Error("not available");
+    }
+    value = raw;
+  });
+  const lib = new LibraryStore();
+  await lib.load();
+  await lib.change(l => { lineUp(l, episode); });
+  writes.length = 0;
+  failures = 1;
+  await Promise.all([lib.saveProgress(episode.id, 1142), lib.saveProgress(episode.id, 1127)]);
+  assert.deepEqual(writes, [1142, 1142, 1127]);
+  failures = 2;
+  await assert.rejects(lib.saveProgress(episode.id, 1147), /not available/);
+  assert.equal(lib.data.positions[episode.id], 1127);
+  const cold = new LibraryStore();
+  await cold.load();
+  assert.equal(cold.data.positions[episode.id], 1127);
+});

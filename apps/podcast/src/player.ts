@@ -24,7 +24,7 @@ export class Player {
   private subs: Subscription[] = [];
   private pendingSeek: number | undefined;
   private sentSeek = false;
-  private lastSaved = 0;
+  private lastQueued = 0;
   private lastTick = 0;
   private sequence = Promise.resolve();
   private alive = true;
@@ -121,7 +121,7 @@ export class Player {
     this.position = 0;
     this.duration = ep.duration ?? 0;
     // A bookmark or cue is a requested seek, not a saved checkpoint.
-    this.lastSaved = this.lib.data.positions[ep.id] ?? 0;
+    this.lastQueued = this.lib.data.positions[ep.id] ?? 0;
     this.lastTick = 0;
     this.pendingSeek = startAt > 0 ? startAt : undefined;
     this.sentSeek = false;
@@ -178,7 +178,11 @@ export class Player {
       if (
         s.position !== undefined &&
         Number.isFinite(s.position) &&
-        s.position >= 0
+        s.position >= 0 &&
+        // A failed decoder can report zero or the old start offset.
+        // A user rewind is accepted on its normal seek confirmation.
+        !(s.status === "stopped" && s.reason === "error" &&
+          s.position < this.position)
       ) {
         if (
           this.pendingSeek !== undefined &&
@@ -242,19 +246,15 @@ export class Player {
   checkpoint() {
     const id = this.episode,
       pos = this.position;
-    if (!id || this.lastSaved === pos || this.pendingSeek !== undefined) return;
-    this.lastSaved = pos;
+    if (!id || this.lastQueued === pos || this.pendingSeek !== undefined) return;
+    this.lastQueued = pos;
     this.lastTick = Date.now();
-    void this.lib
-      .change((l) => {
-        if (l.episodes[id]) l.positions[id] = pos;
-      })
-      .catch(() => {
-        if (this.episode === id) {
-          this.lastSaved = -1;
-          this.notify("Could not save your listening position.");
-        }
-      });
+    const session = this.id;
+    void this.lib.saveProgress(id, pos).catch(() => {
+      if (session === this.id && this.lastQueued === pos) this.lastQueued = -1;
+      if (this.alive && this.lib.data.current === id)
+        this.notify("Could not save your listening position.");
+    });
   }
   seek(seconds: number) {
     if (!this.id || !this.actions.includes("seek")) {

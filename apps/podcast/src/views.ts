@@ -88,6 +88,14 @@ export function nav(state: ScreenState) {
     "</nav>"
   );
 }
+function episodeNote(state: ScreenState, ep: Episode) {
+  const { queue, bookmarks } = state.lib.data;
+  const at = queue.indexOf(ep.id);
+  const saved = bookmarks.some(m => m.id === ep.id);
+  return [ep.show, ep.duration && durationLabel(ep.duration),
+    at >= 0 && "Queued #" + (at + 1), saved && "Bookmark saved",
+    (saved || at >= 0) && "Streaming only"].filter(Boolean).join(" · ");
+}
 function home(state: ScreenState) {
   const { current, recent, catalogStatus, where, initialized, player } = state;
   const ep = current();
@@ -122,7 +130,7 @@ function home(state: ScreenState) {
       : "") +
     '<div class="homeFeed">' +
     (ep && list.length ? "<h2>Recent on Nostr</h2>" : "") +
-    list.map((e) => row(e)).join("") +
+    list.map((e) => row(e, undefined, episodeNote(state,e))).join("") +
     (catalogStatus ? empty(catalogStatus) : "") +
     (catalogStatus && initialized ? btn("refresh", "Refresh episodes") : "") +
     "</div>"
@@ -180,6 +188,7 @@ export function queueView(state: ScreenState, side = false) {
                         style: "quiet",
                       }),
                     ),
+                episodeNote(state, e),
               ),
             ]
           : [];
@@ -247,6 +256,7 @@ function episode(state: ScreenState, e: Episode) {
       ),
     ) +
     readingLinks(e) +
+    `<div class="sub">${esc(episodeNote(state,e))}</div>` +
     (e.description ? '<p class="reading">' + esc(e.description) + "</p>" : "")
   );
 }
@@ -281,8 +291,7 @@ function playerView(state: ScreenState) {
       btn("tab", "Open queue", { id: "queue", icon: "queue", style: "quiet" }),
       true,
     ) +
-    cover(e, true) +
-    `<div class="sub">${esc(e.show)}</div><h2 class="episodeTitle">${esc(e.title)}</h2><div class="playerState">${esc(player.connected ? player.status : retry ? "Playback didn’t start. Try again or choose another episode." : player.status === "Stopped" ? "Playback stopped. Resume to reconnect." : "Ready to resume")}${player.status === "Awaiting player" ? " · Use Play on the shell player." : ""}</div>
+    `<div class="trackInfo">${cover(e)}<div><div class="sub">${esc(e.show)}</div><h2 class="episodeTitle">${esc(e.title)}</h2></div></div><div class="playerState">${esc(player.connected ? player.status : retry ? "Playback didn’t start. Try again or choose another episode." : player.status === "Stopped" ? "Playback stopped. Resume to reconnect." : "Ready to resume")}${player.status === "Awaiting player" ? " · Use Play on the shell player." : ""}</div>
     ${player.restoringPosition === undefined ? "" : `<div class="sub">Saved position ${formatTime(player.restoringPosition)} · ${player.actions.includes("seek") ? "Waiting for seek confirmation." : "Waiting for the player to allow seeking."}</div>`}
     <label class="seek"><span class="sr">Seek in episode</span><input id="scrub" type="range" min="0" max="${len || 1}" value="${where()}" step="1" ${len && player.actions.includes("seek") ? "" : "disabled"}></label>
     <div class="times"><span data-position>${formatTime(where())}</span><span>${len ? formatTime(len) : "Duration unavailable"}</span></div>` +
@@ -306,9 +315,10 @@ function playerView(state: ScreenState) {
         icon: "clock",
         text: "Speed & sleep",
       }),
-      btn("share", shareLabel, { icon: "share", text: shareLabel }),
+      shareRef(e) ? btn("share", shareLabel, { icon: "share", text: shareLabel }) : "",
     ) +
-    readingLinks(e)
+    readingLinks(e) +
+    (!shareRef(e) ? empty("Private listening. Bookmarks stay here. Public sharing is unavailable.") : "")
   );
 }
 export function marks(state: ScreenState, side = false) {
@@ -415,6 +425,7 @@ export function content(state: ScreenState) {
       );
     case "feed": {
       const updating = route.id?.startsWith("import:");
+      const local = route.id?.startsWith("import:private:");
       return (
         heading(updating ? "Refresh from XML" : "Add RSS feed", "", true) +
         (updating ? "" :
@@ -422,14 +433,16 @@ export function content(state: ScreenState) {
           (feedError ? empty(feedError) : "") +
           "<h2>Paste a saved feed</h2>") +
         `<div class="feedForm">
-          <p class="sub" id="pasteHint">Use public feeds only. Leave out private links and access keys. Imported shows update only when you paste new XML.</p>
+          <p class="sub" id="pasteHint">Imported shows update only when you paste new XML.</p>
           <label for="feedXML">RSS or Atom XML</label>
           <textarea id="feedXML" rows="5" required aria-describedby="pasteHint" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none"></textarea>
-          <label for="importURL">Original feed URL</label>
+          ${local ? "" : `<label for="importURL">Original feed URL</label>
           <input id="importURL" type="url" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" ${updating ? `readonly value="${esc(route.id!.slice(7))}"` : 'aria-describedby="originHint"'}>
-          ${updating ? "" : '<p id="originHint" class="sub">Enter the HTTPS address if the feed has no self link.</p>'}
+          ${updating ? "" : '<p id="originHint" class="sub">Enter a public HTTPS address only if the feed has no self link.</p>'}`}
           ${route.importProblem ? `<p id="importProblem" class="empty">${esc(route.importProblem)}</p>` : ""}
-          ${btn("import-feed", updating ? "Update feed" : "Import feed", { style: "primary", disabled: feedLoading })}
+          ${local ? "" : btn("import-feed", updating ? "Update feed" : "Import feed", { style: "primary", disabled: feedLoading })}
+          ${!updating || local ? `<p class="sub">For membership XML, import privately. Feed and page links are discarded. Only public HTTPS audio is kept. No sharing or automatic updates.</p>
+          ${btn("import-private", local ? "Update privately" : "Import privately", { disabled: feedLoading })}` : ""}
         </div>`
       );
     }
@@ -454,7 +467,7 @@ export function content(state: ScreenState) {
                 ? `<p aria-live="polite">${esc(feed.message)}</p>` +
                   btn("open-show", "Retry episodes", { id: feed.id })
                 : "") +
-            feed.episodes.map((e) => row(e)).join("") +
+            feed.episodes.map((e) => row(e, undefined, episodeNote(state,e))).join("") +
             (!feed.loading && !feed.message && !feed.episodes.length
               ? empty("This show has no playable episodes.")
               : "")

@@ -782,3 +782,37 @@ input:not([type="range"]):not([type="checkbox"]) {
 .showResult + button:not(.showResult) {
   margin-top: 1.2rem;
 }
+
+.trackInfo {
+  display: grid;
+  grid-template-columns: clamp(48px, 18vw, 90px) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.trackInfo .cover {
+  width: 100%;
+  aspect-ratio: 1;
+  height: auto;
+}
+.trackInfo .episodeTitle {
+  margin: 0.2rem 0;
+  font-size: 1.3rem;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+[data-route="player-"] .transport {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 60px minmax(0,1fr);
+  gap: 4px;
+  margin: 8px 0;
+}
+.transport button:not(.heroControl) {
+  padding-inline: 2px;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 540px) {
+  .trackInfo { display: block; }
+  .trackInfo .cover { display: none; }
+  .trackInfo .episodeTitle { font-size: 1.12rem; }
+  .playerState { margin-block: 0.3rem; }
+}

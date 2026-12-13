@@ -675,3 +675,67 @@ test("search the singular show name and play a publisher's audio note", async ({
     f.getByRole("heading", { name: "Now playing", exact: true }),
   ).toBeVisible();
 });
+
+test("membership XML stays local through follow and manual Atom refresh", async ({ page }) => {
+  const f = await open(page, controlled + `
+    window.calls = [];
+    for (const [service, operation] of [["outbox","publish"],["outbox","query"],["resource","bytes"]]) {
+      const original = window.napplet[service][operation];
+      window.napplet[service][operation] = (...args) => {
+        window.calls.push([operation, args]);
+        return original(...args);
+      };
+    }`);
+  const button = (name: string) => f.getByRole("button", { name, exact: true });
+  const body = f.locator("body");
+  const saved = async () => JSON.parse(await body.evaluate(() =>
+    window.napplet.storage.getItem("podcast.library.v1")));
+  const audio = "https://cdn.example/" + "a".repeat(64);
+  const rss = `<rss xmlns:psc="http://podlove.org/simple-chapters"><channel><title>Crew</title>
+    <link rel="self" href="https://example.org/FAKEPATH/feed?token=FAKEFEED"/>
+    <item><title>Interview</title><link>https://example.org/episode?access=FAKEPAGE</link>
+      <guid>FAKEGUID</guid><description>FAKEDESC</description>
+      <enclosure url="https://example.org/audio?key=FAKEAUDIO"/>
+      <enclosure url="${audio}" type="audio/mp4"/>
+      <transcript url="https://example.org/FAKETEXT"/>
+      <psc:chapters>
+        <psc:chapter start="0" title="Opening"/>
+        <psc:chapter start="8" title="FAKEPATH"/>
+        <psc:chapter start="9" title="FAKEPAGE"/>
+      </psc:chapters>
+    </item>
+    <item><title>FAKEPAGE</title><enclosure url="https://example.org/FAKEFEED.mp3"/></item>
+    <item><title>FAKEPATH</title><enclosure url="../FAKE.mp3"/></item>
+    <item><title>Restricted path</title><enclosure url="https://cdn.example/FAKEKEY/file.mp3"/></item>
+    <item><title>Restricted</title><enclosure url="https://user:FAKEPASS@example.org/file"/></item>
+  </channel></rss>`;
+  await button("Add RSS feed").click();
+  await f.getByLabel("RSS or Atom XML").fill(rss);
+  await button("Import feed").click();
+  await expect(f.locator("#importProblem")).toContainText("public HTTPS");
+  await body.evaluate(() => { window.calls = []; });
+  await button("Import privately").click();
+  await button("Follow show").click();
+  await expect(button("Unfollow show")).toBeVisible();
+  const before = await saved();
+  expect(JSON.stringify(before)).not.toContain("FAKE");
+  const [show] = Object.keys(before.followed);
+  expect(show).toMatch(/^import:private:[a-f0-9]{32}$/);
+  expect(Object.values(before.episodes)).toEqual([
+    expect.objectContaining({ title: "Interview", audio, embeddedChapters: [{ time: 0, text: "Opening" }] }),
+  ]);
+  await button("Refresh from XML").click();
+  await expect(f.locator("#importURL")).toHaveCount(0);
+  await f.getByLabel("RSS or Atom XML").fill(`<feed xmlns="http://www.w3.org/2005/Atom">
+    <title>Crew</title><link rel="self" href="https://example.org/feed?key=FAKE2"/>
+    <entry><title>Interview</title><link rel="enclosure" href="${audio}"/></entry>
+    <entry><title>FAKE2</title><link rel="enclosure" href="https://cdn.example/new.mp3"/></entry>
+  </feed>`);
+  await button("Update privately").click();
+  await expect(button("Open Interview")).toBeVisible();
+  const after = await saved();
+  expect(after.imported[show]).toHaveLength(2);
+  expect(after.imported[show][0]).toEqual(before.imported[show][0]);
+  expect(JSON.stringify(after)).not.toContain("FAKE");
+  expect(await body.evaluate(() => [window.calls, window.opens])).toEqual([[], []]);
+});

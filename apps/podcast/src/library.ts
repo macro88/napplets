@@ -115,9 +115,16 @@ export class LibraryStore {
       if (!changed) return false;
     });
   }
+  saveProgress(id: string, position: number) {
+    return this.change((l) => {
+      if (!l.episodes[id] || l.positions[id] === position) return false;
+      l.positions[id] = position;
+    }, undefined, true);
+  }
   change(
     edit: (lib: Library) => void | false,
     activate?: () => Promise<void>,
+    retryProgress = false,
   ): Promise<void> {
     const work = this.writes.then(async () => {
       if (!this.ready)
@@ -151,7 +158,15 @@ export class LibraryStore {
         throw Error(
           "Library full. Unfollow an imported show or try a feed with fewer episodes.",
         );
-      await storage.setItem(key, raw);
+      try {
+        await storage.setItem(key, raw);
+      } catch (error) {
+        if (!retryProgress) throw error;
+        // Stay inside the write queue so a late retry can never undo a
+        // newer seek, completion or episode switch. No repeat activation.
+        await new Promise(resolve => setTimeout(resolve, 250));
+        await storage.setItem(key, raw);
+      }
       // A new source can preempt the old native player as soon as it opens.
       // Reserve the full new listening plan before giving the shell that opportunity.
       if (activate) {

@@ -99,5 +99,39 @@ export function mountView(target: HTMLElement, markup: string) {
       throw Error("Podcast could not display this view.");
     }
   }
-  target.replaceChildren(fragment);
+  const route = target.querySelector<HTMLElement>("[data-main]")?.dataset.route;
+  if (route && route === fragment.querySelector<HTMLElement>("[data-main]")?.dataset.route)
+    updateChildren(target, fragment);
+  else target.replaceChildren(fragment);
+}
+
+// Keep typing, selection and screen-reader focus on the same actual controls
+// through progress updates. Only previously validated display nodes enter here.
+function updateChildren(parent: Element, incoming: Element | DocumentFragment) {
+  const children = Array.from(incoming.childNodes);
+  for (const [index, next] of children.entries()) {
+    const old = parent.childNodes[index];
+    if (!old) {
+      parent.append(next);
+    } else if (old.nodeType === Node.TEXT_NODE && next.nodeType === Node.TEXT_NODE) {
+      if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue;
+    } else if (old instanceof Element && next.nodeType === Node.ELEMENT_NODE &&
+      old.localName === (next as Element).localName &&
+      ["id", "data-id", "data-action", "data-cover"].every(key =>
+        old.getAttribute(key) === (next as Element).getAttribute(key))) {
+      const fresh = next as Element;
+      if (old.hasAttribute("data-cover")) continue;
+      for (const attr of old.getAttributeNames())
+        if (!fresh.hasAttribute(attr) && attr !== "tabindex") old.removeAttribute(attr);
+      for (const attr of fresh.attributes)
+        if (old.getAttribute(attr.name) !== attr.value) old.setAttribute(attr.name, attr.value);
+      if (old instanceof HTMLTextAreaElement) continue;
+      if (old instanceof HTMLInputElement) {
+        if (old.type === "checkbox") old.checked = fresh.hasAttribute("checked");
+        if (old.type === "range" && old !== document.activeElement)
+          old.value = fresh.getAttribute("value") ?? "0";
+      } else updateChildren(old, fresh);
+    } else old.replaceWith(next);
+  }
+  while (parent.childNodes.length > children.length) parent.lastChild!.remove();
 }
