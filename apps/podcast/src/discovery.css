@@ -84,7 +84,7 @@ button.openMoment, button.showResult {
 button.openMoment {
   margin-top: 8px;
   border-top: 1px solid var(--line);
-  color: var(--accent);
+  color: var(--ink);
 }
 .openMoment span, .showResult .resultName {
   flex: 1;
@@ -158,3 +158,42 @@ button.showResult {
   .lookupSpinner { animation: lookup 1s linear infinite; }
 }
 @keyframes lookup { to { transform: rotate(1turn); } }
+
+/* Use a list-sized title and keep Play beside the first line at large text.
+   Keep the Resume timestamp visible for a returning listener. */
+@container (max-width: 19rem) {
+  .feature .cover.large { display: none; }
+  .featureWords {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: start;
+    padding-top: 0;
+  }
+  .featureWords > * { grid-column: 1 / -1; }
+  .featureWords h2 { font-size: 1em; }
+  .featureWords .titleLink {
+    font: 650 1em/1.22 system-ui, sans-serif;
+    text-wrap: wrap;
+  }
+  .featureWords:has([data-action="play"]) h2 { grid-column: 1; }
+  .featureWords .primary[data-action="play"] {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 6px;
+    border-radius: 50%;
+    width: 54px;
+    height: 54px;
+    gap: 0;
+    padding: 0;
+  }
+  .featureWords [data-action="play"] .playLabel { display: none; }
+  .featureWords [data-action="play"] .glyph { width: 28px; height: 28px; }
+  .queueList header:has([data-action="edit-queue"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+  }
+  .queueList header .sub { grid-row: 2; grid-column: 1 / -1; }
+  .queueList header button { grid-column: 2; grid-row: 1; }
+}

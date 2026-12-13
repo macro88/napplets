@@ -372,6 +372,22 @@ test("a queued RSS episode reopens with the refreshed audio and its saved positi
 
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, viewport: { width: 352, height: 526 } });
+  test("large text keeps Play beside the full featured title", async ({ page }) => {
+    const f = await open(page, controlled);
+    const title = f.getByRole("button", { name: A, exact: true });
+    await title.evaluate((el) => {
+      el.ownerDocument.documentElement.style.fontSize = "34px";
+      el.textContent = "A long episode title that needs several lines at the largest text size";
+    });
+    const play = f.getByRole("button", { name: "Play episode", exact: true });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    const t = (await title.boundingBox())!;
+    const p = (await play.boundingBox())!;
+    expect(t.x + t.width).toBeLessThanOrEqual(p.x);
+    expect(p.y).toBeLessThan(t.y + t.height);
+    expect(p.width).toBeGreaterThanOrEqual(48);
+    expect(await title.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  });
   test("episode titles have a 48-pixel tap target on Home, Queue and the mini-player", async ({
     page,
   }) => {

@@ -150,7 +150,9 @@ function home(state: ScreenState) {
     ) +
     (featured
       ? `<article class="feature">${featured.image ? cover(featured, true) : ""}<div class="featureWords"><div class="sub">${esc(featured.show)}${featured.duration ? " · " + durationLabel(featured.duration) : ""}</div>
-    <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${btn(openPlayer ? "player" : ep ? "resume" : "play", actionLabel, {
+    <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${!ep
+      ? `<button type="button" class="primary" data-action="play" data-id="${esc(featured.id)}" aria-label="${esc(actionLabel)}">${icon("play")}<span class="playLabel">${esc(actionLabel)}</span></button>`
+      : btn(openPlayer ? "player" : "resume", actionLabel, {
       id: featured.id,
       style: "primary",
       icon: openPlayer ? "headphones" : "play",
