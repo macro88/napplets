@@ -172,6 +172,11 @@ export function queueView(state: ScreenState, side = false) {
   const l = lib.data,
     ep = current(),
     returnEp = find(l.returning);
+  const remaining = l.queue.reduce<number | undefined>((total, id) => {
+    const duration = find(id)?.duration;
+    if (total === undefined || !duration) return undefined;
+    return total + Math.max(0, duration - (l.positions[id] ?? 0));
+  }, 0);
   const queueRow = (e: Episode, controls: string, index?: number) => {
     if (side) return row(e, controls, episodeNote(state, e));
     const noteId = index === undefined ? "queue-current" : "queue-item-" + index;
@@ -199,7 +204,12 @@ export function queueView(state: ScreenState, side = false) {
       ? queueRow(ep, btn("player", "Open player", { icon: "next", style: "quiet" }))
       : "") +
     (returnEp
-      ? `<div class="return"><strong>Returns to</strong><h2>${esc(returnEp.title)}</h2>${btn("return", "Resume at " + formatTime(l.positions[returnEp.id] ?? 0), { id: returnEp.id, style: "inline" })}</div>`
+      ? `<div class="return">
+          <button type="button" data-action="detail" data-id="${esc(returnEp.id)}" class="returnTitle" aria-label="Open ${esc(returnEp.title)}">
+            <span id="return-${side ? "aside" : "main"}">${esc(returnEp.title)}</span>${icon("next")}
+          </button>
+          <button type="button" data-action="return" data-id="${esc(returnEp.id)}" class="inline" aria-describedby="return-${side ? "aside" : "main"}">${icon("play")}Resume at ${formatTime(l.positions[returnEp.id] ?? 0)}</button>
+        </div>`
       : "") +
     l.queue
       .flatMap((id, i) => {
@@ -248,6 +258,10 @@ export function queueView(state: ScreenState, side = false) {
       ? empty(
           "Your queue is empty. Open an episode and choose Play next or Add last.",
         )
+      : "") +
+    (!side && remaining ? `<p class="sub queueTime">${durationLabel(remaining)} left in queue</p>` : "") +
+    (!side && state.route.editingQueue && l.queue.length > 2
+      ? btn("finish-queue", "Done editing")
       : "") +
     (side ? "" : "</div>")
   );

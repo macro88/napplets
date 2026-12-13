@@ -572,6 +572,11 @@ async function readExtra(e: Episode, kind: "transcript" | "chapters") {
 async function handle(action: string, id: string) {
   const ep = find(id);
   switch (action) {
+    case "finish-queue":
+      route.editingQueue = false;
+      render();
+      root.querySelector<HTMLButtonElement>('[data-main] [data-action="edit-queue"]')?.focus();
+      return;
     case "edit-queue":
       route.editingQueue = !route.editingQueue;
       render();

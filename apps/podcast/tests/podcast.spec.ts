@@ -944,6 +944,9 @@ test("sampling twice preserves both the original return and the intermediate res
   });
   await button("Open queue").click();
   await expect(button("Resume at 1:21")).toBeVisible();
+  await expect(button("Resume at 1:21")).toHaveAccessibleDescription(A);
+  await f.locator(".queueList .returnTitle").click();
+  await expect(f.getByRole("heading", { name: A, exact: true })).toBeVisible();
 });
 
 test("collapsed search shows matches before the spaced query settles and keeps their titles and order", async ({ page }) => {

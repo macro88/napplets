@@ -35,13 +35,31 @@
 }
 .queueList .return {
   margin-block: 4px;
-  padding: 6px 10px;
+  padding: 0 8px;
   overflow-wrap: anywhere;
 }
-.queueList .return h2 {
-  margin-block: 2px;
-  font-size: 1em;
+/* The full title remains available to assistive technology and opens details. */
+.returnTitle, .return .inline {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  justify-content: start;
+  line-height: 1.2;
+  padding: 0;
+  gap: 5px;
+  border: none;
 }
+.returnTitle span {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.return .inline { font-size: .94em; }
+.queueTime { margin-block: 10px; }
+.queueList [data-action="finish-queue"] { width: 100%; }
 
 /* Give the title the space left by the player link, even at maximum text. */
 .queueList .queueCurrent {

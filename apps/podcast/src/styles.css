@@ -413,13 +413,9 @@ nav [aria-current] {
   border-inline-start: 3px solid var(--accent);
   background: var(--tint);
 }
-.return strong,
 .cue,
 .inline {
   color: var(--accent);
-}
-.return h2 {
-  margin: 0.42rem 0;
 }
 .inline {
   min-height: 32px;
@@ -846,8 +842,10 @@ textarea {
     margin-block: 4px;
   }
   .trackInfo + .playerState { margin-block: 4px; }
-  .queueList .return h2 {
-    font: 600 1em/1.18 system-ui, sans-serif;
-    overflow-wrap: anywhere;
+  .trackInfo ~ [data-action="controls"] {
+    font-size: .86em;
+    font-weight: 400;
+    line-height: 1.18;
+    border: none;
   }
 }
