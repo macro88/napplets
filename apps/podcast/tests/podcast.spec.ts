@@ -791,3 +791,26 @@ test("removing a bookmark leaves focus on a safe action", async ({ page }) => {
   await expect(button("Remove bookmark")).toHaveCount(1);
   await expect(f.locator('[data-main] [data-action="moment"]')).toBeFocused();
 });
+
+test("retiring before a delayed final save refreshes both the stopped clock and Home", async ({ page }) => {
+  const f = await open(page, controlled);
+  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  const body = f.locator("body");
+  await body.evaluate(() => window.tick(22));
+  const clock = f.locator("[data-main] [data-position]");
+  await expect(clock).toHaveText("0:22");
+  await body.evaluate(() => {
+    const store = window.napplet.storage, write = store.setItem.bind(store);
+    store.setItem = async (...args) => {
+      await new Promise(resolve => { window.releaseWrite = resolve; });
+      return write(...args);
+    };
+    window.tick(1801.481);
+    window.retire("error");
+  });
+  await expect(f.getByText("Playback stopped. Resume to reconnect.")).toBeVisible();
+  await body.evaluate(() => window.releaseWrite());
+  await expect(clock).toHaveText("30:01");
+  await f.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(f.getByRole("button", { name: "Resume at 30:01" })).toBeVisible();
+});

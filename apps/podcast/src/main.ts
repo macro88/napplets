@@ -128,6 +128,7 @@ function playerUpdate() {
   const signature = [
     player.status,
     player.connected,
+    player.connected ? "" : where(),
     player.restoringPosition,
     player.pendingMoment,
     player.actions.join(),

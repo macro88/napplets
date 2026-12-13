@@ -252,7 +252,11 @@ export class Player {
     this.lastQueued = pos;
     this.lastTick = Date.now();
     const session = this.id;
-    void this.lib.saveProgress(id, pos).catch(() => {
+    void this.lib.saveProgress(id, pos).then(() => {
+      // The host can retire the session before the final save resolves.
+      // Once detached, the player and Home both read the durable position.
+      if (this.alive && !this.connected && this.lib.data.current === id) this.update();
+    }, () => {
       if (session === this.id && this.lastQueued === pos) this.lastQueued = -1;
       if (this.alive && this.lib.data.current === id)
         this.notify("Could not save your listening position.");
