@@ -383,8 +383,8 @@ nav [aria-current] {
 }
 .mini .rowTitle {
   flex: 1;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 48px;
+  min-height: 48px;
   display: block;
   white-space: nowrap;
   overflow: hidden;
