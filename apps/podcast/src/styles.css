@@ -763,3 +763,22 @@ input:not([type="range"]):not([type="checkbox"]) {
     }
   }
 }
+
+.passage mark {
+  background: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  color: var(--ink);
+  font-weight: 700;
+}
+.showResult::after {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  flex: none;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+  margin-inline: auto 0.6em;
+}
+.showResult + button:not(.showResult) {
+  margin-top: 1.2rem;
+}

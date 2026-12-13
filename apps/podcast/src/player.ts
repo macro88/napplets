@@ -15,6 +15,7 @@ import { LibraryStore } from "./library.ts";
 type Mode = "discover" | "queue" | "next";
 export class Player {
   status = "";
+  private retryPoint?: { id: string; time: number };
   position = 0;
   duration = 0;
   actions: MediaAction[] = [];
@@ -62,7 +63,8 @@ export class Player {
     const old = this.episode,
       oldTime = this.position;
     const saveOld = old && this.id && this.pendingSeek === undefined;
-    const startAt = from ?? this.lib.data.positions[ep.id] ?? 0;
+    const startAt = from ?? (this.retryPoint?.id === ep.id ? this.retryPoint.time : undefined)
+      ?? this.lib.data.positions[ep.id] ?? 0;
     let opened: string | undefined;
     await this.lib.change(
       (l) => {
@@ -111,6 +113,7 @@ export class Player {
       return;
     }
     this.detach(true);
+    this.retryPoint = undefined;
     this.id = session;
     this.episode = ep.id;
     this.status = "Awaiting player";
@@ -225,9 +228,13 @@ export class Player {
           return;
         }
         this.checkpoint();
+        // End reasons can include cancellation or a lost source. Only state
+        // what the guest observed, without guessing about network errors.
+        if (!hadPlayback) this.retryPoint = { id: ep.id, time: startAt };
         this.detach(false);
-        this.status = "Stopped";
+        this.status = hadPlayback ? "Stopped" : "Not started";
         this.update();
+        if (!hadPlayback) this.notify("Playback didn’t start. Try again or choose another episode.");
       }),
     );
     this.update();

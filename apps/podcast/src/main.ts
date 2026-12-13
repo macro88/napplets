@@ -12,7 +12,6 @@ import {
 } from "@napplet/sdk";
 import { runtimeHasDomain } from "./domain-availability.ts";
 import {
-  FeedUrlError,
   formatTime,
   https,
   nostrEpisodes,
@@ -70,7 +69,8 @@ let noticeKind: "bookmark" | undefined;
 // Keep the live region mounted across renders. Its visible copy takes up
 // space above the mini-player so messages never cover playback controls.
 function visibleNotice() {
-  return route.view === "share" && noticeKind === "bookmark"
+  return (route.view === "share" && noticeKind === "bookmark") ||
+    (route.view === "player" && player.status === "Not started" && notice.textContent?.startsWith("Playback didn’t start"))
     ? ""
     : (notice.textContent ?? "");
 }
@@ -459,9 +459,19 @@ async function importFeed() {
   const field = root.querySelector<HTMLTextAreaElement>("#feedXML")!;
   const origin = root.querySelector<HTMLInputElement>("#importURL")!;
   const raw = field.value.trim();
+  const showProblem = (message: string) => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    route.importProblem = message;
+    render();
+    const problem = root.querySelector<HTMLElement>("#importProblem");
+    if (problem) {
+      problem.tabIndex = -1;
+      problem.focus({ preventScroll: true });
+      problem.scrollIntoView({ block: "center" });
+    }
+  };
   if (!raw) {
-    field.focus();
-    say("Paste RSS or Atom XML to import a feed.");
+    showProblem("Paste RSS or Atom XML to import a feed.");
     return;
   }
   let parsed;
@@ -469,16 +479,14 @@ async function importFeed() {
     parsed = parseFeed(raw, route.id?.slice(7) ?? origin.value.trim(), true);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Check the pasted feed.";
-    if (!origin.readOnly && error instanceof FeedUrlError) origin.focus();
-    else field.focus();
-    say(message);
+    showProblem(message);
     return;
   }
   const owner = route;
   try {
     await lib.refreshEpisodes(parsed);
   } catch {
-    say("Could not save the imported episodes. Check your library space and try again.");
+    if (route === owner && !disposed) showProblem("Could not save the imported episodes. Check your library space and try again.");
     return;
   }
   for (const [id, e] of catalog)
@@ -793,8 +801,10 @@ async function handle(action: string, id: string) {
       }
       return;
     }
+    case "share-bookmark":
     case "share": {
-      const e = current();
+      const bookmark = action === "share-bookmark" ? lib.data.bookmarks[Number(id)] : undefined;
+      const e = action === "share" ? current() : find(bookmark?.id);
       if (!e) return;
       const ref = shareRef(e);
       if (!ref) {
@@ -805,7 +815,7 @@ async function handle(action: string, id: string) {
         say("This shell has not granted public posting.");
         return;
       }
-      const time = momentTime();
+      const time = bookmark?.time ?? momentTime();
       draft = {
         ep: e,
         time,
@@ -896,6 +906,10 @@ root.addEventListener("keydown", (e) => {
 });
 root.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id === "feedXML" || el.id === "importURL") {
+    route.importProblem = undefined;
+    document.getElementById("importProblem")?.remove();
+  }
   if (el.id === "showTerm") {
     showTerm = el.value;
     searchRequest++;

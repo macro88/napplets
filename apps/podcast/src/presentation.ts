@@ -70,13 +70,13 @@ export const heading = (label: string, extra = "", back = false) =>
   `<header>${back ? button("back", "Back", { icon: "back", style: "quiet" }) : ""}<h1>${escape(label)}</h1>${extra}</header>`;
 export const empty = (msg: string) => `<p class="empty">${escape(msg)}</p>`;
 export function mini(ep: Episode, status: string, t: number) {
-  return `<div class="mini">${button("player", "Open player for " + ep.title, { text: ep.title, style: "rowTitle" })}<span class="time" data-position>${formatTime(t)}</span>${button("toggle", status === "Playing" ? "Pause" : "Resume", { icon: status === "Playing" ? "pause" : "play", style: "circle" })}</div>`;
+  return `<div class="mini">${button("player", "Open player for " + ep.title, { text: ep.title, style: "rowTitle" })}<span class="time" data-position>${formatTime(t)}</span>${button("toggle", status === "Playing" ? "Pause" : status === "Not started" ? "Try again" : "Resume", { icon: status === "Playing" ? "pause" : "play", style: "circle" })}</div>`;
 }
 
 // Parse in a detached template. Only Podcast's inert display elements and
 // control attributes can be mounted. Artwork enters separately through RESOURCE.
 const displayElements = new Set(
-  "article aside button div h1 h2 h3 header input textarea label nav p path progress section span strong svg".split(
+  "article aside button div h1 h2 h3 header input textarea label mark nav p path progress section span strong svg".split(
     " ",
   ),
 );
