@@ -460,13 +460,13 @@ export function content(state: ScreenState) {
               { style: "primary" },
             ) +
             "<h3>Episodes</h3>" +
+            feed.episodes.map((e) => row(e, undefined, episodeNote(state,e))).join("") +
             (feed.loading
               ? '<p class="empty">Loading episodes… <progress aria-label="Loading episodes"></progress></p>'
               : feed.message
                 ? `<p aria-live="polite">${esc(feed.message)}</p>` +
                   btn("open-show", "Retry episodes", { id: feed.id })
                 : "") +
-            feed.episodes.map((e) => row(e, undefined, episodeNote(state,e))).join("") +
             (!feed.loading && !feed.message && !feed.episodes.length
               ? empty("This show has no playable episodes.")
               : "")

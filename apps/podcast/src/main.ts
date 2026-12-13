@@ -389,10 +389,12 @@ async function loadShowEpisodes(show: Show, owner: Route) {
     for (const e of items) {
       e.show = show.title;
       e.relayHint ??= cached.get(e.id)?.relayHint;
-      cached.delete(e.id);
+      // Relay results arrive while an existing row can be under a finger.
+      // Append new IDs and keep visible labels stable for this visit.
+      if (!cached.has(e.id)) cached.set(e.id, e);
       catalog.set(e.id, e);
     }
-    show.episodes = [...items, ...cached.values()];
+    show.episodes = [...cached.values()];
     return items.length;
   };
   let incomplete = false;
