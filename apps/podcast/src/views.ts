@@ -96,6 +96,35 @@ function episodeNote(state: ScreenState, ep: Episode) {
     at >= 0 && "Queued #" + (at + 1), saved && "Bookmark saved",
     (saved || at >= 0) && "Streaming only"].filter(Boolean).join(" · ");
 }
+function searchView(state: ScreenState) {
+  const { showTerm, searchStatus, showMatches, recent } = state;
+  const term = showTerm.trim().toLowerCase();
+  const results = Array.from(showMatches, ([id, title], index) => {
+    const known = recent.find(e => e.showId === id);
+    const art = cover({ show: title, image: known?.image });
+    const followed = state.lib.data.followed[id];
+    return `<button type="button" class="showResult" data-action="open-show" data-id="${esc(id)}" aria-label="${esc(title)}" aria-describedby="result-${index}">
+      ${art}<span class="resultName">${esc(title)}<span class="sub" id="result-${index}">${followed ? "Following" : "Nostr"} · View episodes</span></span>${icon("next")}
+    </button>`;
+  });
+  const local = recent.filter(e => !term || e.title.toLowerCase().includes(term)).slice(0, 6);
+  const more = !results.length && local.length && !searchStatus
+    ? `<section class="searchRecent"><h2>${term ? "Matching episodes" : "Recent episodes"}</h2>` +
+      local.map(e => row(e, undefined, episodeNote(state, e))).join("") + "</section>"
+    : "";
+  return heading("Search shows", "", true) +
+    `<search class="showLookup">
+      <label class="sr" for="showTerm">Show name</label>
+      <input type="search" id="showTerm" value="${esc(showTerm)}" maxlength="100" placeholder="Show name" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+      ${btn("submit-search", "Search shows", { style: "primary", icon: "search" })}
+    </search>
+    <p class="searchMessage" aria-live="polite">${esc(searchStatus)}</p>` +
+    results.join("") +
+    (!searchStatus && !results.length && term ? '<p class="searchHint sub">Press Search to find shows on Nostr.</p>' : "") +
+    `<button type="button" class="openMoment" data-action="open-moment">${icon("clock")}<span>Open shared moment</span>${icon("next")}</button>` +
+    more;
+}
+
 function home(state: ScreenState) {
   const { current, recent, catalogStatus, where, initialized, player } = state;
   const ep = current();
@@ -115,7 +144,7 @@ function home(state: ScreenState) {
     heading(
       playing ? "Now playing" : ep ? "Continue listening" : "Recent on Nostr",
       '<span class="homeAdd">' +
-        btn("show-search", "Search", { text: "Search" }) +
+        btn("show-search", "Search", { icon: "search", text: "Search" }) +
         btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" }) +
         "</span>",
     ) +
@@ -141,22 +170,38 @@ export function queueView(state: ScreenState, side = false) {
   const l = lib.data,
     ep = current(),
     returnEp = find(l.returning);
+  const queueRow = (e: Episode, controls: string, index?: number) => {
+    if (side) return row(e, controls, episodeNote(state, e));
+    const noteId = index === undefined ? "queue-current" : "queue-item-" + index;
+    const note = [
+      index === undefined ? "Current episode" : "Queued #" + (index + 1),
+      e.show,
+      e.duration && durationLabel(e.duration),
+      l.bookmarks.some((mark) => mark.id === e.id) && "Bookmark saved",
+    ].filter(Boolean).join(" · ");
+    return `<div class="episodeRow ${index === undefined ? "queueCurrent" : "queueItem"}">
+      <button type="button" data-action="detail" data-id="${esc(e.id)}" class="rowTitle" aria-label="Open ${esc(e.title)}" aria-describedby="${noteId}">
+        <span>${esc(e.title)}</span>
+        <span class="sub" id="${noteId}">${esc(note)}</span>
+      </button>
+      <div class="rowActions">${controls}</div>
+    </div>`;
+  };
   return (
-    (side ? "<h2>Up next</h2>" : heading("Queue")) +
+    (side ? "<h2>Up next</h2>" : '<div class="queueList">' +
+      heading("Queue", l.queue.length ? '<span class="sub">Streaming only</span>' : "")) +
     (!side && ep
-      ? "<h3>Current episode</h3>" +
-        row(ep, btn("player", "Open player", { icon: "next", style: "quiet" }))
+      ? queueRow(ep, btn("player", "Open player", { icon: "next", style: "quiet" }))
       : "") +
     (returnEp
       ? `<div class="return"><strong>Returns to</strong><h2>${esc(returnEp.title)}</h2>${btn("return", "Resume at " + formatTime(l.positions[returnEp.id] ?? 0), { id: returnEp.id, style: "inline" })}</div>`
       : "") +
-    (!side && l.queue.length ? "<h3>Then, in your queue</h3>" : "") +
     l.queue
       .flatMap((id, i) => {
         const e = find(id);
         return e
           ? [
-              row(
+              queueRow(
                 e,
                 side
                   ? btn("queued", "Play " + e.title, {
@@ -188,7 +233,7 @@ export function queueView(state: ScreenState, side = false) {
                         style: "quiet",
                       }),
                     ),
-                episodeNote(state, e),
+                i,
               ),
             ]
           : [];
@@ -198,7 +243,8 @@ export function queueView(state: ScreenState, side = false) {
       ? empty(
           "Your queue is empty. Open an episode and choose Play next or Add last.",
         )
-      : "")
+      : "") +
+    (side ? "" : "</div>")
   );
 }
 function collection(state: ScreenState) {
@@ -393,16 +439,7 @@ export function content(state: ScreenState) {
     case "shared-moment":
       return e ? episode(state, e) : sharedMomentForm(route.moment !== undefined);
     case "show-search":
-      return (
-        heading("Search shows", "", true) +
-        `<div class="feedForm"><label for="showTerm">Show name</label><input type="search" maxlength="100" id="showTerm" value="${esc(state.showTerm)}">${btn("submit-search", "Search shows", { style: "primary" })}</div><p aria-live="polite">${esc(state.searchStatus)}</p>` +
-        [...state.showMatches]
-          .map(([id, title]) =>
-            btn("open-show", title, { id, text: title, style: "listLink showResult" }),
-          )
-          .join("") +
-        btn("open-moment", "Open shared moment")
-      );
+      return searchView(state);
     case "home":
       return home(state);
     case "queue":

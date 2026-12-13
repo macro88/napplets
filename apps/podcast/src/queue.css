@@ -1,0 +1,50 @@
+.queueList header {
+  min-height: 0;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+.queueList header h1 {
+  flex-basis: max-content;
+}
+.queueList .episodeRow {
+  padding-block: 4px;
+  gap: 4px;
+  min-height: 0;
+}
+.queueList .queueItem {
+  grid-template-columns: minmax(0, 1fr);
+}
+.queueList .rowTitle {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+.queueList .rowTitle .sub {
+  font-weight: 400;
+  margin-top: 2px;
+}
+.queueList button[data-action] {
+  min-width: 48px;
+  min-height: 48px;
+}
+.queueList .queueCurrent {
+  flex-wrap: wrap;
+}
+.queueList .queueCurrent .rowTitle {
+  flex-basis: 10em;
+}
+.queueList .rowActions .actions:has([data-action="unqueue"]) {
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+}
+.queueList .return {
+  margin-block: 4px;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.queueList .return h2 {
+  margin-block: 2px;
+  font-size: 1em;
+}

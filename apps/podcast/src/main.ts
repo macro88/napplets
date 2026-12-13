@@ -44,6 +44,8 @@ import {
   type ShareDraft,
 } from "./views.ts";
 import "./styles.css";
+import "./queue.css";
+import "./discovery.css";
 
 const root = document.getElementById("app")!,
   notice = document.getElementById("notice")!;
@@ -154,6 +156,12 @@ const showSearchRelay = "wss://search.nos.today";
 const showMatches = new Map<string, string>();
 async function searchShows() {
   const term = showTerm.trim().toLowerCase();
+  const field = root.querySelector<HTMLInputElement>("#showTerm");
+  if (!term) field?.focus();
+  else if (field === document.activeElement)
+    root.querySelector<HTMLButtonElement>('[data-action="submit-search"]')?.focus({ preventScroll: true });
+  const panel = root.querySelector<HTMLElement>("[data-main]");
+  if (panel) panel.scrollTop = 0;
   const ticket = ++searchRequest;
   showMatches.clear();
   searchStatus = term ? "Searching Nostr…" : "Enter a show name.";
@@ -199,10 +207,10 @@ async function searchShows() {
     if (ticket !== searchRequest || disposed) return;
   }
   searchStatus = showMatches.size
-    ? "Select a publisher to see its episodes."
+    ? (showMatches.size === 1 ? "1 show" : showMatches.size + " shows")
     : incomplete
       ? "Results may be incomplete. Try searching again."
-      : "No matching publishers found.";
+      : "No shows found. Try a shorter name.";
   if (!disposed && ticket === searchRequest) render();
 }
 function viewState(): ScreenState {
@@ -362,7 +370,7 @@ function openNostrShow(id: string) {
     if (e.showId === id) cached.set(e.id, e);
   const show: Show = {
     id,
-    title: showMatches.get(id) || lib.data.followed[id] || "Nostr podcast",
+    title: showMatches.get(id) || lib.data.followed[id] || cached.values().next().value?.show || "Nostr podcast",
     episodes: [...cached.values()],
     loading: runtimeHasDomain("outbox"),
   };
@@ -912,14 +920,16 @@ root.addEventListener("click", (event) => {
       locked = false;
     });
 });
+let compositionEnd = -Infinity;
+root.addEventListener("compositionend", e => { compositionEnd = e.timeStamp; });
 root.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.target as Element).id === "feedURL") {
+  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 ||
+      Math.abs(e.timeStamp - compositionEnd) < 50) return;
+  const id = (e.target as Element).id;
+  if (id === "feedURL") {
     e.preventDefault();
     if (!feedLoading) void openFeed(feedUrl).catch((e) => say(e.message));
-  }
-});
-root.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.target as Element).id === "showTerm") {
+  } else if (id === "showTerm") {
     e.preventDefault();
     void searchShows();
   }
@@ -933,6 +943,9 @@ root.addEventListener("input", (e) => {
   if (el.id === "showTerm") {
     showTerm = el.value;
     searchRequest++;
+    showMatches.clear();
+    searchStatus = "";
+    render();
   }
   if (el.id === "feedURL") feedUrl = el.value;
   if (el.id === "findText") {

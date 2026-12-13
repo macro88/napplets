@@ -249,8 +249,9 @@ test("a mixed queue survives relaunch and can be reordered with the relay offlin
     .evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
   f = await open(page, controlled + ";delete window.napplet.outbox;", snapshot);
   await f.getByRole("button", { name: "Queue", exact: true }).click();
-  const list = f.locator("[data-main] .rowTitle");
+  const list = f.locator("[data-main] .queueList .rowTitle > span:first-child");
   await expect(list).toHaveText([C, "The last crossing"]);
+  await expect(f.getByRole("button", { name: "Open " + C })).toHaveAccessibleDescription(/Queued #1/);
   await f.getByRole("button", { name: "Move The last crossing up" }).click();
   await expect(list).toHaveText(["The last crossing", C]);
   await f
@@ -351,7 +352,7 @@ test("a queued RSS episode reopens with the refreshed audio and its saved positi
     snapshot,
   );
   await button("Queue").click();
-  await expect(f.locator("[data-main] .rowTitle")).toHaveText([
+  await expect(f.locator("[data-main] .queueList .rowTitle > span:first-child")).toHaveText([
     B,
     C,
     "The last crossing",
@@ -390,6 +391,13 @@ test.describe("on a touch screen", () => {
       expect(size.top && size.bottom).toBe(true);
     };
 
+    const search = button("Search");
+    const feed = f.locator(".homeAdd [data-action=feed]");
+    await checkTarget(search);
+    await checkTarget(feed);
+    const bounds = await Promise.all([search.boundingBox(), feed.boundingBox()]);
+    expect(bounds[0]!.y).toBeCloseTo(bounds[1]!.y, 0);
+    expect(bounds[0]!.height).toBeCloseTo(bounds[1]!.height, 0);
     await checkTarget(button(A));
     await checkTarget(button("Open " + C));
     await button("Open " + C).tap({ position: { x: 6, y: 44 } });
@@ -668,9 +676,18 @@ test("search the singular show name and play a publisher's audio note", async ({
     };`,
   );
   await f.getByRole("button", { name: "Search", exact: true }).click();
-  await f.getByLabel("Show name").fill("no solution");
+  const field = f.getByLabel("Show name");
+  const result = f.getByRole("button", { name: "No Solutions", exact: true });
+  await field.fill("no solution");
+  await expect(field).toBeFocused();
+  await field.press("Enter");
+  await expect(result).toBeVisible();
+  await expect(field).not.toBeFocused();
+  await field.fill("another show");
+  await expect(result).toHaveCount(0);
+  await field.fill("no solution");
   await f.getByRole("button", { name: "Search shows" }).click();
-  await f.getByRole("button", { name: "No Solutions", exact: true }).click();
+  await result.click();
   await f
     .getByRole("button", { name: "Open 30: Napplets w/ Sandwich" })
     .click();

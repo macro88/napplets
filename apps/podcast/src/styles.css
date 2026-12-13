@@ -555,7 +555,7 @@ input:not([type="range"]):not([type="checkbox"]) {
   }
 }
 @container (min-width:560px) {
-  .homeAdd,
+  .homeAdd [data-action="feed"],
   .homeFeed {
     display: none;
   }
@@ -770,20 +770,6 @@ input:not([type="range"]):not([type="checkbox"]) {
   color: var(--ink);
   font-weight: 700;
 }
-.showResult::after {
-  content: "";
-  width: 0.45em;
-  height: 0.45em;
-  flex: none;
-  border-top: 2px solid currentColor;
-  border-right: 2px solid currentColor;
-  transform: rotate(45deg);
-  margin-inline: auto 0.6em;
-}
-.showResult + button:not(.showResult) {
-  margin-top: 1.2rem;
-}
-
 .trackInfo {
   display: grid;
   grid-template-columns: clamp(48px, 18vw, 90px) minmax(0, 1fr);

@@ -46,7 +46,7 @@ export function button(
 ) {
   return `<button type="button" data-action="${action}" data-id="${escape(opts.id ?? "")}" aria-label="${escape(label)}" class="${opts.style ?? ""}" ${opts.disabled ? "disabled" : ""}>${opts.icon ? icon(opts.icon) : ""}${escape(opts.text ?? (opts.icon ? "" : label))}</button>`;
 }
-export function cover(ep: Episode, large = false) {
+export function cover(ep: Pick<Episode, "show" | "image">, large = false) {
   let n = 0;
   for (const c of ep.show) n = (n * 33 + c.charCodeAt(0)) >>> 0;
   return `<div aria-hidden="true" class="cover palette-${n % 4} ${large ? "large" : ""}" data-cover="${escape(ep.image ?? "")}"><span>${escape(
@@ -76,12 +76,12 @@ export function mini(ep: Episode, status: string, t: number) {
 // Parse in a detached template. Only Podcast's inert display elements and
 // control attributes can be mounted. Artwork enters separately through RESOURCE.
 const displayElements = new Set(
-  "article aside button div h1 h2 h3 header input textarea label mark nav p path progress section span strong svg".split(
+  "search article aside button div h1 h2 h3 header input textarea label mark nav p path progress section span strong svg".split(
     " ",
   ),
 );
 const displayAttributes = new Set(
-  "aria-describedby rows spellcheck autocorrect autocapitalize readonly aria-current aria-hidden aria-label aria-live maxlength autocomplete checked class d data-action data-cover data-id data-main data-position data-route disabled for id max min required step type value viewBox".split(
+  "placeholder enterkeyhint aria-describedby rows spellcheck autocorrect autocapitalize readonly aria-current aria-hidden aria-label aria-live maxlength autocomplete checked class d data-action data-cover data-id data-main data-position data-route disabled for id max min required step type value viewBox".split(
     " ",
   ),
 );
