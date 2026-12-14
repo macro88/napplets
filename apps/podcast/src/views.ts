@@ -506,7 +506,8 @@ export function content(state: ScreenState) {
           (pending.length && !player.downloading ? "<p>Incomplete downloads need your approval to retry.</p>" : "") +
           (pending.length ? "<h2>Pending</h2>" + rows(pending, false) : "") +
           (saved.length ? "<h2>Saved offline</h2>" + rows(saved, true) :
-            empty("Choose Download on an episode to save it here. Keep Podcast open while saving."));
+            empty(player.independentSaves ? "Choose Download on an episode to save it here." :
+              "Choose Download on an episode to save it here. Keep Podcast open while saving."));
       }
       return (
         heading("Downloads", "", true) +

@@ -1291,3 +1291,123 @@ test("a cumulative queue receipt cannot write the next position to the interrupt
   expect(after.positions[before.current]).toBeUndefined();
   expect(after.positions[before.returning]).toBeUndefined();
 });
+
+const independentHost = previewHost + `
+  const independent = window.napplet.media.experimentalListening;
+  independent.independentSaveVersion = 1;
+  window.downloadQueries = [];
+  independent.saveStatus = async revision => {
+    window.downloadQueries.push(["status", revision]);
+    if (window.failDownloadStatus) throw Error("Status was not checked");
+    return window.downloadReceipt ?? null;
+  };
+  independent.cancelSave = async revision => {
+    window.downloadQueries.push(["cancel", revision]);
+    if (window.failDownloadCancel) throw Error("Could not confirm cancellation");
+    return window.downloadReceipt ? {...window.downloadReceipt, state:"cancelled"} : null;
+  };
+`;
+
+test("a reopened independent save reconciles the reviewed files without requesting them again", async ({page}) => {
+  let f = await open(page, independentHost);
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const body = () => f.locator("body");
+  const saved = async () => JSON.parse(await body().evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
+  await button("Open " + B).click();
+  await button("Add last").click();
+  await button("Download").click();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  const first = await saved();
+  const revision = first.downloadReview.revision;
+  expect(await body().evaluate(() => window.opens.at(-1).experimentalPlan)).toMatchObject({
+    mode:"save", revision, independent:true,
+  });
+  f = await open(page, independentHost + `window.downloadReceipt=${JSON.stringify({revision, state:"completed", completed:1, index:0})};`, JSON.stringify(first));
+  await button("Library").click();
+  await button("Downloads").click();
+  await expect(f.getByText("Saved offline", {exact:true}).first()).toBeVisible();
+  await expect(button("Remove offline audio")).toBeEnabled();
+  const after = await saved();
+  expect(after.offline).toEqual(first.queue);
+  expect(after.queue).toEqual(first.queue);
+  expect(after.downloadReview).toBeUndefined();
+  expect(await body().evaluate(() => window.opens)).toEqual([]);
+});
+
+test("uncertain status and cancel preserve the reviewed job until a Wi-Fi opt-out is confirmed", async ({page}) => {
+  let f = await open(page, independentHost);
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const body = () => f.locator("body");
+  const saved = async () => JSON.parse(await body().evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
+  for (const title of [B,C]) {
+    await button("Home").click();
+    await button("Open " + title).click();
+    await button("Add last").click();
+  }
+  await button("Library").click();
+  await button("Downloads").click();
+  await f.getByRole("checkbox").check();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  const first = await saved();
+  const revision = first.downloadReview.revision;
+  const partial = {revision, state:"working", completed:1, index:1};
+  f = await open(page, independentHost + `window.failDownloadStatus=true;window.downloadReceipt=${JSON.stringify(partial)};`, JSON.stringify(first));
+  await button("Library").click();
+  await button("Downloads").click();
+  await expect(button("Retry on Wi-Fi").first()).toBeEnabled();
+  await button("Retry on Wi-Fi").first().click();
+  expect((await saved()).downloadReview.revision).toBe(revision);
+  expect(await body().evaluate(() => window.opens)).toEqual([]);
+  await body().evaluate(() => { (window as any).failDownloadStatus = false; (window as any).failDownloadCancel = true; });
+  await expect(f.getByText("Saving " + C, {exact:true})).toBeVisible({timeout:5000});
+  const wifi = f.getByRole("checkbox");
+  await wifi.click();
+  await expect(wifi).toBeChecked();
+  expect((await saved()).downloadReview.revision).toBe(revision);
+  await body().evaluate(() => { (window as any).failDownloadCancel = false; });
+  await wifi.click();
+  await expect(wifi).not.toBeChecked();
+  await expect(button("Cancel download")).toHaveCount(0);
+  const after = await saved();
+  expect(after.downloadReview).toBeUndefined();
+  expect(after.offline).toEqual(first.queue.slice(0,1));
+  expect(after.pendingDownloads).toEqual([]);
+  expect(after.queue).toEqual(first.queue);
+  expect(after.wifi).toBe(false);
+  expect(await body().evaluate(() => window.opens)).toEqual([]);
+});
+
+for (const colorScheme of ["light", "dark"] as const) test("small phone and enlarged text keep transcript, playback and queue controls reachable in " + colorScheme, async ({page}) => {
+  await page.setViewportSize({width:320,height:560});
+  await page.emulateMedia({colorScheme});
+  const f = await open(page, controlled + ';document.documentElement.style.fontSize = "200%";');
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const fit = async () => {
+    const geometry = await f.locator("[data-main]").evaluate(el => ({
+      main:el.scrollWidth - el.clientWidth, body:document.body.scrollWidth - innerWidth,
+    }));
+    expect(geometry.main).toBeLessThanOrEqual(1);
+    expect(geometry.body).toBeLessThanOrEqual(1);
+  };
+  await fit();
+  await button("Add RSS feed").click();
+  await f.getByLabel("Public feed URL").fill("https://fieldnotes.example/feed.xml");
+  await button("Preview feed").click();
+  await button("Open The last crossing").click();
+  await expect(button("Transcript")).toBeEnabled();
+  await button("Transcript").click();
+  await f.getByLabel("Find a phrase").fill("higher");
+  await expect(f.getByText("A higher horn answers the first.")).toBeVisible();
+  await fit();
+  await button("Play from 0:08").click();
+  await expect(button("Pause").first()).toBeVisible();
+  await button("Pause").first().click();
+  await fit();
+  await button("Home").click();
+  await button("Open " + B).click();
+  await button("Add last").click();
+  await button("Queue").click();
+  await button("Edit").click();
+  await expect(button("Remove " + B)).toBeEnabled();
+  await fit();
+});

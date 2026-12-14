@@ -821,9 +821,12 @@ async function handle(action: string, id: string) {
       return;
     }
     case "bookmarks":
-    case "downloads":
     case "controls":
       go(action);
+      return;
+    case "downloads":
+      go(action);
+      await player.recoverDownload();
       return;
     case "rate":
       await player.setSpeed(Number(id));
@@ -1017,13 +1020,13 @@ root.addEventListener("change", (e) => {
   if (el.id === "scrub") player.seek(Number(el.value));
   if (el.id === "wifi") {
     const enabled = el.checked;
-    void lib
-      .change((l) => {
+    const cancel = enabled ? Promise.resolve() : player.cancelWifi();
+    void cancel
+      .then(() => lib.change((l) => {
         l.wifi = enabled;
         if (!enabled) l.pendingDownloads = l.pendingDownloads?.filter(id => !l.pendingWifi?.includes(id));
-      })
+      }))
       .then(async () => {
-        if (!enabled) player.cancelWifi();
         say("Download preference saved.");
         if (enabled && player.preview && !player.connected) await saveQueue();
       })
@@ -1072,6 +1075,7 @@ async function init() {
     await loadTranscripts().catch(() => say("Saved transcripts could not be opened."));
     initialized = true;
     render();
+    void player.recoverDownload().catch(() => say("Could not check download progress."));
     void refresh();
   } catch {
     initFailure =
@@ -1115,6 +1119,7 @@ if (runtimeHasDomain("keys"))
   }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) player.checkpoint();
+  else if (initialized) void player.recoverDownload().catch(() => say("Could not check download progress."));
 });
 window.addEventListener(
   "pagehide",

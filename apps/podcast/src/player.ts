@@ -10,9 +10,9 @@ import {
   type Subscription,
 } from "@napplet/sdk";
 import type { Episode } from "./catalog.ts";
-import { LibraryStore, rememberCopy } from "./library.ts";
+import { LibraryStore, markCurrentCopy, reconcileDownload, reviewedEpisode } from "./library.ts";
 
-import { advancePlan, plan, preview, sequence, type Snapshot } from "./listening.ts";
+import { advancePlan, plan, preview, sequence, type DownloadStatus, type Snapshot } from "./listening.ts";
 
 type Mode = "discover" | "queue" | "next";
 export class Player {
@@ -23,6 +23,9 @@ export class Player {
   private transfer = "";
   private activeDownloads: string[] = [];
   private wifiTransfer = false;
+  private independentTransfer = false;
+  private detachedDownload = false;
+  private checkDownloadTimer = 0;
   private transferSubs: {close():void}[] = [];
   private retryPoint?: { id: string; time: number };
   position = 0;
@@ -376,7 +379,7 @@ export class Player {
   }
   invalidateQueue() {
     if (this.id) this.preview?.cancelNext(this.id);
-    if (this.transfer) this.cancelDownload();
+    if (this.transfer && !this.independentTransfer) this.endTransfer(true);
   }
   async setSpeed(rate: number) {
     const ep = this.lib.data.episodes[this.episode];
@@ -388,38 +391,94 @@ export class Player {
     if (this.listening?.ready) this.preview?.setSleep(this.id, mode);
   }
   private markSaved(ep: Episode, saved: boolean) {
-    return this.lib.change(l => {
-      if (l.episodes[ep.id]?.audio !== ep.audio) {
-        if (saved) rememberCopy(l, ep);
-        else l.previousCopies = l.previousCopies?.filter(item => item.audio !== ep.audio);
-        return;
-      }
-      l.previousCopies = l.previousCopies?.filter(item => item.audio !== ep.audio);
-      const copies = new Set(l.offline);
-      if (saved) { copies.add(ep.id); l.episodes[ep.id] = ep; }
-      else copies.delete(ep.id);
-      l.offline = [...copies];
-      l.pendingDownloads = l.pendingDownloads?.filter(id => id !== ep.id);
-    }).then(() => this.update(), () => this.notify("Could not save download status."));
+    return this.lib.change(l => markCurrentCopy(l, ep, saved))
+      .then(() => this.update(), () => this.notify("Could not save download status."));
   }
-  get downloading() { return !!this.transfer; }
-  async cancelPending() {
-    const ids = this.activeDownloads;
-    this.cancelDownload();
+  get independentSaves() {
+    return this.preview?.independentSaveVersion === 1 && !!this.preview.saveStatus && !!this.preview.cancelSave;
+  }
+  get downloading() { return !!this.transfer || this.detachedDownload; }
+  private async applyDownloadStatus(status: DownloadStatus) {
+    const review = this.lib.data.downloadReview;
+    if (!review || status.revision !== review.revision) return;
+    if (!["working", "interrupted", "completed", "cancelled"].includes(status.state))
+      throw Error("Could not check download progress.");
+    const terminal = status.state !== "working";
+    const validCount = Number.isInteger(status.completed) && status.completed >= 0 && status.completed <= review.items.length;
+    const item = Number.isInteger(status.index) && status.index >= 0 && review.items[status.index];
+    if (!terminal && (!validCount || !item)) throw Error("Could not check download progress.");
+    const completed = validCount ? status.completed : review.completed;
+    await this.lib.change(l => reconcileDownload(l, status.revision, completed, terminal));
+    if (!this.alive || this.lib.data.downloadReview && this.lib.data.downloadReview.revision !== review.revision) return;
+    this.detachedDownload = !this.transfer && status.state === "working" && this.lib.data.downloadReview?.revision === review.revision;
+    this.downloadStatus = status.state === "working" && item ? "Saving " + item.title :
+      status.state === "completed" && validCount && completed === review.items.length ? "Saved offline" :
+      status.state === "cancelled" ? "Download cancelled" : "Download interrupted. Retry when ready.";
+    this.update();
+  }
+  recoverDownload() {
+    return this.enqueue(() => this.checkDownload());
+  }
+  private async checkDownload() {
+    window.clearTimeout(this.checkDownloadTimer);
+    const review = this.lib.data.downloadReview;
+    if (!this.alive || this.transfer || !review || !this.independentSaves) return;
+    let checked = false;
+    try {
+      const status = await this.preview!.saveStatus!(review.revision);
+      if (!this.alive || this.transfer || this.lib.data.downloadReview?.revision !== review.revision) return;
+      if (status) await this.applyDownloadStatus(status);
+      else if (this.detachedDownload) {
+        this.detachedDownload = false;
+        this.downloadStatus = "Download interrupted. Retry when ready.";
+        this.update();
+      }
+      checked = true;
+    } finally {
+      if (this.alive && (this.detachedDownload || !checked) && !document.hidden) this.checkDownloadTimer = window.setTimeout(() => {
+        void this.recoverDownload().catch(() => this.notify("Could not check download progress."));
+      }, 2000);
+    }
+  }
+  private async cancelReviewedDownload(wifiOnly: boolean) {
+    const review = this.lib.data.downloadReview;
+    if (!review || wifiOnly && review.mode !== "wifi" || !this.independentSaves) return [];
+    const status = await this.preview!.cancelSave!(review.revision);
+    if (status && (status.revision !== review.revision || status.state === "working"))
+      throw Error("Could not confirm cancellation. See Offline audio on Hypergolic Home.");
+    if (status) await this.applyDownloadStatus(status);
     await this.lib.change(l => {
-      l.pendingDownloads = l.pendingDownloads?.filter(id => !ids.includes(id));
+      if (l.downloadReview?.revision !== review.revision) return false;
+      delete l.downloadReview;
+    });
+    this.detachedDownload = false;
+    return review.items.filter(ep => this.lib.data.episodes[ep.id]?.audio === ep.audio).map(ep => ep.id);
+  }
+  cancelPending() {
+    return this.enqueue(async () => {
+      const ids = [...this.activeDownloads, ...await this.cancelReviewedDownload(false)];
+      this.endTransfer(true);
+      await this.lib.change(l => {
+        l.pendingDownloads = l.pendingDownloads?.filter(id => !ids.includes(id));
+      });
+      this.update();
     });
   }
   cancelWifi() {
-    if (this.wifiTransfer) this.cancelDownload();
+    return this.enqueue(async () => {
+      const reviewWasWifi = this.lib.data.downloadReview?.mode === "wifi";
+      await this.cancelReviewedDownload(true);
+      if (this.wifiTransfer || reviewWasWifi) this.endTransfer(true);
+    });
   }
-  cancelDownload() {
+  private endTransfer(destroy: boolean) {
     this.activeDownloads = [];
     this.wifiTransfer = false;
+    this.independentTransfer = false;
     const id = this.transfer;
     this.transfer = "";
     for (const sub of this.transferSubs.splice(0)) sub.close();
-    if (id) mediaDestroySession(id);
+    if (id && destroy) mediaDestroySession(id);
     this.downloadStatus = "";
   }
   download(entries: Episode[], mode: "save"|"wifi"|"remove") {
@@ -427,25 +486,38 @@ export class Player {
       const first = entries[0];
       const api = this.preview;
       if (!this.alive || !first || !api || this.transfer) return;
+      // Only a definite reply can release an earlier approval for a new review.
+      if (this.lib.data.downloadReview && this.independentSaves) await this.checkDownload();
+      if (this.downloading) return;
       if (this.id && this.status === "Playing") throw Error("Pause playback before downloading.");
       if (this.id) { this.checkpoint(); this.detach(true); }
       const list = entries.slice(0,4);
       if (mode === "save" && this.lib.data.pendingWifi?.includes(first.id)) mode = "wifi";
       if (mode === "wifi" && !this.lib.data.wifi) return;
       const request = plan(this.lib.data, list, mode);
-      const options = {owner:"shell" as const, source:{url:first.audio}, experimentalPlan:request,
+      const independent = this.independentSaves && (mode === "save" || mode === "wifi");
+      const options = {owner:"shell" as const, source:{url:first.audio},
+        experimentalPlan:{...request, ...(independent && {independent:true})},
         metadata:{mediaType:"audio" as const, title:first.title, artist:first.show}};
+      let id: string | undefined;
+      const open = async () => {
+        const result = await mediaCreateSession(options);
+        if (!result.sessionId || result.error) throw Error(result.error || "Could not request download.");
+        id = result.sessionId;
+      };
       if (mode !== "remove") await this.lib.change(l => {
         for (const e of list) l.episodes[e.id] = e;
         if (mode === "wifi") l.pendingWifi = [...new Set([...(l.pendingWifi ?? []), ...list.map(e => e.id)])];
         l.pendingDownloads = Array.from(new Set([...(l.pendingDownloads ?? []), ...list.map(e => e.id)]));
-      });
-      const result = await mediaCreateSession(options);
-      const id = result.sessionId;
-      if (!id || result.error) throw Error(result.error || "Could not request download.");
+        if (independent && mode !== "remove")
+          l.downloadReview = {revision:request.revision, mode, items:list.map(reviewedEpisode), completed:0};
+      }, independent ? open : undefined);
+      if (!independent) await open();
+      if (!id) return;
       if (!this.alive || (mode === "wifi" && !this.lib.data.wifi)) { mediaDestroySession(id); return; }
       this.transfer = id;
       this.wifiTransfer = mode === "wifi";
+      this.independentTransfer = independent;
       this.activeDownloads = mode === "remove" ? [] : list.map(e => e.id);
       this.downloadStatus = "Review in the shell";
       const done = new Set<number>();
@@ -456,10 +528,13 @@ export class Player {
         if (!item) return;
         this.downloadStatus = snapshot.waiting ? "Waiting for Wi-Fi" :
           item.title + (snapshot.download >= 0 ? " · " + snapshot.download + "%" : "");
-        // While suspended we receive only the last snapshot. Native saves
-        // run in order and advance only after installation succeeds.
+        // The last progress event covers all earlier items. They are already installed.
         const complete = mode === "remove" ? !snapshot.saved : snapshot.saved;
-        for (let i = 0; i < index + (complete ? 1 : 0); i++) {
+        const count = index + (complete ? 1 : 0);
+        if (independent) {
+          void this.lib.change(l => reconcileDownload(l, request.revision, count, false))
+            .then(() => this.update(), () => this.notify("Could not save download status."));
+        } else for (let i = 0; i < count; i++) {
           if (done.has(i)) continue;
           done.add(i);
           void this.markSaved(list[i]!, mode !== "remove");
@@ -467,12 +542,15 @@ export class Player {
         this.update();
       }), mediaOnEnded(id, event => {
         if (this.transfer !== id) return;
-        this.transfer = "";
-        this.cancelDownload();
-        this.downloadStatus = event.reason === "ended" && done.size === list.length
-          ? mode === "remove" ? "Offline audio removed" : "Saved offline"
-          : "Download interrupted. Retry when ready.";
-        this.update();
+        this.endTransfer(false);
+        if (independent) {
+          void this.recoverDownload().then(() => this.update(), () => this.notify("Could not check download progress."));
+        } else {
+          this.downloadStatus = event.reason === "ended" && done.size === list.length
+            ? mode === "remove" ? "Offline audio removed" : "Saved offline"
+            : "Download interrupted. Retry when ready.";
+          this.update();
+        }
       }));
       this.update();
     });
@@ -489,7 +567,8 @@ export class Player {
   }
   close() {
     this.alive = false;
-    this.cancelDownload();
+    window.clearTimeout(this.checkDownloadTimer);
+    this.endTransfer(!this.independentTransfer);
     this.checkpoint();
     this.detach(true);
   }

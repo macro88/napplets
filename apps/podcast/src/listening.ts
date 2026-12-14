@@ -5,8 +5,14 @@ export type Snapshot = {
   revision?: string; index?: number; ready: boolean; rate: number; sleep: string;
   saved: boolean; fast: boolean; download: number; waiting?: boolean;
 };
+export type DownloadStatus = {
+  revision: string; state: "working" | "interrupted" | "completed" | "cancelled"; completed: number; index: number;
+};
 type Preview = {
   planVersion: number;
+  independentSaveVersion?: number;
+  saveStatus?(revision: string): Promise<DownloadStatus | null>;
+  cancelSave?(revision: string): Promise<DownloadStatus | null>;
   feedBase?(url: string): Promise<string | null>;
   recover?(revision: string): Promise<{revision:string; index:number; position:number} | null>;
   cancelNext(id: string): void;

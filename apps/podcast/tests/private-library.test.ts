@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { storage } from "@napplet/sdk";
 import { shareRef, type Feed } from "../src/catalog.ts";
-import { retainImport, LibraryStore, lineUp } from "../src/library.ts";
+import { retainImport, LibraryStore, lineUp, initial, reconcileDownload, reviewedEpisode } from "../src/library.ts";
 import {
   loadTranscripts, localTranscript, savedTexts, storeTranscript,
 } from "../src/transcripts.ts";
@@ -97,4 +97,27 @@ test("a retried progress write cannot overtake a rewind or replace a durable sav
   const cold = new LibraryStore();
   await cold.load();
   assert.equal(cold.data.positions[episode.id], 1127);
+});
+
+test("a terminal save receipt can recover from a missing file without replacing rotated links", () => {
+  const lib = initial();
+  lib.episodes[episode.id] = episode;
+  const rotated = {...episode, id:"rotated", audio:"https://example.org/renewed.mp3"};
+  lib.episodes[rotated.id] = rotated;
+  lib.queue = [episode.id, rotated.id];
+  lib.offline = [episode.id];
+  lib.pendingDownloads = [rotated.id];
+  const revision = "d".repeat(32);
+  lib.downloadReview = {revision, mode:"wifi", completed:2, items:[
+    reviewedEpisode(episode), reviewedEpisode({...rotated, audio:episode.audio}),
+  ]};
+  assert.equal(reconcileDownload(lib, revision, 1, false), false);
+  assert.equal(reconcileDownload(lib, "e".repeat(32), 0, true), false);
+  reconcileDownload(lib, revision, 0, true);
+  assert.equal(lib.downloadReview, undefined);
+  assert.deepEqual(lib.queue, [episode.id, rotated.id]);
+  assert.deepEqual(lib.pendingDownloads, [rotated.id, episode.id]);
+  assert.deepEqual(lib.pendingWifi, [episode.id]);
+  assert.deepEqual(lib.offline, []);
+  assert.equal(lib.episodes[rotated.id]?.audio, rotated.audio);
 });

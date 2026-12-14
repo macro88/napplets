@@ -5,6 +5,8 @@ export interface Moment {
   id: string;
   time: number;
 }
+type SavedEpisode = Pick<Episode, "id" | "audio" | "title" | "showId" | "show" | "published">;
+export type DownloadReview = {revision: string; mode: "save" | "wifi"; items: SavedEpisode[]; completed: number};
 export interface Library {
   version: 1;
   episodes: Record<string, Episode>;
@@ -20,15 +22,56 @@ export interface Library {
   offline?: string[];
   pendingDownloads?: string[];
   pendingWifi?: string[];
+  downloadReview?: DownloadReview;
   previousCopies?: Episode[];
   recovery?: {revision: string; ids: string[]; index: number};
 }
 // Retain just enough to ask the shell to delete an obsolete enclosure.
-export function rememberCopy(lib: Library, ep: Episode) {
-  const {id, audio, title, showId, show, published} = ep;
+export function reviewedEpisode({id, audio, title, showId, show, published}: Episode): SavedEpisode {
+  return {id, audio, title, showId, show, published};
+}
+export function rememberCopy(lib: Library, ep: SavedEpisode) {
   const copies = lib.previousCopies ??= [];
-  if (!copies.some(item => item.audio === audio))
-    copies.push({id, audio, title, showId, show, published, description: ""});
+  if (!copies.some(item => item.audio === ep.audio)) copies.push({...ep, description: ""});
+}
+export function markCurrentCopy(l: Library, ep: SavedEpisode, saved: boolean) {
+  if (l.episodes[ep.id]?.audio !== ep.audio) {
+    if (saved) rememberCopy(l, ep);
+    else l.previousCopies = l.previousCopies?.filter(item => item.audio !== ep.audio);
+    return;
+  }
+  l.previousCopies = l.previousCopies?.filter(item => item.audio !== ep.audio);
+  const copies = new Set(l.offline);
+  if (saved) copies.add(ep.id);
+  else copies.delete(ep.id);
+  l.offline = [...copies];
+  l.pendingDownloads = l.pendingDownloads?.filter(id => id !== ep.id);
+}
+export function reconcileDownload(l: Library, revision: string, completed: number, terminal: boolean) {
+  const review = l.downloadReview;
+  if (!review || review.revision !== revision || completed > review.items.length ||
+      (completed <= review.completed && !terminal)) return false;
+  for (const ep of review.items.slice(review.completed, completed)) markCurrentCopy(l, ep, true);
+  if (terminal && completed < review.completed) {
+    // A cold check can find that an earlier file disappeared. Expose only
+    // the still-current episode links for retry, preserving rotated files.
+    const missing = review.items.slice(completed, review.completed)
+      .filter(ep => l.episodes[ep.id]?.audio === ep.audio).map(ep => ep.id);
+    l.offline = l.offline?.filter(id => !missing.includes(id));
+    l.pendingDownloads = [...new Set([...(l.pendingDownloads ?? []), ...missing])];
+    if (review.mode === "wifi") l.pendingWifi = [...new Set([...(l.pendingWifi ?? []), ...missing])];
+  }
+  if (terminal) delete l.downloadReview;
+  else review.completed = completed;
+}
+
+function validDownloadReview(review: DownloadReview) {
+  return /^[a-f0-9]{32}$/.test(review.revision) && (review.mode === "save" || review.mode === "wifi") &&
+    Array.isArray(review.items) && review.items.length >= 1 && review.items.length <= 4 &&
+    Number.isInteger(review.completed) && review.completed >= 0 && review.completed <= review.items.length &&
+    review.items.every(ep => ep && typeof ep.id === "string" && typeof ep.audio === "string" &&
+      ep.audio.startsWith("https://") && typeof ep.title === "string" && typeof ep.showId === "string" &&
+      typeof ep.show === "string" && Number.isFinite(ep.published));
 }
 export const initial = (): Library => ({
   version: 1,
@@ -114,6 +157,7 @@ export class LibraryStore {
         throw Error(
           "This saved library could not be opened. Your saved copy has been preserved.",
         );
+      if (data.downloadReview && !validDownloadReview(data.downloadReview)) delete data.downloadReview;
       const plan = data.recovery;
       if (plan && (!/^[a-f0-9]{32}$/.test(plan.revision) || !Array.isArray(plan.ids) ||
           !Number.isInteger(plan.index) || plan.index < 0 || plan.index >= plan.ids.length ||
