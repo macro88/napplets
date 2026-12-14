@@ -179,6 +179,25 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
       throw new FeedUrlError("The feed’s self link does not match the original feed URL.");
     url = origin;
   }
+  // Keep the subscription keyed to the URL the listener chose. A public
+  // feed can supply a canonical document location for relative references.
+  const selfLink = !imported && Array.from(channel.children).find(
+    e => e.localName === "link" && e.getAttribute("rel") === "self",
+  )?.getAttribute("href");
+  const canonical = selfLink && publicUrl(selfLink);
+  const resolve = (el: Element | undefined | null, raw?: string | null) => {
+    if (imported) return https(raw, url);
+    const ancestors: Element[] = [];
+    for (let node = el; node; node = node.parentElement) ancestors.push(node);
+    let base: string | undefined = canonical || url;
+    for (const node of ancestors.reverse()) {
+      const declared = node.getAttribute("xml:base");
+      if (!declared) continue;
+      const candidate = https(declared, base);
+      base = candidate && publicUrl(candidate);
+    }
+    return https(raw, base);
+  };
   const containsCredential = local ? privateCredentials(channel) : undefined;
   const label = (text: string) =>
     containsCredential && (/[<>@%=?#/\\]|[a-z0-9_-]{32,}/i.test(text) || containsCredential(text))
@@ -229,7 +248,7 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
     }
     const sources = enclosures
       .map((c) => ({
-        url: https(c.getAttribute("url") || c.getAttribute("href"), url),
+        url: resolve(c, c.getAttribute("url") || c.getAttribute("href")),
         mime: c.getAttribute("type") || undefined,
       }))
       .filter((s) => s.url && (!s.mime || s.mime.startsWith("audio/")));
@@ -240,10 +259,7 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
         c.localName === "link" &&
         ["alternate", null].includes(c.getAttribute("rel")),
     );
-    const page = https(
-      pageEl?.getAttribute("href") || pageEl?.textContent,
-      url,
-    );
+    const page = resolve(pageEl, pageEl?.getAttribute("href") || pageEl?.textContent);
     const guid =
       simple(item, "guid") || simple(item, "id") || page || source.url;
     const id = JSON.stringify([feed.id, guid]);
@@ -266,7 +282,7 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
       // Pasted XML is unverified. Never request artwork on preview or restore.
       image: imported
         ? undefined
-        : https(art?.getAttribute("href") || (art && simple(art, "url")), url),
+        : resolve(art, art?.getAttribute("href") || (art && simple(art, "url"))),
       description: clean(
         simple(item, "description") || simple(item, "summary"),
         1500,
@@ -279,8 +295,8 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
       ),
       duration: parseTime(simple(item, "duration")),
       embeddedChapters: podloveChapters(item),
-      chapters: https(child(item, "chapters")?.getAttribute("url"), url),
-      transcript: https(child(item, "transcript")?.getAttribute("url"), url),
+      chapters: resolve(child(item, "chapters"), child(item, "chapters")?.getAttribute("url")),
+      transcript: resolve(child(item, "transcript"), child(item, "transcript")?.getAttribute("url")),
     });
   }
   if (local && !feed.episodes.length)

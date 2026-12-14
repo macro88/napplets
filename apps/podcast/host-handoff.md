@@ -1,8 +1,20 @@
-# Podcast handoff for Hypergolic v0.6.0
+# Podcast handoff for Hypergolic
+
+## Development preview for v0.6.1
+
+Podcast checks for the optional listening interface and plan version 1. Compatible development builds offer a per-show speed, a native sleep timer, saved episodes, Wi-Fi queue downloads and reviewed transitions. The standard session and media controls remain available on other shells. This preview is outside the current NAP-MEDIA draft.
+
+Podcast builds a list from the selected episode, the interrupted episode and the queue, up to four entries. Queue edits invalidate future transitions. The shell confirms the list before playing. A download also needs review and an open foreground card. A pending entry can be retried after interruption. Opting out cancels Wi-Fi requests. Completed files stay in the shell, scoped to the account, publisher, app and exact enclosure URL.
+
+Public feeds use RESOURCE. Podcast respects public canonical self links and XML Base declarations when resolving relative URLs. It retains the original subscription identity. A feed moved by HTTP redirect without a base declaration can still resolve relative links against the old address.
+
+Before distribution, check locked playback and timers, interruption and recovery, offline startup without a network, account separation and accessibility on both phones. Use the same signed named release and HTML in the catalog and bundle. Development snapshots cannot establish publication or upgrade identity.
+
+## v0.6.0 baseline
 
 Matt assigned shell changes to the **Hypergolic v0.6.0 release planning** session on 11 December 2026. This handoff covers the remaining work for the agreed first release. The Podcast guest builds and runs independently. Its gallery host supplies sample data and browser audio.
 
-## What the guest can use today
+## Guest features at the v0.6.0 baseline
 
 Podcast opens finite audio with `mediaCreateSession({owner:"shell",source,metadata})`. It listens for the canonical session's state, capabilities and retirement. It waits for the shell to advertise Play or for the listener to press native Play. It restores progress with a seek only after playback begins and the host offers seek. The saved target and the observed clock remain separate until the host confirms the seek. The guest only advances on natural completion. It handles a stopped state carrying reason `ended` and an ended notification with that reason. Stop, replacement and revocation preserve the remaining listening plan. [Guest player](src/player.ts) · [Pinned MEDIA draft](https://github.com/napplet/naps/blob/7806f438530251fce5129f8e6239d6b642278759/naps/NAP-MEDIA.md)
 

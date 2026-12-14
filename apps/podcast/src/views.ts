@@ -94,7 +94,8 @@ function episodeNote(state: ScreenState, ep: Episode) {
   const saved = bookmarks.some(m => m.id === ep.id);
   return [ep.show, ep.duration && durationLabel(ep.duration),
     at >= 0 && "Queued #" + (at + 1), saved && "Bookmark saved",
-    (saved || at >= 0) && "Streaming only"].filter(Boolean).join(" · ");
+    state.lib.data.offline?.includes(ep.id) ? "Saved offline" :
+      (saved || at >= 0) && "Streaming only"].filter(Boolean).join(" · ");
 }
 function searchView(state: ScreenState) {
   const { showTerm, searchStatus, showMatches, recent } = state;
@@ -185,6 +186,7 @@ export function queueView(state: ScreenState, side = false) {
       e.show,
       e.duration && durationLabel(e.duration),
       l.bookmarks.some((mark) => mark.id === e.id) && "Bookmark saved",
+      l.offline?.includes(e.id) && "Saved offline",
     ].filter(Boolean).join(" · ");
     return `<div class="episodeRow ${index === undefined ? "queueCurrent" : "queueItem"}">
       <button type="button" data-action="detail" data-id="${esc(e.id)}" class="rowTitle" aria-label="Open ${esc(e.title)}" aria-describedby="${noteId}">
@@ -197,7 +199,7 @@ export function queueView(state: ScreenState, side = false) {
   return (
     (side ? "<h2>Up next</h2>" : '<div class="queueList">' +
       heading("Queue", l.queue.length
-        ? '<span class="sub">Streaming only</span>' +
+        ? (state.player.preview ? "" : '<span class="sub">Streaming only</span>') +
           btn("edit-queue", state.route.editingQueue ? "Done" : "Edit")
         : "")) +
     (!side && ep
@@ -320,6 +322,8 @@ function episode(state: ScreenState, e: Episode) {
       btn("last", "Add last", { id: e.id }),
     ) +
     actions(
+      state.player.preview && lib.data.offline?.includes(e.id) ?
+        btn("downloads", "Saved offline", {icon:"download", text:"Saved offline"}) :
       btn("download-info", "Download", {
         id: e.id,
         icon: "download",
@@ -390,9 +394,11 @@ function playerView(state: ScreenState) {
     readingLinks(e, shareRef(e) ? btn("share", shareLabel, {
       icon: "share", text: pending ? shareLabel : "Share",
     }) : "") +
-    btn("controls", "Speed and sleep timer unavailable", {
+    (player.preview ? btn("controls", "Playback controls", {
+      icon: "clock", text: (player.listening?.rate ?? 1) + "× · Sleep timer",
+    }) : btn("controls", "Speed and sleep timer unavailable", {
       icon: "clock", text: "Speed & sleep unavailable",
-    }) +
+    })) +
     (!shareRef(e) ? empty("Private listening. Bookmarks stay here. Public sharing is unavailable.") : "")
   );
 }
@@ -474,6 +480,26 @@ export function content(state: ScreenState) {
         ? episode(state, e)
         : heading("Episode", "", true) + empty("This episode is unavailable.");
     case "downloads":
+      if (player.preview) {
+        const saved = lib.data.offline ?? [];
+        const pending = lib.data.pendingDownloads ?? [];
+        const rows = (ids: string[], complete: boolean) => ids.map(id => {
+          const ep = lib.data.episodes[id];
+          if (!ep) return "";
+          return row(ep) + actions(
+            btn(complete ? "remove-download" : "download-info",
+              complete ? "Remove offline audio" : lib.data.pendingWifi?.includes(id) ? "Retry on Wi-Fi" : "Retry download", {id,disabled:player.downloading}));
+        }).join("");
+        return heading("Downloads", "", true) +
+          '<div class="setting"><label><input type="checkbox" id="wifi" ' +
+          (lib.data.wifi ? "checked" : "") + '> Download my queue on Wi-Fi</label></div>' +
+          (player.downloadStatus ? '<p aria-live="polite">' + esc(player.downloadStatus) + '</p>' : "") +
+          (player.downloading ? btn("cancel-download", "Cancel download") :
+            lib.data.wifi ? btn("save-queue", "Save next four on Wi-Fi", {disabled:!lib.data.queue.length}) : "") +
+          (pending.length ? "<h2>Pending</h2>" + rows(pending, false) : "") +
+          (saved.length ? "<h2>Saved offline</h2>" + rows(saved, true) :
+            empty("Choose Download on an episode to save it here. Keep Podcast open while saving."));
+      }
       return (
         heading("Downloads", "", true) +
         `<div class="setting"><label><input type="checkbox" id="wifi" ${lib.data.wifi ? "checked" : ""}> Download my queue on Wi-Fi</label></div>` +
@@ -482,6 +508,20 @@ export function content(state: ScreenState) {
         )
       );
     case "controls":
+      if (player.preview) {
+        const s = player.listening;
+        return heading("Playback controls", "", true) +
+          (!s?.ready ? empty("Start the episode to use these controls.") : "") +
+          "<h2>Speed for this show</h2>" +
+          actions(...[1,1.25,1.5,2].map(rate => btn("rate", rate + "×", {
+            id:String(rate), style:s?.rate === rate ? "primary" : "", disabled:!s?.ready || rate > 1 && !s.fast,
+          }))) +
+          "<h2>Sleep timer</h2>" +
+          actions(...(["off","15","30","60","end"] as const).map(mode => btn("timer",
+            mode === "off" ? "Off" : mode === "end" ? "End of episode" : mode + " min",
+            {id:mode, style:s?.sleep === mode ? "primary" : "", disabled:!s?.ready}))) +
+          btn("back", "Return to player");
+      }
       return (
         heading("Playback controls", "", true) +
         empty(

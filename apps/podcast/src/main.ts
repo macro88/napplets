@@ -134,6 +134,14 @@ function playerUpdate() {
     player.restoringPosition,
     player.pendingMoment,
     player.actions.join(),
+    player.listening?.ready,
+    player.listening?.fast,
+    player.listening?.rate,
+    player.listening?.sleep,
+    player.downloadStatus,
+    player.downloading,
+    lib.data.offline?.join(),
+    lib.data.pendingDownloads?.join(),
     lib.data.current,
     Math.ceil(player.duration),
   ].join("/");
@@ -501,6 +509,7 @@ async function importFeed(privateMode = false) {
   }
   const owner = route;
   try {
+    player.invalidateQueue();
     await lib.refreshEpisodes(parsed);
   } catch {
     if (route === owner && !disposed) showProblem("Could not save the imported episodes. Check your library space and try again.");
@@ -538,6 +547,7 @@ async function openFeed(input: string) {
     if (!stillOpen()) return;
     failure =
       "Could not save the updated episodes to your library. Try opening the feed again.";
+    player.invalidateQueue();
     await lib.refreshEpisodes(parsed);
     if (!stillOpen()) return;
     for (const e of parsed.episodes) catalog.set(e.id, e);
@@ -568,6 +578,11 @@ async function readExtra(e: Episode, kind: "transcript" | "chapters") {
   } finally {
     if (!disposed && route.reading === reading) render();
   }
+}
+async function saveQueue() {
+  const entries = lib.data.queue.filter(key => !lib.data.offline?.includes(key))
+    .map(key => lib.data.episodes[key]).filter((item): item is Episode => !!item);
+  if (entries.length && lib.data.wifi) await player.download(entries, "wifi");
 }
 async function handle(action: string, id: string) {
   const ep = find(id);
@@ -719,13 +734,16 @@ async function handle(action: string, id: string) {
     case "next":
     case "last":
       if (ep) {
+        player.invalidateQueue();
         await lib.change((l) => lineUp(l, ep, action === "next"));
+        if (lib.data.wifi && player.preview && !player.connected) await saveQueue();
         say("Queue updated.");
       }
       break;
     case "up":
     case "down":
     case "unqueue": {
+      player.invalidateQueue();
       const removing = action === "unqueue";
       const index = lib.data.queue.indexOf(id);
       if (index < 0) return;
@@ -803,8 +821,24 @@ async function handle(action: string, id: string) {
     case "controls":
       go(action);
       return;
+    case "rate":
+      await player.setSpeed(Number(id));
+      return;
+    case "timer":
+      player.timer(id);
+      return;
+    case "cancel-download":
+      player.cancelDownload();
+      await lib.change(l => { l.pendingDownloads = []; });
+      render();
+      return;
+    case "save-queue":
+      await saveQueue();
+      return;
     case "download-info":
+    case "remove-download":
       go("downloads");
+      if (ep && player.preview) await player.download([ep], action === "remove-download" ? "remove" : "save");
       return;
     case "chapters":
     case "transcript":
@@ -974,8 +1008,13 @@ root.addEventListener("change", (e) => {
     void lib
       .change((l) => {
         l.wifi = enabled;
+        if (!enabled) l.pendingDownloads = l.pendingDownloads?.filter(id => !l.pendingWifi?.includes(id));
       })
-      .then(() => say("Download preference saved."))
+      .then(async () => {
+        if (!enabled) player.cancelDownload();
+        say("Download preference saved.");
+        if (enabled && player.preview && !player.connected) await saveQueue();
+      })
       .catch((e) => say(e.message))
       .finally(render);
   }

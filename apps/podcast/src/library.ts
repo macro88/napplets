@@ -16,6 +16,10 @@ export interface Library {
   positions: Record<string, number>;
   bookmarks: Moment[];
   wifi: boolean;
+  rates?: Record<string, number>;
+  offline?: string[];
+  pendingDownloads?: string[];
+  pendingWifi?: string[];
 }
 export const initial = (): Library => ({
   version: 1,
@@ -67,6 +71,10 @@ export class LibraryStore {
         !data.positions ||
         !Array.isArray(data.bookmarks) ||
         !data.followed ||
+        [data.offline, data.pendingDownloads, data.pendingWifi].some(ids => ids !== undefined &&
+          (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !data.episodes[id]))) ||
+        (data.rates !== undefined && (!data.rates || typeof data.rates !== "object" ||
+          Object.values(data.rates).some(rate => ![1,1.25,1.5,2].includes(rate)))) ||
         Object.entries(data.imported ?? {}).some(
           ([showId, ids]) =>
             !showId.startsWith("import:") ||
@@ -98,6 +106,7 @@ export class LibraryStore {
     }
     this.ready = true;
   }
+  settled() { return this.writes; }
   refreshEpisodes(feed: Feed): Promise<void> {
     return this.change((lib) => {
       if (feed.id.startsWith("import:") && lib.followed[feed.id]) {
@@ -133,11 +142,19 @@ export class LibraryStore {
         );
       const copy = structuredClone(this.data);
       if (edit(copy) === false) return;
+      // A refreshed feed may keep the GUID and rotate the enclosure URL.
+      const unchanged = (id: string) => !this.data.episodes[id] ||
+        this.data.episodes[id].audio === copy.episodes[id]?.audio;
+      if (copy.offline) copy.offline = copy.offline.filter(unchanged);
+      if (copy.pendingDownloads) copy.pendingDownloads = copy.pendingDownloads.filter(unchanged);
+      if (copy.pendingWifi) copy.pendingWifi = copy.pendingWifi.filter(id => copy.pendingDownloads?.includes(id));
       // Keep only episodes which the listener can return to.
       const keep = new Set([
         copy.current,
         copy.returning,
         ...copy.queue,
+        ...(copy.offline ?? []),
+        ...(copy.pendingDownloads ?? []),
         ...Object.values(copy.imported ?? {}).flat(),
         ...copy.bookmarks.map((m) => m.id),
         ...Object.keys(copy.positions),

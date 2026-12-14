@@ -12,9 +12,16 @@ import {
 import type { Episode } from "./catalog.ts";
 import { LibraryStore } from "./library.ts";
 
+import { advancePlan, plan, preview, sequence, type Snapshot } from "./listening.ts";
+
 type Mode = "discover" | "queue" | "next";
 export class Player {
   status = "";
+  readonly preview = preview();
+  listening?: Snapshot;
+  downloadStatus = "";
+  private transfer = "";
+  private transferSubs: {close():void}[] = [];
   private retryPoint?: { id: string; time: number };
   position = 0;
   duration = 0;
@@ -55,6 +62,7 @@ export class Player {
   }
   private async start(ep: Episode, mode: Mode, from?: number) {
     if (!this.alive) return;
+    if (this.transfer) throw Error("Finish or cancel the download before playing.");
     if (this.id && this.episode === ep.id && this.status !== "Ended") {
       if (from !== undefined) this.seek(from);
       if (this.status !== "Playing") this.resume();
@@ -65,6 +73,8 @@ export class Player {
     const saveOld = old && this.id && this.pendingSeek === undefined;
     let startAt = 0;
     let opened: string | undefined;
+    let episodes: Episode[] = [];
+    let request: ReturnType<typeof plan> | undefined;
     await this.lib.change(
       (l) => {
         if (saveOld) l.positions[old] = oldTime;
@@ -78,6 +88,10 @@ export class Player {
         l.current = ep.id;
         l.episodes[ep.id] = ep;
         l.queue = l.queue.filter((id) => id !== ep.id);
+        if (this.preview) {
+          episodes = sequence(l, ep);
+          request = plan(l, episodes, "play");
+        }
       },
       async () => {
         let failure = "This shell could not open the episode.";
@@ -87,6 +101,7 @@ export class Player {
         ]) {
           const result = await mediaCreateSession({
             owner: "shell",
+            ...(request && source.url === ep.audio ? {experimentalPlan: request} : {}),
             source: {
               url: source.url,
               ...(source.mime ? { mimeType: source.mime } : {}),
@@ -99,6 +114,7 @@ export class Player {
             },
           });
           if (result.sessionId && !result.error && result.owner === "shell") {
+            if (source.url !== ep.audio) request = undefined;
             opened = result.sessionId;
             break;
           }
@@ -130,12 +146,14 @@ export class Player {
     let completed = false,
       requestedPlay = false,
       hadPlayback = false;
+    let index = 0;
     const live = () => this.alive && this.id === session;
     const advance = () => {
       if (completed || !live()) return;
       completed = true;
       this.status = "Ended";
       void this.enqueue(async () => {
+        await this.lib.settled();
         if (
           !this.alive ||
           this.episode !== ep.id ||
@@ -215,6 +233,41 @@ export class Player {
         this.checkpoint();
       this.update();
     };
+    if (this.preview) {
+      const subscription = this.preview.watch(session, (snapshot) => {
+        if (!live() || completed || (request && request.revision !== snapshot.revision)) return;
+        const next = snapshot.index ?? 0;
+        if (next < index || next > 0 && !episodes[next]) return;
+        if (next > index) {
+          if (!snapshot.ready) return;
+          const before = index;
+          index = next;
+          ep = episodes[next]!;
+          this.episode = ep.id;
+          this.position = this.lib.data.positions[ep.id] ?? 0;
+          this.duration = ep.duration ?? 0;
+          this.lastQueued = this.position;
+          this.pendingSeek = undefined;
+          startAt = this.position;
+          this.sentSeek = false;
+          hadPlayback = false;
+          requestedPlay = true;
+          void this.lib.change(l => {
+            if (!advancePlan(l, episodes, before, next)) throw Error("Queue changed.");
+          }).then(() => this.update(), () => {
+            if (live()) this.detach(true);
+            this.notify("Queue changed. Start the next episode to continue.");
+          });
+        }
+        this.listening = snapshot;
+        const current = ep;
+        if (snapshot.ready && snapshot.saved !== !!this.lib.data.offline?.includes(current.id)) {
+          void this.markSaved(current, snapshot.saved);
+        }
+        this.update();
+      });
+      this.subs.push(subscription);
+    }
     this.subs.push(
       mediaOnState(session, handle),
       mediaOnCapabilities(session, (actions) => {
@@ -288,7 +341,88 @@ export class Player {
       if (ep) return this.play(ep);
     }
   }
+  invalidateQueue() {
+    if (this.id) this.preview?.cancelNext(this.id);
+    if (this.transfer) this.cancelDownload();
+  }
+  async setSpeed(rate: number) {
+    const ep = this.lib.data.episodes[this.episode];
+    if (!ep || !this.preview || !this.listening?.ready || ![1, 1.25, 1.5, 2].includes(rate)) return;
+    this.preview.setRate(this.id, rate);
+    await this.lib.change(l => { l.rates = {...l.rates, [ep.showId]:rate}; });
+  }
+  timer(mode: string) {
+    if (this.listening?.ready) this.preview?.setSleep(this.id, mode);
+  }
+  private markSaved(ep: Episode, saved: boolean) {
+    return this.lib.change(l => {
+      if (l.episodes[ep.id]?.audio !== ep.audio) return false;
+      const copies = new Set(l.offline);
+      if (saved) { copies.add(ep.id); l.episodes[ep.id] = ep; }
+      else copies.delete(ep.id);
+      l.offline = [...copies];
+      l.pendingDownloads = l.pendingDownloads?.filter(id => id !== ep.id);
+    }).then(() => this.update(), () => this.notify("Could not save download status."));
+  }
+  get downloading() { return !!this.transfer; }
+  cancelDownload() {
+    const id = this.transfer;
+    this.transfer = "";
+    for (const sub of this.transferSubs.splice(0)) sub.close();
+    if (id) mediaDestroySession(id);
+    this.downloadStatus = "";
+  }
+  download(entries: Episode[], mode: "save"|"wifi"|"remove") {
+    return this.enqueue(async () => {
+      const first = entries[0];
+      const api = this.preview;
+      if (!this.alive || !first || !api || this.transfer) return;
+      if (this.id && this.status === "Playing") throw Error("Pause playback before downloading.");
+      if (this.id) { this.checkpoint(); this.detach(true); }
+      const list = entries.slice(0,4);
+      if (mode === "save" && this.lib.data.pendingWifi?.includes(first.id)) mode = "wifi";
+      if (mode === "wifi" && !this.lib.data.wifi) return;
+      const request = plan(this.lib.data, list, mode);
+      const options = {owner:"shell" as const, source:{url:first.audio}, experimentalPlan:request,
+        metadata:{mediaType:"audio" as const, title:first.title, artist:first.show}};
+      if (mode !== "remove") await this.lib.change(l => {
+        for (const e of list) l.episodes[e.id] = e;
+        if (mode === "wifi") l.pendingWifi = [...new Set([...(l.pendingWifi ?? []), ...list.map(e => e.id)])];
+        l.pendingDownloads = Array.from(new Set([...(l.pendingDownloads ?? []), ...list.map(e => e.id)]));
+      });
+      const result = await mediaCreateSession(options);
+      const id = result.sessionId;
+      if (!id || result.error) throw Error(result.error || "Could not request download.");
+      if (!this.alive || (mode === "wifi" && !this.lib.data.wifi)) { mediaDestroySession(id); return; }
+      this.transfer = id;
+      this.downloadStatus = "Review in the shell";
+      const done = new Set<number>();
+      this.transferSubs.push(api.watch(id, snapshot => {
+        if (this.transfer !== id || snapshot.revision !== request.revision) return;
+        const index = snapshot.index ?? 0;
+        const item = list[index];
+        if (!item) return;
+        this.downloadStatus = snapshot.waiting ? "Waiting for Wi-Fi" :
+          item.title + (snapshot.download >= 0 ? " · " + snapshot.download + "%" : "");
+        if (!done.has(index) && (mode === "remove" ? !snapshot.saved : snapshot.saved)) {
+          done.add(index);
+          void this.markSaved(item, snapshot.saved);
+        }
+        this.update();
+      }), mediaOnEnded(id, event => {
+        if (this.transfer !== id) return;
+        this.transfer = "";
+        this.cancelDownload();
+        this.downloadStatus = event.reason === "ended" && done.size === list.length
+          ? mode === "remove" ? "Offline audio removed" : "Saved offline"
+          : "Download interrupted. Retry when ready.";
+        this.update();
+      }));
+      this.update();
+    });
+  }
   private detach(destroy: boolean) {
+    this.listening = undefined;
     const id = this.id;
     this.id = "";
     this.episode = "";
@@ -299,6 +433,7 @@ export class Player {
   }
   close() {
     this.alive = false;
+    this.cancelDownload();
     this.checkpoint();
     this.detach(true);
   }

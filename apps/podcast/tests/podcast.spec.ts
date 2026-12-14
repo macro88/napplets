@@ -984,3 +984,64 @@ test("collapsed search shows matches before the spaced query settles and keeps t
   await field.fill("something else");
   await expect(matches).toHaveCount(0);
 });
+
+const previewHost = controlled + `
+ let observer;
+ media.experimentalListening={
+   planVersion:1, cancelNext(){}, setRate(){}, setSleep(){},
+   watch(id,fn){observer=fn; return {close(){observer=null}}}
+ };
+ window.receipt=(values)=>observer({revision:window.opens.at(-1).experimentalPlan.revision,
+   index:0,ready:false,download:-1,saved:false,rate:1,sleep:"off",...values});
+`;
+test("a save has its own status, offline row and remove confirmation without playing", async ({page}) => {
+  const f = await open(page, previewHost);
+  await f.getByRole("button",{name:"Open "+B,exact:true}).click();
+  await f.getByRole("button",{name:"Download",exact:true}).click();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  const body = f.locator("body");
+  expect(await body.evaluate(() => (window as any).opens.at(-1).experimentalPlan.mode)).toBe("save");
+  await body.evaluate(() => { (window as any).receipt({download:35}); });
+  await expect(f.getByText(/35%/)).toBeVisible();
+  await body.evaluate(() => { (window as any).receipt({saved:true}); window.retire("ended"); });
+  await f.getByRole("button",{name:"Remove offline audio"}).click();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  expect(await body.evaluate(() => (window as any).opens.at(-1).experimentalPlan.mode)).toBe("remove");
+  await body.evaluate(() => { (window as any).receipt({saved:false}); window.retire("ended"); });
+  await expect(f.getByText("Offline audio removed")).toBeVisible();
+  expect(await body.evaluate(() => window.commands)).toEqual([]);
+});
+
+test("an interrupted Wi-Fi download retries on Wi-Fi and opt-out forgets the request", async ({page}) => {
+  const f = await open(page, previewHost);
+  await f.getByRole("button",{name:"Open "+B,exact:true}).click();
+  await f.getByRole("button",{name:"Add last"}).click();
+  await f.getByRole("button",{name:"Library",exact:true}).click();
+  await f.getByRole("button",{name:"Downloads",exact:true}).click();
+  const toggle = f.getByRole("checkbox");
+  await toggle.check();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  const body=f.locator("body");
+  await body.evaluate(() => { (window as any).receipt({waiting:true}); });
+  await expect(f.getByText("Waiting for Wi-Fi")).toBeVisible();
+  await body.evaluate(() => window.retire("error"));
+  await f.getByRole("button",{name:"Retry on Wi-Fi"}).click();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  expect(await body.evaluate(() => (window as any).opens.map((o:any)=>o.experimentalPlan.mode))).toEqual(["wifi","wifi"]);
+  await toggle.uncheck();
+  await expect(f.getByText("Pending",{exact:true})).toHaveCount(0);
+});
+
+test("public relative enclosures use the declared feed base without changing the subscription", async ({page}) => {
+  const f = await open(page,controlled + `
+    window.napplet.resource.bytes=async ()=>new Blob(['<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Moved</title><atom:link rel="self" href="https://host.example/series/feed.xml"/><item xml:base="audio/"><title>First</title><guid>one</guid><enclosure url="ep.mp3" type="audio/mpeg"/></item></channel></rss>']);
+  `);
+  await f.getByRole("button",{name:"Add RSS feed"}).click();
+  await f.getByLabel("Public feed URL").fill("https://original.example/rss");
+  await f.getByRole("button",{name:"Preview feed"}).click();
+  await f.getByRole("button",{name:"Play First",exact:true}).click();
+  const body=f.locator("body");
+  await expect.poll(() => body.evaluate(() => (window as any).opens[0]?.source?.url)).toBe("https://host.example/series/audio/ep.mp3");
+  const saved=await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  expect(saved).toContain("rss:https://original.example/rss");
+});
