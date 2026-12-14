@@ -10,7 +10,7 @@ import {
   type Subscription,
 } from "@napplet/sdk";
 import type { Episode } from "./catalog.ts";
-import { LibraryStore } from "./library.ts";
+import { LibraryStore, rememberCopy } from "./library.ts";
 
 import { advancePlan, plan, preview, sequence, type Snapshot } from "./listening.ts";
 
@@ -21,6 +21,8 @@ export class Player {
   listening?: Snapshot;
   downloadStatus = "";
   private transfer = "";
+  private activeDownloads: string[] = [];
+  private wifiTransfer = false;
   private transferSubs: {close():void}[] = [];
   private retryPoint?: { id: string; time: number };
   position = 0;
@@ -90,7 +92,7 @@ export class Player {
         l.queue = l.queue.filter((id) => id !== ep.id);
         if (this.preview) {
           episodes = sequence(l, ep);
-          request = plan(l, episodes, "play");
+          request = plan(l, episodes, "play", startAt);
         }
       },
       async () => {
@@ -206,8 +208,7 @@ export class Player {
       ) {
         if (
           this.pendingSeek !== undefined &&
-          this.sentSeek &&
-          this.actions.includes("seek") &&
+          (this.sentSeek || (request && s.status === "playing")) &&
           Math.abs(s.position - this.pendingSeek) < 5
         )
           this.pendingSeek = undefined;
@@ -239,7 +240,8 @@ export class Player {
         const next = snapshot.index ?? 0;
         if (next < index || next > 0 && !episodes[next]) return;
         if (next > index) {
-          if (!snapshot.ready) return;
+          // Native sends the new index before its first buffering position.
+          // Attribute even that first checkpoint to the new episode.
           const before = index;
           index = next;
           ep = episodes[next]!;
@@ -247,7 +249,7 @@ export class Player {
           this.position = this.lib.data.positions[ep.id] ?? 0;
           this.duration = ep.duration ?? 0;
           this.lastQueued = this.position;
-          this.pendingSeek = undefined;
+          this.pendingSeek = this.position || undefined;
           startAt = this.position;
           this.sentSeek = false;
           hadPlayback = false;
@@ -356,7 +358,12 @@ export class Player {
   }
   private markSaved(ep: Episode, saved: boolean) {
     return this.lib.change(l => {
-      if (l.episodes[ep.id]?.audio !== ep.audio) return false;
+      if (l.episodes[ep.id]?.audio !== ep.audio) {
+        if (saved) rememberCopy(l, ep);
+        else l.previousCopies = l.previousCopies?.filter(item => item.audio !== ep.audio);
+        return;
+      }
+      l.previousCopies = l.previousCopies?.filter(item => item.audio !== ep.audio);
       const copies = new Set(l.offline);
       if (saved) { copies.add(ep.id); l.episodes[ep.id] = ep; }
       else copies.delete(ep.id);
@@ -365,7 +372,19 @@ export class Player {
     }).then(() => this.update(), () => this.notify("Could not save download status."));
   }
   get downloading() { return !!this.transfer; }
+  async cancelPending() {
+    const ids = this.activeDownloads;
+    this.cancelDownload();
+    await this.lib.change(l => {
+      l.pendingDownloads = l.pendingDownloads?.filter(id => !ids.includes(id));
+    });
+  }
+  cancelWifi() {
+    if (this.wifiTransfer) this.cancelDownload();
+  }
   cancelDownload() {
+    this.activeDownloads = [];
+    this.wifiTransfer = false;
     const id = this.transfer;
     this.transfer = "";
     for (const sub of this.transferSubs.splice(0)) sub.close();
@@ -395,6 +414,8 @@ export class Player {
       if (!id || result.error) throw Error(result.error || "Could not request download.");
       if (!this.alive || (mode === "wifi" && !this.lib.data.wifi)) { mediaDestroySession(id); return; }
       this.transfer = id;
+      this.wifiTransfer = mode === "wifi";
+      this.activeDownloads = mode === "remove" ? [] : list.map(e => e.id);
       this.downloadStatus = "Review in the shell";
       const done = new Set<number>();
       this.transferSubs.push(api.watch(id, snapshot => {

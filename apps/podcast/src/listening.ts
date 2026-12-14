@@ -30,11 +30,11 @@ export function sequence(l: Library, first: Episode) {
   return list;
 }
 
-export function plan(l: Library, episodes: Episode[], mode: "play"|"save"|"wifi"|"remove") {
+export function plan(l: Library, episodes: Episode[], mode: "play"|"save"|"wifi"|"remove", startAt = 0) {
   const revision = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   return {revision, mode, items: episodes.map((e, index) => ({
     url: e.audio, title: Array.from(e.title).slice(0,60).join(""), artist: Array.from(e.show).slice(0,60).join(""),
-    position: index ? Math.min(l.positions[e.id] ?? 0, 43200) : 0, rate: l.rates?.[e.showId] ?? 1,
+    position: Math.min(index ? l.positions[e.id] ?? 0 : startAt, 43200), rate: l.rates?.[e.showId] ?? 1,
   }))};
 }
 

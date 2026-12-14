@@ -95,6 +95,7 @@ function episodeNote(state: ScreenState, ep: Episode) {
   return [ep.show, ep.duration && durationLabel(ep.duration),
     at >= 0 && "Queued #" + (at + 1), saved && "Bookmark saved",
     state.lib.data.offline?.includes(ep.id) ? "Saved offline" :
+    state.lib.data.pendingDownloads?.includes(ep.id) ? "Download pending" :
       (saved || at >= 0) && "Streaming only"].filter(Boolean).join(" · ");
 }
 function searchView(state: ScreenState) {
@@ -187,6 +188,7 @@ export function queueView(state: ScreenState, side = false) {
       e.duration && durationLabel(e.duration),
       l.bookmarks.some((mark) => mark.id === e.id) && "Bookmark saved",
       l.offline?.includes(e.id) && "Saved offline",
+      l.pendingDownloads?.includes(e.id) && "Download pending",
     ].filter(Boolean).join(" · ");
     return `<div class="episodeRow ${index === undefined ? "queueCurrent" : "queueItem"}">
       <button type="button" data-action="detail" data-id="${esc(e.id)}" class="rowTitle" aria-label="Open ${esc(e.title)}" aria-describedby="${noteId}">
@@ -486,7 +488,8 @@ export function content(state: ScreenState) {
         const rows = (ids: string[], complete: boolean) => ids.map(id => {
           const ep = lib.data.episodes[id];
           if (!ep) return "";
-          return row(ep) + actions(
+          return row(ep, undefined, episodeNote(state, ep)) + actions(
+            complete ? "" : btn("forget-pending", "Remove request", {id, disabled:player.downloading}),
             btn(complete ? "remove-download" : "download-info",
               complete ? "Remove offline audio" : lib.data.pendingWifi?.includes(id) ? "Retry on Wi-Fi" : "Retry download", {id,disabled:player.downloading}));
         }).join("");
@@ -496,6 +499,11 @@ export function content(state: ScreenState) {
           (player.downloadStatus ? '<p aria-live="polite">' + esc(player.downloadStatus) + '</p>' : "") +
           (player.downloading ? btn("cancel-download", "Cancel download") :
             lib.data.wifi ? btn("save-queue", "Save next four on Wi-Fi", {disabled:!lib.data.queue.length}) : "") +
+          "<p>Removing audio or a request keeps your queue, progress, bookmarks and subscriptions.</p>" +
+          (lib.data.previousCopies?.length ? "<h2>Previous versions</h2>" +
+            lib.data.previousCopies.map((item, i) => btn("remove-previous", "Remove old audio for " + item.title,
+              {id:String(i), disabled:player.downloading})).join("") : "") +
+          (pending.length && !player.downloading ? "<p>Incomplete downloads need your approval to retry.</p>" : "") +
           (pending.length ? "<h2>Pending</h2>" + rows(pending, false) : "") +
           (saved.length ? "<h2>Saved offline</h2>" + rows(saved, true) :
             empty("Choose Download on an episode to save it here. Keep Podcast open while saving."));

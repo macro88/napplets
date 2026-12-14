@@ -142,6 +142,7 @@ function playerUpdate() {
     player.downloading,
     lib.data.offline?.join(),
     lib.data.pendingDownloads?.join(),
+    lib.data.previousCopies?.length,
     lib.data.current,
     Math.ceil(player.duration),
   ].join("/");
@@ -828,10 +829,18 @@ async function handle(action: string, id: string) {
       player.timer(id);
       return;
     case "cancel-download":
-      player.cancelDownload();
-      await lib.change(l => { l.pendingDownloads = []; });
+      await player.cancelPending();
       render();
       return;
+    case "forget-pending":
+      await lib.change(l => { l.pendingDownloads = l.pendingDownloads?.filter(key => key !== id); });
+      render();
+      return;
+    case "remove-previous": {
+      const old = lib.data.previousCopies?.[Number(id)];
+      if (old && player.preview) await player.download([old], "remove");
+      return;
+    }
     case "save-queue":
       await saveQueue();
       return;
@@ -1011,7 +1020,7 @@ root.addEventListener("change", (e) => {
         if (!enabled) l.pendingDownloads = l.pendingDownloads?.filter(id => !l.pendingWifi?.includes(id));
       })
       .then(async () => {
-        if (!enabled) player.cancelDownload();
+        if (!enabled) player.cancelWifi();
         say("Download preference saved.");
         if (enabled && player.preview && !player.connected) await saveQueue();
       })

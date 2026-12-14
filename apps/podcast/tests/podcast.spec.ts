@@ -762,7 +762,7 @@ test("late relay results do not move a visible episode under a tap", async ({
 });
 
 test("membership XML stays local through follow and manual Atom refresh", async ({ page }) => {
-  const f = await open(page, controlled + captureShare + `
+  const f = await open(page, previewHost + captureShare + `
     window.calls = [];
     for (const [service, operation] of [["outbox","publish"],["outbox","query"],["resource","bytes"]]) {
       const original = window.napplet[service][operation];
@@ -832,6 +832,7 @@ test("membership XML stays local through follow and manual Atom refresh", async 
   await button("Play Interview").click();
   const source = await body.evaluate(() => window.opens.at(-1).source);
   expect(source).toEqual({ url: audio, mimeType: "audio/mp4" });
+  expect(JSON.stringify(await body.evaluate(() => window.opens))).not.toMatch(/FAKE|import:private:/);
   await expect(button("Share moment")).toHaveCount(0);
   await body.evaluate(() => window.tick(13));
   await button("Bookmark this moment").click();
@@ -1044,4 +1045,143 @@ test("public relative enclosures use the declared feed base without changing the
   await expect.poll(() => body.evaluate(() => (window as any).opens[0]?.source?.url)).toBe("https://host.example/series/audio/ep.mp3");
   const saved=await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
   expect(saved).toContain("rss:https://original.example/rss");
+});
+
+test("cancelling one retry after a cold start preserves the other job, queue and bookmark", async ({page}) => {
+  let f = await open(page,previewHost);
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const saved = () => f.locator("body").evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  for (const title of [B,C]) {
+    await button("Home").click();
+    await button("Open " + title).click();
+    await button("Add last").click();
+    await button("Download").click();
+    await expect(f.getByText("Review in the shell")).toBeVisible();
+    await f.locator("body").evaluate(() => window.retire("error"));
+  }
+  const library = JSON.parse(await saved());
+  expect(library.pendingDownloads).toEqual(library.queue);
+  library.bookmarks = [{id:library.queue[0],time:12}];
+  f = await open(page,previewHost,JSON.stringify(library));
+  await button("Library").click();
+  await button("Downloads").click();
+  await expect(button("Open " + B)).toHaveAccessibleDescription(/Queued #1.*Bookmark saved.*Download pending/);
+  await expect(button("Retry download")).toHaveCount(2);
+  expect(await f.locator("body").evaluate(() => window.opens)).toEqual([]);
+  await button("Retry download").first().click();
+  await button("Cancel download").click();
+  await expect(button("Retry download")).toHaveCount(1);
+  const after = JSON.parse(await saved());
+  expect(after.pendingDownloads).toEqual(library.queue.slice(1));
+  expect(after.queue).toEqual(library.queue);
+  expect(after.bookmarks).toEqual(library.bookmarks);
+});
+
+test("native resume receives the saved point and per-show rate once, including after a cold launch", async ({page}) => {
+  let f = await open(page,previewHost);
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const body = () => f.locator("body");
+  await button("Play episode").click();
+  await body().evaluate(() => (window as any).receipt({ready:true, fast:true}));
+  await button("Playback controls").click();
+  await button("1.5×").click();
+  await button("Return to player").click();
+  await body().evaluate(() => {window.tick(3722);window.retire("destroyed");});
+  await expect.poll(async () => Object.values(JSON.parse(await body().evaluate(() =>
+    window.napplet.storage.getItem("podcast.library.v1"))).positions)).toContain(3722);
+  const saved = await body().evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  f = await open(page,previewHost + `
+    const send = media.sendCommand;
+    media.sendCommand=(id,action,value)=>{
+      if(action!=="play")return send(id,action,value);
+      st.get(id)?.({status:"playing",position:3722.12,duration:4700});
+    };`, saved);
+  await button("Resume at 1:02:02").click();
+  const item = await body().evaluate(() => (window as any).opens[0].experimentalPlan.items[0]);
+  expect(item).toMatchObject({position:3722,rate:1.5});
+  expect(await body().evaluate(() => window.commands)).toEqual([]);
+  await button("Home").click();
+  await button("Play " + B).click();
+  const sequence = await body().evaluate(() => (window as any).opens.at(-1).experimentalPlan.items);
+  expect(sequence.map((item:any) => item.rate)).toEqual([1,1.5]);
+  expect(sequence[1].position).toBeCloseTo(3722.12);
+});
+
+test("a refreshed GUID keeps its queue and subscription while old audio remains removable", async ({page}) => {
+  const f = await open(page,previewHost);
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const body = f.locator("body");
+  const read = async () => JSON.parse(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
+  const feed = async () => {
+    await button("Home").click();
+    await button("Add RSS feed").click();
+    await f.getByLabel("Public feed URL").fill("https://fieldnotes.example/feed.xml");
+    await button("Preview feed").click();
+    await expect(button("Open The last crossing")).toBeVisible();
+  };
+  await feed();
+  await button("Follow show").click();
+  await button("Open The last crossing").click();
+  await button("Add last").click();
+  await button("Download").click();
+  await body.evaluate(() => { (window as any).receipt({saved:true});window.retire("ended"); });
+  await expect(button("Remove offline audio")).toBeVisible();
+  const before = await read();
+  const id = before.queue[0];
+  expect(before.offline).toEqual([id]);
+  await body.evaluate(() => {
+    const old = window.napplet.resource.bytes;
+    window.napplet.resource.bytes = async u => u.endsWith("/feed.xml")
+      ? new Blob([(await (await old(u)).text()).replace("harbour.m4a","replacement.m4a")])
+      : old(u);
+  });
+  await feed();
+  await button("Library").click();
+  await button("Downloads").click();
+  const after = await read();
+  expect(after.queue).toEqual(before.queue);
+  expect(after.episodes[id].audio).toContain("replacement.m4a");
+  expect(after.offline).toEqual([]);
+  await button("Remove old audio for The last crossing").click();
+  expect(await body.evaluate(() => window.opens.at(-1).source.url)).toBe(before.episodes[id].audio);
+  await body.evaluate(() => { (window as any).receipt({saved:false});window.retire("ended"); });
+  await expect(f.getByText("Previous versions")).toHaveCount(0);
+  const last = await read();
+  expect(last.previousCopies).toEqual([]);
+  expect(last.queue).toEqual(before.queue);
+  expect(last.followed).toEqual(before.followed);
+});
+
+test("a cumulative queue receipt cannot write the next position to the interrupted show", async ({page}) => {
+  const f = await open(page,previewHost);
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const body = f.locator("body");
+  const read = async () => JSON.parse(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
+  await button("Play episode").click();
+  await body.evaluate(() => window.tick(1200));
+  await button("Home").click();
+  await button("Open " + C).click();
+  await button("Add last").click();
+  await button("Home").click();
+  await button("Play " + B).click();
+  const before = await read();
+  const next = before.queue[0];
+  expect(await body.evaluate(() => (window as any).opens.at(-1).experimentalPlan.items.map((e:any)=>e.title))).toEqual([B,A,C]);
+  await body.evaluate(() => {
+    (window as any).receipt({index:2,revision:"0".repeat(32),ready:true});
+  });
+  expect((await read()).current).toBe(before.current);
+  await body.evaluate(() => {
+    (window as any).receipt({index:2,ready:false});
+    (window as any).receipt({index:2,ready:true});
+    window.tick(19);
+    window.retire("destroyed");
+  });
+  await expect.poll(async () => (await read()).positions[next]).toBe(19);
+  const after = await read();
+  expect(after.current).toBe(next);
+  expect(after.queue).toEqual([]);
+  expect(after.returning).toBeNull();
+  expect(after.positions[before.current]).toBeUndefined();
+  expect(after.positions[before.returning]).toBeUndefined();
 });

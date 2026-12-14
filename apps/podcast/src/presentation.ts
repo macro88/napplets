@@ -99,6 +99,13 @@ export function mountView(target: HTMLElement, markup: string) {
       throw Error("Podcast could not display this view.");
     }
   }
+  // A row may appear twice (for example, in search and the queue).
+  fragment.querySelectorAll(".rowWords").forEach((row, index) => {
+    const description = row.querySelector(".sub");
+    if (!description) return;
+    description.id = "episode-note-" + index;
+    row.querySelector("button")?.setAttribute("aria-describedby", description.id);
+  });
   const route = target.querySelector<HTMLElement>("[data-main]")?.dataset.route;
   if (route && route === fragment.querySelector<HTMLElement>("[data-main]")?.dataset.route)
     updateChildren(target, fragment);

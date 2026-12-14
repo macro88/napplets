@@ -20,6 +20,14 @@ export interface Library {
   offline?: string[];
   pendingDownloads?: string[];
   pendingWifi?: string[];
+  previousCopies?: Episode[];
+}
+// Retain just enough to ask the shell to delete an obsolete enclosure.
+export function rememberCopy(lib: Library, ep: Episode) {
+  const {id, audio, title, showId, show, published} = ep;
+  const copies = lib.previousCopies ??= [];
+  if (!copies.some(item => item.audio === audio))
+    copies.push({id, audio, title, showId, show, published, description: ""});
 }
 export const initial = (): Library => ({
   version: 1,
@@ -71,6 +79,9 @@ export class LibraryStore {
         !data.positions ||
         !Array.isArray(data.bookmarks) ||
         !data.followed ||
+        (data.previousCopies !== undefined && (!Array.isArray(data.previousCopies) ||
+          data.previousCopies.some(item => !item || typeof item.audio !== "string" ||
+            typeof item.title !== "string" || typeof item.show !== "string"))) ||
         [data.offline, data.pendingDownloads, data.pendingWifi].some(ids => ids !== undefined &&
           (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !data.episodes[id]))) ||
         (data.rates !== undefined && (!data.rates || typeof data.rates !== "object" ||
@@ -145,6 +156,9 @@ export class LibraryStore {
       // A refreshed feed may keep the GUID and rotate the enclosure URL.
       const unchanged = (id: string) => !this.data.episodes[id] ||
         this.data.episodes[id].audio === copy.episodes[id]?.audio;
+      for (const id of copy.offline ?? []) {
+        if (!unchanged(id)) rememberCopy(copy, this.data.episodes[id]!);
+      }
       if (copy.offline) copy.offline = copy.offline.filter(unchanged);
       if (copy.pendingDownloads) copy.pendingDownloads = copy.pendingDownloads.filter(unchanged);
       if (copy.pendingWifi) copy.pendingWifi = copy.pendingWifi.filter(id => copy.pendingDownloads?.includes(id));
