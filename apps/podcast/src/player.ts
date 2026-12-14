@@ -408,7 +408,13 @@ export class Player {
     const item = Number.isInteger(status.index) && status.index >= 0 && review.items[status.index];
     if (!terminal && (!validCount || !item)) throw Error("Could not check download progress.");
     const completed = validCount ? status.completed : review.completed;
-    await this.lib.change(l => reconcileDownload(l, status.revision, completed, terminal));
+    const mask = status.savedMask;
+    const firstMissing = 1 << completed;
+    const savedMask = terminal && validCount && typeof mask === "number" && Number.isInteger(mask) &&
+      mask >= 0 && mask < (1 << review.items.length) &&
+      // The lower bits must match the contiguous count in the same reply.
+      (mask & (2 * firstMissing - 1)) === firstMissing - 1 ? mask : undefined;
+    await this.lib.change(l => reconcileDownload(l, status.revision, completed, terminal, savedMask));
     if (!this.alive || this.lib.data.downloadReview && this.lib.data.downloadReview.revision !== review.revision) return;
     this.detachedDownload = !this.transfer && status.state === "working" && this.lib.data.downloadReview?.revision === review.revision;
     this.downloadStatus = status.state === "working" && item ? "Saving " + item.title :

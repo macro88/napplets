@@ -121,3 +121,21 @@ test("a terminal save receipt can recover from a missing file without replacing 
   assert.deepEqual(lib.offline, []);
   assert.equal(lib.episodes[rotated.id]?.audio, rotated.audio);
 });
+
+test("per-item terminal receipts preserve rotated copies and reject late live progress", () => {
+  const lib = initial();
+  const rotated = {...episode, id:"rotated", audio:"https://example.org/new.mp3"};
+  const original = {...rotated, audio:"https://example.org/original.mp3"};
+  lib.episodes = {[episode.id]:episode, [rotated.id]:rotated};
+  lib.queue = [episode.id, rotated.id];
+  lib.offline = [episode.id];
+  lib.pendingDownloads = [rotated.id];
+  const revision = "d".repeat(32);
+  lib.downloadReview = {revision, mode:"wifi", completed:1, items:[reviewedEpisode(episode), reviewedEpisode(original)]};
+  reconcileDownload(lib, revision, 0, true, 2);
+  assert.equal(reconcileDownload(lib, revision, 2, false), false);
+  assert.deepEqual(lib.offline, []);
+  assert.deepEqual(lib.pendingDownloads, [rotated.id, episode.id]);
+  assert.deepEqual(lib.previousCopies?.map(item => item.audio), [original.audio]);
+  assert.deepEqual(lib.queue, [episode.id, rotated.id]);
+});

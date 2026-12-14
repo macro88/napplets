@@ -7,6 +7,7 @@ export type Snapshot = {
 };
 export type DownloadStatus = {
   revision: string; state: "working" | "interrupted" | "completed" | "cancelled"; completed: number; index: number;
+  savedMask?: number;
 };
 type Preview = {
   planVersion: number;

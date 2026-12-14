@@ -47,17 +47,27 @@ export function markCurrentCopy(l: Library, ep: SavedEpisode, saved: boolean) {
   l.offline = [...copies];
   l.pendingDownloads = l.pendingDownloads?.filter(id => id !== ep.id);
 }
-export function reconcileDownload(l: Library, revision: string, completed: number, terminal: boolean) {
+export function reconcileDownload(l: Library, revision: string, completed: number, terminal: boolean, savedMask?: number) {
   const review = l.downloadReview;
   if (!review || review.revision !== revision || completed > review.items.length ||
       (completed <= review.completed && !terminal)) return false;
-  for (const ep of review.items.slice(review.completed, completed)) markCurrentCopy(l, ep, true);
-  if (terminal && completed < review.completed) {
-    // A cold check can find that an earlier file disappeared. Expose only
-    // the still-current episode links for retry, preserving rotated files.
-    const missing = review.items.slice(completed, review.completed)
-      .filter(ep => l.episodes[ep.id]?.audio === ep.audio).map(ep => ep.id);
-    l.offline = l.offline?.filter(id => !missing.includes(id));
+  let missing: string[] = [];
+  if (terminal && savedMask !== undefined) {
+    for (const [index, ep] of review.items.entries()) {
+      const saved = (savedMask & (1 << index)) !== 0;
+      markCurrentCopy(l, ep, saved);
+      if (!saved && l.episodes[ep.id]?.audio === ep.audio) missing.push(ep.id);
+    }
+  } else {
+    for (const ep of review.items.slice(review.completed, completed)) markCurrentCopy(l, ep, true);
+    if (terminal && completed < review.completed) {
+      // Older hosts can only report the contiguous prefix after a missing copy.
+      missing = review.items.slice(completed, review.completed)
+        .filter(ep => l.episodes[ep.id]?.audio === ep.audio).map(ep => ep.id);
+      l.offline = l.offline?.filter(id => !missing.includes(id));
+    }
+  }
+  if (missing.length) {
     l.pendingDownloads = [...new Set([...(l.pendingDownloads ?? []), ...missing])];
     if (review.mode === "wifi") l.pendingWifi = [...new Set([...(l.pendingWifi ?? []), ...missing])];
   }

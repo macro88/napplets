@@ -1349,6 +1349,44 @@ test("a reopened independent save reconciles the reviewed files without requesti
   expect(await body().evaluate(() => window.opens)).toEqual([]);
 });
 
+for (const state of ["interrupted", "cancelled"] as const) test("a later offline copy survives earlier removal when the receipt is " + state, async ({page}) => {
+  let f = await open(page, independentHost);
+  const button = (name: string) => f.getByRole("button", {name, exact:true});
+  const body = () => f.locator("body");
+  const saved = async () => JSON.parse(await body().evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
+  for (const title of [B, C]) {
+    await button("Home").click();
+    await button("Open " + title).click();
+    await button("Add last").click();
+  }
+  await button("Library").click();
+  await button("Downloads").click();
+  await f.getByRole("checkbox").check();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  const first = await saved();
+  const {revision, items} = first.downloadReview;
+  first.offline = first.queue;
+  first.pendingDownloads = [];
+  first.downloadReview.completed = 2;
+  const receipt = {revision, state, completed:0, index:0, savedMask:2};
+  f = await open(page, independentHost + "window.downloadReceipt=" + JSON.stringify(receipt) + ";", JSON.stringify(first));
+  await button("Library").click();
+  await button("Downloads").click();
+  await expect(button("Retry on Wi-Fi")).toHaveCount(1);
+  await expect(button("Remove offline audio")).toHaveCount(1);
+  expect((await saved()).offline).toEqual([first.queue[1]]);
+  expect((await saved()).pendingDownloads).toEqual([first.queue[0]]);
+  expect((await saved()).downloadReview).toBeUndefined();
+  expect(await body().evaluate(() => window.opens)).toEqual([]);
+
+  await button("Retry on Wi-Fi").click();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  const retry = await body().evaluate(() => (window as any).opens.at(-1).experimentalPlan);
+  expect(retry.revision).not.toBe(revision);
+  expect(retry.items.map((item: {url:string}) => item.url)).toEqual([items[0].audio]);
+  expect((await saved()).queue).toEqual(first.queue);
+});
+
 test("uncertain status and cancel preserve the reviewed job until a Wi-Fi opt-out is confirmed", async ({page}) => {
   let f = await open(page, independentHost);
   const button = (name:string) => f.getByRole("button",{name,exact:true});
