@@ -1073,17 +1073,32 @@ test("a saved point never looks like the end while the duration is unknown", asy
 });
 
 test("a public feed redirect supplies a directory without changing the subscription or the XML", async ({page}) => {
-  const f = await open(page,previewHost + `
-    window.napplet.media.experimentalListening.feedBase=async url => url === "https://original.example/rss" ? "https://cdn.example/shows/" : null;
-    window.napplet.resource.bytes=async ()=>new Blob(['<rss><channel><title>Moved</title><item xml:base="audio/"><title>First</title><guid>one</guid><enclosure url="ep.mp3" type="audio/mpeg"/></item></channel></rss>']);
+  // For the cross-repository proof this input comes from a real TLS redirect
+  // and Hypergolic's Resource broker. The browser unit path uses the same shape.
+  const capture = process.env.PODCAST_REDIRECT_PROOF;
+  const feed = capture ? JSON.parse(readFileSync(capture, "utf8")) as {
+    source: string; directory: string; mime: string; xml: string;
+  } : {
+    source:"https://original.example/rss", directory:"https://cdn.example/shows/", mime:"application/rss+xml",
+    xml:'<rss><channel><title>Moved</title><item xml:base="audio/"><title>First</title><guid>one</guid><enclosure url="ep.mp3" type="audio/mpeg"/></item></channel></rss>',
+  };
+  expect(feed.xml).not.toContain('rel="self"');
+  const f = await open(page, previewHost + `
+    const feed = ${JSON.stringify(feed).replaceAll("<", "\\u003c")};
+    delete window.napplet.outbox;
+    const bytes = window.napplet.resource.bytes;
+    window.napplet.media.experimentalListening.feedBase = async url => url === feed.source ? feed.directory : null;
+    window.napplet.resource.bytes = async url => url === feed.source ? new Blob([feed.xml], {type:feed.mime}) : bytes(url);
   `);
   await f.getByRole("button",{name:"Add RSS feed"}).click();
-  await f.getByLabel("Public feed URL").fill("https://original.example/rss");
+  await f.getByLabel("Public feed URL").fill(feed.source);
   await f.getByRole("button",{name:"Preview feed"}).click();
+  await f.getByRole("button",{name:"Follow show",exact:true}).click();
   await f.getByRole("button",{name:"Play First",exact:true}).click();
-  const body=f.locator("body");
-  await expect.poll(() => body.evaluate(() => (window as any).opens[0]?.source?.url)).toBe("https://cdn.example/shows/audio/ep.mp3");
-  expect(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1"))).toContain("rss:https://original.example/rss");
+  const body = f.locator("body");
+  await expect.poll(() => body.evaluate(() => (window as any).opens[0]?.source?.url)).toBe(feed.directory + "audio/ep.mp3");
+  const state = JSON.parse(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1"))!);
+  expect(Object.keys(state.followed)).toEqual(["rss:" + feed.source]);
 });
 
 test("public relative enclosures use the declared feed base without changing the subscription", async ({page}) => {
