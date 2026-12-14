@@ -96,6 +96,22 @@ export function publicUrl(candidate: string, localImport = false) {
     return;
   return safe;
 }
+export function publicFeedUrl(input: string) {
+  const url = publicUrl(input, true);
+  if (!url) return;
+  const parts = decodeURIComponent(new URL(url).pathname).split("/");
+  for (const part of parts) {
+    const stem = part.replace(/\.(rss|xml|atom)$/i, "");
+    if (stem.length < 35) continue;
+    // Keep readable public slugs and publisher names with decimal feed IDs.
+    // These patterns cannot identify every access credential in a URL.
+    const words = stem.split("-");
+    const readable = words.length >= 3 && words.every(word => /^[a-z]{1,22}$|^\d{1,8}$/.test(word));
+    const namedFeed = /^[a-z]{24,64}\d{6,14}$/.test(stem);
+    if (!readable && !namedFeed) return;
+  }
+  return url;
+}
 function podloveChapters(item: Element): Passage[] | undefined {
   const chapters = Array.from(item.children).find(
     (c) =>

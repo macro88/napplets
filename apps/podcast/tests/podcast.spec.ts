@@ -1426,3 +1426,49 @@ for (const colorScheme of ["light", "dark"] as const) test("small phone and enla
   await expect(button("Remove " + B)).toBeEnabled();
   await fit();
 });
+
+test("opaque membership paths stay out of public RSS requests while readable and publisher feeds open", async ({page}) => {
+  const host = controlled + `
+    window.feedReads = [];
+    const artwork = window.napplet.resource.bytes;
+    window.napplet.resource.bytes = async url => {
+      if (url.endsWith(".jpg")) return artwork(url);
+      window.feedReads.push(url);
+      return new Blob(['<rss><channel><title>Wire proof</title><item><title>First</title><guid>one</guid><enclosure url="https://audio.example.org/ep.mp3" type="audio/mpeg"/></item></channel></rss>']);
+    };
+  `;
+  let f = await open(page, host);
+  const button = (name:string) => f.getByRole("button", {name,exact:true});
+  const read = () => f.locator("body").evaluate(() => (window as any).feedReads);
+  const openUrl = async (url:string) => {
+    await button("Home").click();
+    await button("Add RSS feed").click();
+    await f.getByLabel("Public feed URL").fill(url);
+    await button("Preview feed").click();
+  };
+  const token = "rZ8uLaS7Tw4KwG2VnQhM3UjPrY0BdXCoFNsEi69q";
+  for (const route of [token + "/feed.xml", "feeds/" + token + ".rss", "feeds/%72" + token.slice(1) + "/index.xml"]) {
+    await openUrl("https://feeds.example.org/" + route);
+    await expect(f.getByText(/Use a public HTTPS address|Wire proof/).first()).toBeVisible();
+    expect(await read()).toEqual([]);
+  }
+  const publicFeeds = [
+    "https://www.nasa.gov/feeds/podcasts/houston-we-have-a-podcast/",
+    "https://feeds.megaphone.fm/nationalaeronauticsandspaceadministration1776343825",
+    "https://feeds.example.org/weekly-interviews-about-science-and-the-night-sky.xml",
+  ];
+  for (const url of publicFeeds) {
+    await openUrl(url);
+    await expect(f.getByRole("heading", {name:"Wire proof"})).toBeVisible();
+  }
+  expect(await read()).toEqual(publicFeeds);
+  const previouslyFollowed = "rss:https://feeds.example.org/" + token + "/feed.xml";
+  f = await open(page, host, JSON.stringify({
+    version:1, episodes:{}, followed:{[previouslyFollowed]:"Legacy saved feed"}, queue:[], current:null,
+    returning:null, positions:{}, bookmarks:[], wifi:false,
+  }));
+  await button("Library").click();
+  await button("Legacy saved feed").click();
+  await expect(f.getByText(/Use a public HTTPS address/)).toBeVisible();
+  expect(await read()).toEqual([]);
+});

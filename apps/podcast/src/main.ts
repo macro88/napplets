@@ -13,7 +13,7 @@ import {
 import { runtimeHasDomain } from "./domain-availability.ts";
 import {
   formatTime,
-  publicUrl,
+  publicFeedUrl,
   nostrEpisodes,
   parseFeed,
   parsePassages,
@@ -527,7 +527,7 @@ async function importFeed(privateMode = false) {
   } else go(parsed, parsed.id);
 }
 async function openFeed(input: string) {
-  const url = publicUrl(input, true);
+  const url = publicFeedUrl(input);
   if (!url) {
     feedError = "Use a public HTTPS address without keys, queries or fragments. For a membership feed, paste the XML below and choose Import privately.";
     render();
