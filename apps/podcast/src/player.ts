@@ -42,6 +42,25 @@ export class Player {
     private update: () => void,
     private notify: (text: string) => void,
   ) {}
+  async recover() {
+    const saved = this.lib.data.recovery;
+    if (!saved || !this.preview?.recover) return;
+    const point = await this.preview.recover(saved.revision);
+    if (!this.alive || this.id || !point || point.revision !== saved.revision ||
+        !Number.isInteger(point.index) || point.index < saved.index || point.index >= saved.ids.length ||
+        !Number.isFinite(point.position) || point.position < 0 || point.position > 43200) return;
+    await this.lib.change(l => {
+      const plan = l.recovery;
+      if (!plan || plan.revision !== saved.revision || plan.index !== saved.index ||
+          l.current !== plan.ids[plan.index]) return false;
+      if (point.index !== plan.index) {
+        const entries = plan.ids.slice(plan.index).map(id => l.episodes[id]!);
+        if (!advancePlan(l, entries, 0, point.index - plan.index)) return false;
+      }
+      l.positions[plan.ids[point.index]!] = point.position;
+      delete l.recovery;
+    });
+  }
   get connected() {
     return !!this.id;
   }
@@ -90,9 +109,12 @@ export class Player {
         l.current = ep.id;
         l.episodes[ep.id] = ep;
         l.queue = l.queue.filter((id) => id !== ep.id);
+        delete l.recovery;
         if (this.preview) {
           episodes = sequence(l, ep);
           request = plan(l, episodes, "play", startAt);
+          if (this.preview.recover)
+            l.recovery = {revision: request.revision, ids: episodes.map(item => item.id), index: 0};
         }
       },
       async () => {
@@ -264,6 +286,7 @@ export class Player {
           requestedPlay = true;
           void this.lib.change(l => {
             if (!advancePlan(l, episodes, before, next)) throw Error("Queue changed.");
+            if (l.recovery && l.recovery.revision === request?.revision) l.recovery.index = next;
           }).then(() => this.update(), () => {
             if (live()) this.detach(true);
             this.notify("Queue changed. Start the next episode to continue.");

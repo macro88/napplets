@@ -21,6 +21,7 @@ export interface Library {
   pendingDownloads?: string[];
   pendingWifi?: string[];
   previousCopies?: Episode[];
+  recovery?: {revision: string; ids: string[]; index: number};
 }
 // Retain just enough to ask the shell to delete an obsolete enclosure.
 export function rememberCopy(lib: Library, ep: Episode) {
@@ -113,6 +114,12 @@ export class LibraryStore {
         throw Error(
           "This saved library could not be opened. Your saved copy has been preserved.",
         );
+      const plan = data.recovery;
+      if (plan && (!/^[a-f0-9]{32}$/.test(plan.revision) || !Array.isArray(plan.ids) ||
+          !Number.isInteger(plan.index) || plan.index < 0 || plan.index >= plan.ids.length ||
+          plan.ids.length > 4 || plan.ids[plan.index] !== data.current ||
+          plan.ids.slice(plan.index).some(id => typeof id !== "string" || !Object.hasOwn(data.episodes, id))))
+        delete data.recovery;
       this.data = data;
     }
     this.ready = true;
@@ -175,6 +182,9 @@ export class LibraryStore {
       ]);
       for (const id of Object.keys(copy.episodes))
         if (!keep.has(id)) delete copy.episodes[id];
+      if (copy.recovery && (copy.recovery.ids[copy.recovery.index] !== copy.current ||
+          copy.recovery.ids.slice(copy.recovery.index).some(id => !copy.episodes[id] || !unchanged(id))))
+        delete copy.recovery;
       let raw = JSON.stringify(copy);
       // Prioritize playable sources, chapter times and listener state over
       // long show notes when a large import would otherwise prevent saving.

@@ -1171,6 +1171,33 @@ test("a refreshed GUID keeps its queue and subscription while old audio remains 
   expect(last.followed).toEqual(before.followed);
 });
 
+test("a cold launch recovers only the matching reviewed queue and never starts sound", async ({page}) => {
+  const host = previewHost + `
+    media.experimentalListening.recover=async revision=>({revision,index:1,position:1868.078});
+  `;
+  let f = await open(page,host);
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const data = () => f.locator("body").evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
+  await button("Play episode").click();
+  await f.locator("body").evaluate(() => window.tick(5));
+  await button("Home").click();
+  await button("Play " + B).click();
+  const before = await data();
+  const receipt = JSON.parse(before).recovery;
+  expect(receipt.ids).toHaveLength(2);
+  f = await open(page,host,before);
+  await expect(button("Resume at 31:08")).toBeVisible();
+  const restored = JSON.parse(await data());
+  expect(restored.current).toBe(receipt.ids[1]);
+  expect(restored.positions[restored.current]).toBe(1868.078);
+  expect(restored.returning).toBeNull();
+  expect(restored.recovery).toBeUndefined();
+  expect(await f.locator("body").evaluate(() => window.opens)).toEqual([]);
+  f = await open(page,host.replace("({revision,index", "({revision:'wrong',index"),before);
+  await expect(button("Home")).toBeVisible();
+  expect(JSON.parse(await data()).current).toBe(receipt.ids[0]);
+});
+
 test("waking on a paused queue item saves its advanced native position without repeating the seek", async ({page}) => {
   const f = await open(page,previewHost + `
     window.pauseAt=(position)=>st.get(cur)?.({status:"paused",reason:"user",position});

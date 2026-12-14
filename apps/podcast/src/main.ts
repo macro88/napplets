@@ -1065,6 +1065,7 @@ function applyTheme(t: Theme) {
 async function init() {
   try {
     await lib.load();
+    await player.recover().catch(() => say("Could not restore background progress. Your last saved position is still available."));
     await loadTranscripts().catch(() => say("Saved transcripts could not be opened."));
     initialized = true;
     render();

@@ -7,6 +7,7 @@ export type Snapshot = {
 };
 type Preview = {
   planVersion: number;
+  recover?(revision: string): Promise<{revision:string; index:number; position:number} | null>;
   cancelNext(id: string): void;
   watch(id: string, callback: (value: Snapshot) => void): {close():void};
   setRate(id: string, rate: number): void;
