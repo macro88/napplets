@@ -206,12 +206,20 @@ export class Player {
         !(s.status === "stopped" && s.reason === "error" &&
           s.position < this.position)
       ) {
-        if (
-          this.pendingSeek !== undefined &&
-          (this.sentSeek || (request && s.status === "playing")) &&
-          Math.abs(s.position - this.pendingSeek) < 5
-        )
-          this.pendingSeek = undefined;
+        if (this.pendingSeek !== undefined) {
+          // A suspended guest can miss the initial seek and see only a later
+          // pause. Accept progress from the matching native plan. A manual
+          // seek still needs confirmation near the requested position.
+          const resumed = request && !this.sentSeek && this.listening?.revision === request.revision &&
+            (s.status === "playing" || (s.status === "paused" &&
+              (s.reason === "user" || s.reason === "focus-lost" || this.listening.ready))) &&
+            s.position > this.pendingSeek - 5;
+          if (resumed || ((this.sentSeek || (request && s.status === "playing")) &&
+              Math.abs(s.position - this.pendingSeek) < 5)) {
+            this.pendingSeek = undefined;
+            if (resumed) hadPlayback = true;
+          }
+        }
         this.position = s.position;
       }
       this.status = {

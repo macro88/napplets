@@ -1171,6 +1171,32 @@ test("a refreshed GUID keeps its queue and subscription while old audio remains 
   expect(last.followed).toEqual(before.followed);
 });
 
+test("waking on a paused queue item saves its advanced native position without repeating the seek", async ({page}) => {
+  const f = await open(page,previewHost + `
+    window.pauseAt=(position)=>st.get(cur)?.({status:"paused",reason:"user",position});
+  `);
+  const button = (name:string) => f.getByRole("button",{name,exact:true});
+  const body = f.locator("body");
+  const read = async () => JSON.parse(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
+  await button("Play episode").click();
+  await body.evaluate(() => window.tick(61.488));
+  await button("Home").click();
+  await button("Play " + B).click();
+  const before = await read();
+  const next = before.returning;
+  expect(before.positions[next]).toBe(61.488);
+  await body.evaluate(() => {
+    // The native player moved on while the guest was suspended. A pause
+    // during a sequential transfer may have already released the decoder.
+    (window as any).receipt({index:1,ready:false});
+    (window as any).pauseAt(109.694);
+  });
+  await expect.poll(async () => (await read()).positions[next]).toBe(109.694);
+  expect((await read()).current).toBe(next);
+  await expect(f.getByText(/Waiting for the player to allow seeking/)).toHaveCount(0);
+  expect(await body.evaluate(() => window.commands.filter(c => c.action==="seek"))).toEqual([]);
+});
+
 test("a cumulative queue receipt cannot write the next position to the interrupted show", async ({page}) => {
   const f = await open(page,previewHost);
   const button = (name:string) => f.getByRole("button",{name,exact:true});
