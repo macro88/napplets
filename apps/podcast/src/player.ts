@@ -456,9 +456,13 @@ export class Player {
         if (!item) return;
         this.downloadStatus = snapshot.waiting ? "Waiting for Wi-Fi" :
           item.title + (snapshot.download >= 0 ? " · " + snapshot.download + "%" : "");
-        if (!done.has(index) && (mode === "remove" ? !snapshot.saved : snapshot.saved)) {
-          done.add(index);
-          void this.markSaved(item, snapshot.saved);
+        // While suspended we receive only the last snapshot. Native saves
+        // run in order and advance only after installation succeeds.
+        const complete = mode === "remove" ? !snapshot.saved : snapshot.saved;
+        for (let i = 0; i < index + (complete ? 1 : 0); i++) {
+          if (done.has(i)) continue;
+          done.add(i);
+          void this.markSaved(list[i]!, mode !== "remove");
         }
         this.update();
       }), mediaOnEnded(id, event => {

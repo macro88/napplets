@@ -1013,6 +1013,26 @@ test("a save has its own status, offline row and remove confirmation without pla
   expect(await body.evaluate(() => window.commands)).toEqual([]);
 });
 
+test("a single final receipt after background saves covers every installed episode", async ({page}) => {
+  const f = await open(page, previewHost);
+  for (const title of [C, B]) {
+    await f.getByRole("button",{name:"Open "+title,exact:true}).click();
+    await f.getByRole("button",{name:"Add last",exact:true}).click();
+    await f.getByRole("button",{name:"Home",exact:true}).click();
+  }
+  await f.getByRole("button",{name:"Library",exact:true}).click();
+  await f.getByRole("button",{name:"Downloads",exact:true}).click();
+  await f.getByRole("checkbox").check();
+  await expect(f.getByText("Review in the shell")).toBeVisible();
+  const body = f.locator("body");
+  await body.evaluate(() => { (window as any).receipt({index:1, saved:true}); window.retire("ended"); });
+  await expect.poll(async () => {
+    const l = JSON.parse(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
+    return [l.offline?.length,l.pendingDownloads?.length];
+  }).toEqual([2,0]);
+  expect(await body.evaluate(() => window.commands)).toEqual([]);
+});
+
 test("an interrupted Wi-Fi download retries on Wi-Fi and opt-out forgets the request", async ({page}) => {
   const f = await open(page, previewHost);
   await f.getByRole("button",{name:"Open "+B,exact:true}).click();
