@@ -155,7 +155,7 @@ function privateCredentials(channel: Element) {
   };
 }
 
-export function parseFeed(raw: string, url: string, imported: boolean | "private" = false): Feed {
+export function parseFeed(raw: string, url: string, imported: boolean | "private" = false, directory?: string | null): Feed {
   const local = imported === "private";
   const limit = 2 * 1024 * 1024;
   if (imported && (raw.length > limit || new TextEncoder().encode(raw).length > limit))
@@ -184,7 +184,8 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
   const selfLink = !imported && Array.from(channel.children).find(
     e => e.localName === "link" && e.getAttribute("rel") === "self",
   )?.getAttribute("href");
-  const canonical = selfLink && publicUrl(selfLink);
+  const canonical = (selfLink && publicUrl(selfLink)) ||
+    (!imported && directory?.endsWith("/") && publicUrl(directory));
   const resolve = (el: Element | undefined | null, raw?: string | null) => {
     if (imported) return https(raw, url);
     const ancestors: Element[] = [];

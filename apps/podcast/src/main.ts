@@ -544,7 +544,10 @@ async function openFeed(input: string) {
   let failure =
     "Could not read this public feed. Check the URL and try again. Some shells restrict RSS files.";
   try {
-    const parsed = parseFeed(await readText(url), url);
+    const xml = await readText(url);
+    if (!stillOpen()) return;
+    const directory = await player.preview?.feedBase?.(url).catch(() => null);
+    const parsed = parseFeed(xml, url, false, directory);
     if (!stillOpen()) return;
     failure =
       "Could not save the updated episodes to your library. Try opening the feed again.";

@@ -1072,6 +1072,20 @@ test("a saved point never looks like the end while the duration is unknown", asy
   await expect(f.getByRole("slider")).toHaveValue("20");
 });
 
+test("a public feed redirect supplies a directory without changing the subscription or the XML", async ({page}) => {
+  const f = await open(page,previewHost + `
+    window.napplet.media.experimentalListening.feedBase=async url => url === "https://original.example/rss" ? "https://cdn.example/shows/" : null;
+    window.napplet.resource.bytes=async ()=>new Blob(['<rss><channel><title>Moved</title><item xml:base="audio/"><title>First</title><guid>one</guid><enclosure url="ep.mp3" type="audio/mpeg"/></item></channel></rss>']);
+  `);
+  await f.getByRole("button",{name:"Add RSS feed"}).click();
+  await f.getByLabel("Public feed URL").fill("https://original.example/rss");
+  await f.getByRole("button",{name:"Preview feed"}).click();
+  await f.getByRole("button",{name:"Play First",exact:true}).click();
+  const body=f.locator("body");
+  await expect.poll(() => body.evaluate(() => (window as any).opens[0]?.source?.url)).toBe("https://cdn.example/shows/audio/ep.mp3");
+  expect(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1"))).toContain("rss:https://original.example/rss");
+});
+
 test("public relative enclosures use the declared feed base without changing the subscription", async ({page}) => {
   const f = await open(page,controlled + `
     window.napplet.resource.bytes=async ()=>new Blob(['<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Moved</title><atom:link rel="self" href="https://host.example/series/feed.xml"/><item xml:base="audio/"><title>First</title><guid>one</guid><enclosure url="ep.mp3" type="audio/mpeg"/></item></channel></rss>']);
