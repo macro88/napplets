@@ -1033,6 +1033,25 @@ test("an interrupted Wi-Fi download retries on Wi-Fi and opt-out forgets the req
   await expect(f.getByText("Pending",{exact:true})).toHaveCount(0);
 });
 
+test("a saved point never looks like the end while the duration is unknown", async ({page}) => {
+  const f = await open(page, controlled + `
+    window.napplet.resource.bytes = async () => new Blob(['<rss><channel><title>News</title><item><title>Today</title><guid>today</guid><enclosure url="https://host.example/today.m4a" type="audio/mp4"/></item></channel></rss>']);
+    media.sendCommand = (id, action) => {
+      if (action === "play") st.get(id)?.({status:"buffering", position:19});
+    };
+  `);
+  await f.getByRole("button", {name:"Add RSS feed"}).click();
+  await f.getByLabel("Public feed URL").fill("https://host.example/rss");
+  await f.getByRole("button", {name:"Preview feed"}).click();
+  await f.getByRole("button", {name:"Play Today", exact:true}).click();
+  await expect(f.locator(".times [data-position]")).toHaveText("0:19");
+  await expect(f.getByText("Duration unavailable")).toBeVisible();
+  await expect(f.getByRole("slider")).toHaveCount(0);
+  await f.locator("body").evaluate(() => window.tick(20));
+  await expect(f.getByRole("slider")).toHaveAttribute("max", "4700");
+  await expect(f.getByRole("slider")).toHaveValue("20");
+});
+
 test("public relative enclosures use the declared feed base without changing the subscription", async ({page}) => {
   const f = await open(page,controlled + `
     window.napplet.resource.bytes=async ()=>new Blob(['<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Moved</title><atom:link rel="self" href="https://host.example/series/feed.xml"/><item xml:base="audio/"><title>First</title><guid>one</guid><enclosure url="ep.mp3" type="audio/mpeg"/></item></channel></rss>']);

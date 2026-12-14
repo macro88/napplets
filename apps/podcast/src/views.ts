@@ -376,7 +376,7 @@ function playerView(state: ScreenState) {
     ) +
     `<div class="trackInfo">${cover(e)}<div><div class="sub">${esc(e.show)}</div><h2 class="episodeTitle">${esc(e.title)}</h2></div></div><div class="playerState">${esc(player.connected ? player.status : retry ? "Playback didn’t start. Try again or choose another episode." : player.status === "Stopped" ? "Playback stopped. Resume to reconnect." : "Ready to resume")}${player.status === "Awaiting player" ? " · Use Play on the shell player." : ""}</div>
     ${player.restoringPosition === undefined ? "" : `<div class="sub">Saved position ${formatTime(player.restoringPosition)} · ${player.actions.includes("seek") ? "Waiting for seek confirmation." : "Waiting for the player to allow seeking."}</div>`}
-    <label class="seek"><span class="sr">Seek in episode</span><input id="scrub" type="range" min="0" max="${len || 1}" value="${where()}" step="1" ${len && player.actions.includes("seek") ? "" : "disabled"}></label>
+    ${len ? `<label class="seek"><span class="sr">Seek in episode</span><input id="scrub" type="range" min="0" max="${len}" value="${where()}" step="1" ${player.actions.includes("seek") ? "" : "disabled"}></label>` : ""}
     <div class="times"><span data-position>${formatTime(where())}</span><span>${len ? formatTime(len) : "Duration unavailable"}</span></div>` +
     '<div class="transport">' +
     btn("rewind", "Back 15 seconds", {
