@@ -15,7 +15,11 @@ Select **Play episode** to hear an original 24-second harbour sound study. Tap *
 | RESOURCE, optional | Read approved podcast artwork, public RSS/Atom XML, chapter JSON, plain transcripts, SRT and WebVTT. Missing extras leave the episode playable. The guest sends no direct network requests. |
 | THEME and KEYS, optional | Host colors and registered play/pause, rewind and bookmark actions. The standalone controls also support keyboard navigation and system light/dark appearance. |
 
-The first native Play on a new Hypergolic source requires listener approval. Offline audio, Wi-Fi transfers, automatic switching while locked, rate and native sleep timer await host integration. Ordinary RSS XML also needs an approved feed-reading path on Hypergolic. Download settings currently store only the listener's preference. The checked target, proposed contract and exact phone tests are in the [Hypergolic v0.6.0 handoff](host-handoff.md).
+## Podcast 0.2.0
+
+In Hypergolic v0.6.1, review a new audio source before playback. For compatible files, choose **Save offline** at approval. The speaker menu offers playback speed, a sleep timer and removal of saved audio. The player manages these files. Podcast cannot enumerate them or schedule Wi-Fi transfers through the standard interface. A transition to a new episode can require another approval.
+
+Public RSS and Atom feeds use Resource. Use private import for membership feeds. Podcast can detect some credentials in URLs but cannot reliably distinguish every private link from a public one. [Shell behavior and development experiments](host-handoff.md)
 
 ## Verification
 
@@ -31,7 +35,7 @@ pnpm gallery:build --use-built-guests
 pnpm gallery:verify
 ```
 
-The unsigned HTML is 68,268 bytes, SHA-256 `d16b0edb2b9cceb42038d793d3f658adb8df3d57d397d12cd24f714ae7fc09c0`.
+The unsigned HTML is 120,628 bytes, SHA-256 `bb8a43b4e9506c83cec113c432302de65b6be3c5d85bb94638491de5bedcf01e`.
 
 The production guest is one standalone `dist/index.html`. The build emits an unsigned kind 35129 manifest with identifier `podcast`, icon and two real screenshots. The Studio build retains these files together as `podcast-unsigned`. The source starts from the [upstream boilerplate](https://github.com/napplet/boilerplate/tree/cbbebe9bd56271277b054535c0a8d720a588f61d) and uses SDK 0.39.0.
 
@@ -39,7 +43,7 @@ The production guest is one standalone `dist/index.html`. The build emits an uns
 - Long positions, delivery results, denial, native Play and session retirement use controlled host observations. The trace fixture draws on the pinned model's destroyed-session, storage-success and relay-acknowledged publication records. Model coverage ends at those protocol observations. [Model revision](https://github.com/nostrocket/Nostr-Applet-Protocol-Formal-Verification/tree/7fa21cd5bb54e4772879aeef08b0905d561c9016) · [Artifact tests](tests/podcast.spec.ts)
 - The share regressions inspect the unsigned kind 1 template handed to the shell. Recent and followed-show episodes carry a NIP-18 quote tag with the referenced event ID, its author and an available relay hint. Public RSS episodes with a shareable item GUID carry the NIP-73 identifier and type. Cancelling and bookmarking make zero publish calls. [NIP-18 quote reposts](https://github.com/nostr-protocol/nips/blob/97d3531c44bf2e0869855fc95f6421da75016372/18.md#quote-reposts)
 - The regression suite includes queued RSS enclosure changes, title targets and saving or sharing while waiting for a resume seek. Only full journeys in Hypergolic count for product acceptance.
-- Upstream unsigned-artifact conformance passed eight checks. Five signed-manifest checks and the clean-teardown measurement were skipped. The source scan reported three size advisories for the controller and screen rendering.
+- Run unsigned conformance with `pnpm --dir apps/podcast test:conformance`. Signed checks require a release event.
 - Device acceptance for startup, 30 minutes locked, native interruptions, continuous play, offline replay and accessibility is pending. This is an unsigned Studio preview. Release and bundling are separate milestones. [Brief](brief.md) · [Design](design.md) · [Native acceptance](host-handoff.md#first-phone-run)
 
 Use **Search** on Home to find a publisher by show name. Submitting a name sends it and its version without spaces to the Nostr search relay at search.nos.today. Repeating the same search keeps existing matches visible during refresh. Open a result to load episodes through the publisher’s relay list. If those relays return a partial or empty listing, Podcast also checks the search relay for episodes from that same publisher. Podcast recognizes both podcast episode events and short notes with a title followed by a direct HTTPS audio link. Search requires Outbox access.

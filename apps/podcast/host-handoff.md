@@ -1,5 +1,9 @@
 # Podcast handoff for Hypergolic
 
+## Podcast 0.2.0 on Hypergolic v0.6.1
+
+The release runtime supports public feed requests and standard media sessions. Hypergolic provides its own offline save and removal, speed and timer controls. Podcast points listeners to the player and hides any saved or pending indicators from an earlier experimental session. Verify download completion, offline return, speed retention and timing independently before counting them towards 1.0. Testing a private snapshot in the development app with the production runtime cannot prove a signed upgrade.
+
 ## Development preview for v0.6.1
 
 Podcast checks for the optional listening interface and plan version 1. Compatible development builds offer a per-show speed, a native sleep timer, saved episodes, Wi-Fi queue downloads and reviewed transitions. The standard session and media controls remain available on other shells. This preview is outside the current NAP-MEDIA draft.

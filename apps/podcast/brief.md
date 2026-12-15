@@ -1,6 +1,6 @@
 # Podcast
 
-**Status** — Ready for design. Matt confirmed the complete first-release recap on 11 December 2026 and asked Studio to move into design. [Design and build handoff](design.md)
+**Status** — 0.2.0 candidate. The original goals below guide work towards 1.0. See the [current capabilities](README.md#podcast-020) for the features available in this version. [Design and build handoff](design.md)
 
 ## First release
 

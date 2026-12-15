@@ -94,9 +94,8 @@ function episodeNote(state: ScreenState, ep: Episode) {
   const saved = bookmarks.some(m => m.id === ep.id);
   return [ep.show, ep.duration && durationLabel(ep.duration),
     at >= 0 && "Queued #" + (at + 1), saved && "Bookmark saved",
-    state.lib.data.offline?.includes(ep.id) ? "Saved offline" :
-    state.lib.data.pendingDownloads?.includes(ep.id) ? "Download pending" :
-      (saved || at >= 0) && "Streaming only"].filter(Boolean).join(" · ");
+    state.player.preview && state.lib.data.offline?.includes(ep.id) ? "Saved offline" :
+    state.player.preview && state.lib.data.pendingDownloads?.includes(ep.id) && "Download pending"].filter(Boolean).join(" · ");
 }
 function searchView(state: ScreenState) {
   const { showTerm, searchStatus, showMatches, recent } = state;
@@ -187,8 +186,8 @@ export function queueView(state: ScreenState, side = false) {
       e.show,
       e.duration && durationLabel(e.duration),
       l.bookmarks.some((mark) => mark.id === e.id) && "Bookmark saved",
-      l.offline?.includes(e.id) && "Saved offline",
-      l.pendingDownloads?.includes(e.id) && "Download pending",
+      state.player.preview && l.offline?.includes(e.id) && "Saved offline",
+      state.player.preview && l.pendingDownloads?.includes(e.id) && "Download pending",
     ].filter(Boolean).join(" · ");
     return `<div class="episodeRow ${index === undefined ? "queueCurrent" : "queueItem"}">
       <button type="button" data-action="detail" data-id="${esc(e.id)}" class="rowTitle" aria-label="Open ${esc(e.title)}" aria-describedby="${noteId}">
@@ -201,8 +200,7 @@ export function queueView(state: ScreenState, side = false) {
   return (
     (side ? "<h2>Up next</h2>" : '<div class="queueList">' +
       heading("Queue", l.queue.length
-        ? (state.player.preview ? "" : '<span class="sub">Streaming only</span>') +
-          btn("edit-queue", state.route.editingQueue ? "Done" : "Edit")
+        ? btn("edit-queue", state.route.editingQueue ? "Done" : "Edit")
         : "")) +
     (!side && ep
       ? queueRow(ep, btn("player", "Open player", { icon: "next", style: "quiet" }))
@@ -326,10 +324,10 @@ function episode(state: ScreenState, e: Episode) {
     actions(
       state.player.preview && lib.data.offline?.includes(e.id) ?
         btn("downloads", "Saved offline", {icon:"download", text:"Saved offline"}) :
-      btn("download-info", "Download", {
+      btn("download-info", state.player.preview ? "Download" : "Offline options", {
         id: e.id,
         icon: "download",
-        text: "Download",
+        text: state.player.preview ? "Download" : "Offline options",
       }),
       btn(
         "follow",
@@ -398,8 +396,8 @@ function playerView(state: ScreenState) {
     }) : "") +
     (player.preview ? btn("controls", "Playback controls", {
       icon: "clock", text: (player.listening?.rate ?? 1) + "× · Sleep timer",
-    }) : btn("controls", "Speed and sleep timer unavailable", {
-      icon: "clock", text: "Speed & sleep unavailable",
+    }) : btn("controls", "Speed and sleep timer", {
+      icon: "clock", text: "Speed & sleep timer",
     })) +
     (!shareRef(e) ? empty("Private listening. Bookmarks stay here. Public sharing is unavailable.") : "")
   );
@@ -511,10 +509,8 @@ export function content(state: ScreenState) {
       }
       return (
         heading("Downloads", "", true) +
-        `<div class="setting"><label><input type="checkbox" id="wifi" ${lib.data.wifi ? "checked" : ""}> Download my queue on Wi-Fi</label></div>` +
-        empty(
-          "This shell has no durable episode-download service. Your preference is saved. Streaming and bookmarks remain available.",
-        )
+        empty("When you start an episode, choose Save offline if your player offers it.") +
+        empty("To free space, look for Remove offline audio in the player’s speaker menu. Podcast can’t list copies saved by your player.")
       );
     case "controls":
       if (player.preview) {
@@ -534,7 +530,7 @@ export function content(state: ScreenState) {
       return (
         heading("Playback controls", "", true) +
         empty(
-          "The current media connection does not provide playback speed or a sleep timer that can run with the screen locked.",
+          "Open the speaker menu in your player to change speed or set a sleep timer. Options vary by player.",
         ) +
         btn("back", "Return to player")
       );

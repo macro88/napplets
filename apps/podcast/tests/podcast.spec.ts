@@ -181,22 +181,9 @@ test("a destroyed session does not complete an episode and missing download supp
   await f.getByRole("button", { name: "Back", exact: true }).click();
   await f.getByRole("button", { name: "Library", exact: true }).click();
   await f.getByRole("button", { name: "Downloads", exact: true }).click();
-  await f.getByLabel("Download my queue on Wi-Fi").check();
-  await expect(
-    f.getByText(/no durable episode-download service/),
-  ).toBeVisible();
-  await expect
-    .poll(() =>
-      f
-        .locator("body")
-        .evaluate(
-          async () =>
-            JSON.parse(
-              await window.napplet.storage.getItem("podcast.library.v1"),
-            ).wifi,
-        ),
-    )
-    .toBe(true);
+  await expect(f.getByRole("checkbox")).toHaveCount(0);
+  await expect(f.getByText(/choose Save offline/)).toBeVisible();
+  await expect(f.getByText(/Remove offline audio/)).toBeVisible();
 });
 test("real gallery audio decodes, advances and responds to pause", async ({
   page,
@@ -425,7 +412,7 @@ test.describe("on a touch screen", () => {
     await button("Add last").tap();
     await button("Home").tap();
     await button("Play episode").tap();
-    const info = button("Speed and sleep timer unavailable");
+    const info = button("Speed and sleep timer");
     await checkTarget(info);
     expect(await info.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
     await button("Open queue").tap();
