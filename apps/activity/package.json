@@ -1,0 +1,27 @@
+{
+  "name": "@napplets/activity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "type-check": "tsc --noEmit",
+    "verify": "pnpm test:guidance && pnpm type-check && pnpm build && playwright test",
+    "test:guidance": "node --test tests/guidance.test.mjs",
+    "test:conformance": "pnpm build && napplet-conformance ./dist",
+    "test:conformance:ui": "napplet-conformance --ui . --exec \"vite build --watch\""
+  },
+  "dependencies": {
+    "@napplet/sdk": "0.39.0"
+  },
+  "devDependencies": {
+    "@napplet/vite-plugin": "0.18.0",
+    "@playwright/test": "1.63.0",
+    "typescript": "6.0.3",
+    "vite": "6.4.6"
+  },
+  "packageManager": "pnpm@10.34.5",
+  "license": "MIT"
+}

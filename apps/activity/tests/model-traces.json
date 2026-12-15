@@ -1,0 +1,30 @@
+{
+  "revision": "7fa21cd5bb54e4772879aeef08b0905d561c9016",
+  "signedOut": {
+    "type": "identity.getPublicKey.result",
+    "id": "q1b",
+    "pubkey": ""
+  },
+  "changed": {
+    "type": "identity.changed",
+    "pubkey": "ab12cd"
+  },
+  "published": {
+    "type": "outbox.publish.result",
+    "id": "p2",
+    "ok": true,
+    "event": {
+      "id": "ev2...",
+      "pubkey": "def...",
+      "created_at": 0,
+      "kind": 1,
+      "tags": [],
+      "content": "hi",
+      "sig": "s"
+    },
+    "eventId": "ev2...",
+    "relays": {
+      "wss://relay.example.com": true
+    }
+  }
+}

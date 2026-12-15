@@ -21,6 +21,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
       - run: pnpm guests:verify
+      - name: Retain unsigned Activity candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: activity-unsigned
+          include-hidden-files: true
+          path: |
+            apps/activity/dist/
+            apps/activity/artwork/
       - name: Retain unsigned Discover candidate
         uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,50 @@
+import { intent } from '@napplet/sdk';
+import { runtimeHasDomain } from './domain-availability.js';
+import { icon, select, button } from './view.js';
+import type { Data } from './data.js';
+import type { Row } from './model.js';
+export function reader(
+  row: Row,
+  data: Data,
+  anchor: () => void,
+  selected: () => string | undefined,
+  open: (r: Row) => Promise<void>,
+) {
+  const action = button('Open thread', async () => {
+    anchor();
+    let response;
+    if (runtimeHasDomain('intent'))
+      try {
+        const readers = await intent.available('note');
+        const supportsTarget =
+          readers.available &&
+          readers.archetype === 'note' &&
+          readers.candidates.some((c) =>
+            c.contracts?.some(
+              (t) =>
+                t.convention === 'napplet:note/open' &&
+                t.params.length === 1 &&
+                t.params[0] === 'target',
+            ),
+          );
+        if (supportsTarget && !data.closed && action.isConnected)
+          response = await intent.open('napplet:note/open', {
+            payload: { target: { type: 'event', id: row.id } },
+          });
+      } catch {
+        /* The inline exchange remains usable. */
+      }
+    if (data.closed || response?.ok || !action.isConnected) return;
+    if (selected() !== row.id) await open(row);
+    if (selected() === row.id && !data.closed) {
+      const info = document.querySelector<HTMLElement>('#reader')!;
+      info.className = 'message';
+      info.replaceChildren(
+        'No compatible reader opened. You can reply here.',
+        select(row.id, 'meta'),
+      );
+    }
+  });
+  action.append(icon('open'));
+  return action;
+}

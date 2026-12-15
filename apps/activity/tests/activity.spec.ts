@@ -1,0 +1,492 @@
+import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import trace from './model-traces.json' with { type: 'json' };
+import {
+  installActivityHost,
+  activityPhotos,
+} from '../../../gallery/activity-host.js';
+
+const read = (file: string) =>
+  readFileSync(new URL('../' + file, import.meta.url));
+const html = read('dist/index.html');
+const digest = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+const run = (page: Page, code: string) =>
+  page.evaluate('(()=>{const d=activityDemo;' + code + '})()');
+async function open(page: Page, setup = '', photos = false) {
+  let images = {};
+  if (photos) {
+    await page.route('https://activity.test/sample-art.png', (r) =>
+      r.fulfill({
+        body: read('design/coast-journal.png'),
+        contentType: 'image/png',
+      }),
+    );
+    await page.route('https://activity.test/art', (r) =>
+      r.fulfill({ body: '<html></html>', contentType: 'text/html' }),
+    );
+    await page.goto('https://activity.test/art');
+    images = await page.evaluate(activityPhotos);
+  }
+  await page.addInitScript({
+    content:
+      '(' +
+      installActivityHost.toString() +
+      ')(' +
+      JSON.stringify({ images }) +
+      ');{const d=activityDemo;' +
+      setup +
+      '}',
+  });
+  await page.route('https://activity.test/', (r) =>
+    r.fulfill({ body: html, contentType: 'text/html' }),
+  );
+  await page.goto('https://activity.test/');
+}
+const reply = (p: Page) =>
+  p
+    .locator('#stream')
+    .getByRole('button', { name: 'Reply to Maya Chen' })
+    .first()
+    .click();
+const send = (p: Page) => p.locator('form button').click();
+const refresh = async (p: Page) => {
+  await p.locator('#more').click();
+  await p.getByRole('button', { name: 'Refresh', exact: true }).click();
+};
+test('manifest hashes and minimum capabilities', () => {
+  const tags = JSON.parse(read('dist/.nip5a-manifest.json').toString()).tags;
+  expect(tags).toContainEqual(['x', digest(html)]);
+  expect(tags).toContainEqual([
+    'icon',
+    digest(read('artwork/activity.webp')),
+    'image/webp',
+  ]);
+  for (const [k, v] of Object.entries({
+    R: ['identity', 'outbox', 'storage'],
+    O: ['common', 'intent', 'relay', 'resource', 'theme'],
+  }))
+    expect(
+      tags
+        .filter((t) => t[0] === k)
+        .map((t) => t[1])
+        .sort(),
+    ).toEqual(v);
+  for (const name of ['reply', 'conversations'])
+    expect(
+      tags.some((t) =>
+        t.includes('x ' + digest(read('artwork/' + name + '.png'))),
+      ),
+    ).toBe(true);
+  expect(html.toString()).not.toMatch(
+    /<script[^>]*\ssrc=|<link[^>]*rel="stylesheet"|activityDemo|sample.invalid/,
+  );
+});
+test('01, 02, 10, 11 and 17 · conversation attribution, deduplication and separate actor lists', async ({
+  page,
+}) => {
+  await open(
+    page,
+    "d.make(d.maya,4,'private words',[['p',d.me]]);d.events.push(d.question)",
+  );
+  await expect(page.locator('article')).toHaveCount(3);
+  await expect(page.locator('#stream')).toContainText('Quoted your note');
+  await expect(page.locator('#stream')).not.toContainText('same question');
+  await page.locator('#all').click();
+  await expect(page.getByText('Replied to Maya Chen')).toBeVisible();
+  await expect(page.locator('.group')).toHaveCount(2);
+  await page.getByText('Becca Lane and 39 others reacted').click();
+  await page.getByText('View all 40 reactions').click();
+  await expect(page.locator('.person')).toHaveCount(40);
+  await expect(page.locator('.person').first()).toContainText('❤️');
+  await expect(page.locator('.person time')).toHaveCount(40);
+  await page.getByText('Jo North and 11 others reposted').click();
+  await page.getByText('View all 12 reposts').click();
+  await expect(page.locator('.person')).toHaveCount(52);
+  await expect(page.locator('body')).not.toContainText('private words');
+  expect(
+    await run(
+      page,
+      'return d.queries.flat().some(f=>f.kinds?.some(k=>[4,1059,14].includes(k)))',
+    ),
+  ).toBe(false);
+});
+test('03 and 04 · visible only, scoped mark all and local restart', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 390 });
+  await open(page, 'd.arrive(12)');
+  await expect(page.locator('article')).toHaveCount(15);
+  await expect(page.locator('article').first().locator('.new')).toHaveCount(0);
+  await expect(page.locator('article').last().locator('.new')).toHaveCount(1);
+  await page.locator('#more').click();
+  await page.getByText('Mark all conversations as read').click();
+  await expect(page.locator('.new')).toHaveCount(0);
+  await page.locator('#all').click();
+  await page.locator('.group').first().click();
+  await expect(page.locator('.person .new')).toHaveCount(3);
+  await page.getByText('Mark all as read').click();
+  await expect(page.locator('.new')).toHaveCount(0);
+  const memory = await run(page, 'return [...d.memory]');
+  await page.addInitScript({
+    content: 'window.saved=' + JSON.stringify(memory),
+  });
+  await page.reload();
+  await run(
+    page,
+    'for(const [k,v] of saved)d.memory.set(k,v);d.change("");d.change(d.me)',
+  );
+  await expect(page.locator('#all')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.new')).toHaveCount(0);
+});
+test('05 · frozen batch starts at oldest and includes a late older reply once', async ({
+  page,
+}) => {
+  await open(page);
+  await expect(page.locator('article')).toHaveCount(3);
+  const first = await page.locator('article').first().boundingBox();
+  await run(page, 'd.arrive()');
+  await expect(page.getByText('↑ 5 new replies')).toBeVisible();
+  expect((await page.locator('article').first().boundingBox())?.y).toBe(
+    first?.y,
+  );
+  await page.locator('#cue button').click();
+  await expect(page.locator('article:focus')).toContainText('New question 1');
+  await run(
+    page,
+    "const e=d.make(d.lee,1111,'Older reply',d.first,d.now-9000);d.emit(e);d.emit(e)",
+  );
+  await page.getByText('↑ 1 new reply').click();
+  await expect(page.locator('article:focus')).toContainText('Older reply');
+});
+test('06, 07, 09 · exact public target, refusal, account isolation and NIP-22 reply', async ({
+  page,
+}) => {
+  await open(
+    page,
+    "napplet.intent={available:async()=>({archetype:'note',available:true,candidates:[{contracts:[{convention:'napplet:note/open',params:['target']}]}]}),open:async(...args)=>{d.request=args;return {ok:false}}};d.decline=true",
+  );
+  await reply(page);
+  const text =
+    'Yes, a polariser on a 35 mm lens.\nThe water was perfectly still.';
+  await page.locator('textarea').fill(text);
+  await send(page);
+  await expect(page.locator('form')).toContainText('Draft kept');
+  await page.locator('#detail header button').last().click();
+  await expect(page.locator('#reader')).toContainText('No compatible reader');
+  expect(
+    await run(
+      page,
+      'return JSON.stringify(d.request)===JSON.stringify(["napplet:note/open",{payload:{target:{type:"event",id:d.question.id}}}])',
+    ),
+  ).toBe(true);
+  await run(page, 'd.change(d.second)');
+  await expect(page.locator('textarea')).toHaveCount(0);
+  await expect(page.locator('#stream')).not.toContainText('Maya');
+  await run(page, 'd.decline=false;d.change(d.me)');
+  await expect(page.locator('textarea')).toHaveValue(text);
+  await page.locator('#detail header button').first().click();
+  await page.getByRole('button', { name: 'Reply to Lee Park' }).click();
+  await expect(page.locator('textarea')).toHaveValue('');
+  await page.locator('#detail header button').first().click();
+  await reply(page);
+  await expect(page.locator('textarea')).toHaveValue(text);
+  await send(page);
+  await expect(page.locator('.receipt')).toContainText('Published');
+  expect(await run(page, 'return d.sends[1].template.tags')).toEqual(
+    await run(
+      page,
+      "return [...d.first.slice(0,3),['e',d.question.id,'',d.maya],['k','1111'],['p',d.maya]]",
+    ),
+  );
+  expect(await run(page, 'return d.sends[1].template.kind')).toBe(1111);
+});
+test('08 · lost acknowledgement survives reopen and never signs twice', async ({
+  page,
+}) => {
+  await open(page, 'd.lose=true');
+  await reply(page);
+  await page.locator('textarea').fill('Thanks!');
+  await send(page);
+  await expect(page.getByText('Delivery unconfirmed')).toBeVisible();
+  await page.locator('#detail header button').first().click();
+  await reply(page);
+  await run(page, 'window.dispatchEvent(new Event("online"))');
+  await expect(page.getByText('Delivery unconfirmed')).toBeVisible();
+  await expect(page.locator('form')).toHaveCount(0);
+  expect(await run(page, 'return d.sends.length')).toBe(1);
+});
+test('09 · exact NIP-10 note and NIP-22 video parents', async ({ page }) => {
+  await open(
+    page,
+    "d.make(d.maya,1,'Note question',[['e',d.note.id,'','root'],['p',d.me]],d.now);const video=d.make(d.me,21,'Video');d.make(d.lee,1111,'Video question',[['E',video.id],['K','21'],['P',d.me],['e',video.id],['k','21'],['p',d.me]],d.now)",
+  );
+  for (const text of ['Note question', 'Video question']) {
+    await page
+      .locator('#stream article')
+      .filter({ hasText: text })
+      .locator('.actions button')
+      .first()
+      .click();
+    await page.locator('textarea').fill('Thanks!');
+    await send(page);
+    await expect(page.locator('.receipt')).toContainText('Published');
+    expect(
+      await run(
+        page,
+        'const t=d.sends.at(-1).template;return t.tags.some(x=>x[0]==="e"&&x[1]===d.events.find(e=>e.content===' +
+          JSON.stringify(text) +
+          ').id)',
+      ),
+    ).toBe(true);
+    await page.locator('#detail header button').first().click();
+  }
+  expect(await run(page, 'return d.sends.map(s=>s.template.kind)')).toEqual([
+    1, 1111,
+  ]);
+});
+test('12 · silent baseline and changed lists', async ({ page }) => {
+  await open(page);
+  await page.locator('#all').click();
+  await expect(page.locator('.group')).toHaveCount(2);
+  await expect(page.locator('#stream')).not.toContainText('Follows you');
+  await run(page, "d.emit(d.make(d.lee,3,'',[['p',d.me]],d.now))");
+  await expect(page.getByText(/Follows you/)).toHaveCount(1);
+  await run(page, "d.emit(d.make(d.lee,3,'',[['p',d.me],['p',d.jo]],d.now+1))");
+  await expect(page.getByText(/Follows you/)).toHaveCount(1);
+});
+test('13 and 14 · check shell receipt projection, target and public message', async ({
+  page,
+}) => {
+  await open(
+    page,
+    String.raw`
+ for(const content of ['Good work!','','wrong amount','secret']){
+  const tags=[['p',d.me],['a',d.addr],['amount',content==='wrong amount'?'1':'1000000']];
+  if(content==='secret')tags.push(['anon']);
+  const req=d.make(d.maya,9734,content,tags);
+  const z=d.make(d.id(91),9735,'',[['p',d.me],['a',d.addr],['description',JSON.stringify(req)],['bolt11','synthetic']],d.now);
+  d.zaps.push({eventId:z.id,sender:d.maya,amount:1000000,content});
+ }`,
+  );
+  await expect(page.getByText(/Zapped/)).toHaveCount(1);
+  await page.locator('#all').click();
+  await expect(page.getByText(/Zapped/)).toHaveCount(2);
+  await expect(page.locator('#stream')).not.toContainText('wrong amount');
+  await expect(page.locator('#stream')).not.toContainText('secret');
+});
+test('15 and 16 · one hop beyond following', async ({ page }) => {
+  await open(page);
+  for (const [name, count] of [
+    ['Following', 1],
+    ['Wider Network', 2],
+    ['Everyone', 3],
+  ] as const) {
+    await page.locator('#controls > button').first().click();
+    await page
+      .locator('dialog strong')
+      .getByText(name, { exact: true })
+      .click();
+    await expect(page.locator('#stream article')).toHaveCount(count);
+  }
+  expect(
+    await run(page, 'return d.images.some(src=>src.endsWith("/3.jpg"))'),
+  ).toBe(false);
+});
+test('mute and privacy boundaries, partial and failed refresh', async ({
+  page,
+}) => {
+  await open(page, 'd.mutes.push(d.maya);d.partial=true');
+  await expect(page.locator('#stream')).not.toContainText('Maya Chen');
+  await expect(page.locator('#notice')).toContainText('missing');
+  await run(page, 'd.partial=false;d.offline=true');
+  await refresh(page);
+  await expect(page.locator('#notice')).toContainText('Couldn’t refresh');
+  await expect(page.locator('#stream')).toContainText('Lee Park');
+  await run(page, 'd.offline=false');
+  await page.locator('#notice button').click();
+  await expect(page.locator('#notice')).toBeEmpty();
+});
+test('pinned identity and publication trace at SDK boundary', async ({
+  page,
+}) => {
+  await open(page, 'd.change(' + JSON.stringify(trace.signedOut.pubkey) + ')');
+  await expect(page.locator('#stream')).toContainText('Connect an account');
+  await run(page, 'd.change(d.me)');
+  await reply(page);
+  await run(
+    page,
+    'const result=' +
+      JSON.stringify(trace.published) +
+      ';napplet.outbox.publish=async t=>({...result,eventId:d.id(900),event:{...result.event,...t,id:d.id(900),pubkey:d.me}})',
+  );
+  await page.locator('textarea').fill('hi');
+  await send(page);
+  await expect(page.locator('.receipt')).toContainText('Published');
+});
+test('small and large frames, both appearances, gallery capture', async ({
+  page,
+  browserName,
+}) => {
+  await open(page, '', true);
+  await expect(page.locator('article')).toHaveCount(3);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const [width, height] of [
+      [200, 160],
+      [320, 560],
+      [900, 600],
+      [2400, 1200],
+      [390, 860],
+    ]) {
+      await page.setViewportSize({ width, height });
+      expect(
+        await page.evaluate(() =>
+          ['body', '#app', '#inbox', '#stream'].every((s) => {
+            const e = document.querySelector(s)!;
+            return e.scrollWidth <= e.clientWidth + 1;
+          }),
+        ),
+      ).toBe(true);
+    }
+  }
+  if (process.env.ACTIVITY_SHOTS && browserName === 'chromium') {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await run(page, 'd.arrive()');
+    await expect(page.locator('#cue button')).toHaveText('↑ 5 new replies');
+    await page.screenshot({
+      path: process.env.ACTIVITY_SHOTS + '/conversations.png',
+    });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await reply(page);
+    await page
+      .locator('textarea')
+      .fill(
+        'Yes, a polariser on a 35 mm lens.\nThe water was perfectly still.',
+      );
+    await expect(page.locator('.banner img')).toBeVisible();
+    await expect(page.locator('#exchange')).toContainText('Lee Park');
+    await page.screenshot({ path: process.env.ACTIVITY_SHOTS + '/reply.png' });
+  }
+});
+test('explicit mention qualifies independently of an inherited participant', async ({
+  page,
+}) => {
+  await open(
+    page,
+    "napplet.common={decodeNip19:async()=>({ok:true,nip19Type:'npub',hex:d.me})};d.make(d.jo,1111,'What about nostr:npub1xyz?',d.indirect.tags)",
+  );
+  await expect(page.getByText('Mentioned you')).toBeVisible();
+  await expect(page.locator('#stream')).not.toContainText('same question');
+});
+test('mute denial suppresses artwork and missing reader leaves an editable answer', async ({
+  page,
+}) => {
+  await open(
+    page,
+    'delete napplet.identity.getMutes;delete napplet.identity.getZaps',
+  );
+  await expect(page.locator('#notice')).toContainText(
+    'Mute filtering unavailable',
+  );
+  await page.locator('.actions button').nth(1).click();
+  await expect(page.locator('#reader')).toContainText('No compatible reader');
+  await expect(page.locator('textarea')).toBeEditable();
+  expect(await run(page, 'return d.images')).toEqual([]);
+});
+test('late results after sign-out cannot repopulate the previous inbox', async ({
+  page,
+}) => {
+  await open(
+    page,
+    'const query=napplet.outbox.query;napplet.outbox.query=async (...args)=>{await new Promise(resolve=>d.release=resolve);return query(...args)}',
+  );
+  await page.waitForFunction('typeof activityDemo.release==="function"');
+  await run(page, 'd.change("");d.release()');
+  await expect(page.locator('#stream')).toContainText('Connect an account');
+  await expect(page.locator('article')).toHaveCount(0);
+  expect(await run(page, 'return d.streams.size')).toBe(0);
+});
+test('a selected exchange and saved draft survive a fresh document', async ({
+  page,
+}) => {
+  await open(page, 'd.decline=true');
+  await reply(page);
+  await page.locator('textarea').fill('Exact.\nSecond line');
+  await send(page);
+  await expect(page.locator('form')).toContainText('Draft kept');
+  const saved = await run(page, 'return [...d.memory]');
+  await open(
+    page,
+    'for(const [k,v] of ' + JSON.stringify(saved) + ')d.memory.set(k,v)',
+  );
+  await expect(page.locator('textarea')).toHaveValue('Exact.\nSecond line');
+  expect(await run(page, 'return d.sends.length')).toBe(0);
+});
+test('narrow mark-all preserves strangers, subsequent replies and expanded group members', async ({
+  page,
+}) => {
+  await open(page);
+  await page.locator('#controls > button').click();
+  await page
+    .locator('dialog strong')
+    .getByText('Following', { exact: true })
+    .click();
+  await page.locator('#more').click();
+  await page.getByText(/Mark all conversations/).click();
+  await page.locator('#all').click();
+  await expect(
+    page.locator('article').filter({ hasText: 'Lee Park' }).locator('.new'),
+  ).toHaveCount(1);
+  await run(page, 'd.arrive(1)');
+  await page.getByText('↑ 1 new reply').click();
+  await expect(page.locator('article:focus .new')).toHaveCount(1);
+});
+test('reader contract mismatch, large text and keyboard navigation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 560 });
+  await open(
+    page,
+    "napplet.intent={available:async()=>({archetype:'note',available:true,candidates:[{contracts:[{convention:'napplet:note/open',params:['different']}]}]}),open:async()=>d.opened=true}",
+  );
+  await page.addStyleTag({ content: 'html{font-size:200%}' });
+  await page.locator('.actions button').nth(1).press('Enter');
+  await expect(page.locator('#reader')).toContainText('No compatible reader');
+  expect(await run(page, 'return !!d.opened')).toBe(false);
+  expect(
+    await page
+      .locator('#exchange')
+      .evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+  ).toBe(true);
+  await page.locator('#detail header button').first().press('Enter');
+  await expect(
+    page.locator('article').first().locator('.actions button').first(),
+  ).toBeFocused();
+});
+test('delayed parent stays readable and recovers the right label', async ({
+  page,
+}) => {
+  await open(
+    page,
+    "d.make(d.lee,1,'Where is this?',[['e',d.id(9000),'','root'],['p',d.me]])",
+  );
+  await page.locator('#all').click();
+  const item = page.locator('article').filter({ hasText: 'Where is this?' });
+  await expect(item).toContainText('Original unavailable');
+  await run(page, "d.make(d.me,1,'The lost note').id=d.id(9000)");
+  await item.getByText('Retry').click();
+  await expect(item).toContainText('Replied to you');
+});
+test('reading in the editor leaves the related preview unread', async ({
+  page,
+}) => {
+  await open(page);
+  await reply(page);
+  await expect(
+    page.locator('#exchange > article').first().locator('.new'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('#exchange > article').last().locator('.new'),
+  ).toHaveCount(1);
+});

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="text-scale" content="scale" />
+    <title>Activity</title>
+  </head>
+  <body>
+    <main id="app" aria-label="Activity">
+      <section id="inbox" aria-label="Public activity">
+        <header>
+          <nav aria-label="Activity views">
+            <button id="talk" aria-pressed="true">Conversations</button
+            ><button id="all" aria-pressed="false">All</button>
+          </nav>
+          <button id="more" aria-label="More actions" aria-haspopup="dialog">
+            •••
+          </button>
+        </header>
+        <div id="controls"></div>
+        <div id="notice" role="status"></div>
+        <div id="stream" tabindex="-1">Loading replies…</div>
+      </section>
+      <section id="detail" aria-label="Exchange" hidden></section>
+      <dialog aria-label="Activity options"></dialog>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
