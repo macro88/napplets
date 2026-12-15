@@ -13,7 +13,8 @@ export function reader(
   const action = button('Open thread', async () => {
     anchor();
     let response;
-    if (runtimeHasDomain('intent'))
+    // The note role has no event-kind negotiation. Keep NIP-22 comments inline.
+    if (row.event?.kind === 1 && runtimeHasDomain('intent'))
       try {
         const readers = await intent.available('note');
         const supportsTarget =

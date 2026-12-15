@@ -177,9 +177,9 @@ test('06, 07, 09 · exact public target, refusal, account isolation and NIP-22 r
   expect(
     await run(
       page,
-      'return JSON.stringify(d.request)===JSON.stringify(["napplet:note/open",{payload:{target:{type:"event",id:d.question.id}}}])',
+      'return d.request',
     ),
-  ).toBe(true);
+  ).toBeUndefined();
   await run(page, 'd.change(d.second)');
   await expect(page.locator('textarea')).toHaveCount(0);
   await expect(page.locator('#stream')).not.toContainText('Maya');
@@ -442,13 +442,32 @@ test('narrow mark-all preserves strangers, subsequent replies and expanded group
   await page.getByText('↑ 1 new reply').click();
   await expect(page.locator('article:focus .new')).toHaveCount(1);
 });
+test('compatible readers receive the exact short-note reply reference', async ({ page }) => {
+  await open(page, `
+    d.selectedNote = d.make(d.maya,1,'A short-note reply',[['e',d.note.id,'','root'],['p',d.me]],d.now);
+    napplet.intent={
+      available:async()=>({archetype:'note',available:true,candidates:[
+        {contracts:[{convention:'napplet:note/open',params:['different']}]},
+        {contracts:[{convention:'napplet:note/open',params:['target']}]}]}),
+      open:async(...args)=>{d.request=args;return {ok:true}}
+    };
+  `);
+  const row = page.locator('#stream article').filter({hasText: 'A short-note reply'});
+  await row.getByRole('button', {name: 'Open thread'}).click();
+  await expect.poll(() => run(page, 'return d.request')).toEqual([
+    'napplet:note/open',
+    { payload: { target: { type: 'event', id: await run(page, 'return d.selectedNote.id') } } },
+  ]);
+});
+
 test('reader contract mismatch, large text and keyboard navigation', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 560 });
   await open(
     page,
-    "napplet.intent={available:async()=>({archetype:'note',available:true,candidates:[{contracts:[{convention:'napplet:note/open',params:['different']}]}]}),open:async()=>d.opened=true}",
+    `d.make(d.maya,1,'A short-note reply',[['e',d.note.id,'','root'],['p',d.me]],d.now);
+    napplet.intent={available:async()=>({archetype:'note',available:true,candidates:[{contracts:[{convention:'napplet:note/open',params:['different']}]}]}),open:async()=>d.opened=true}`,
   );
   await page.addStyleTag({ content: 'html{font-size:200%}' });
   await page.locator('.actions button').nth(1).press('Enter');
