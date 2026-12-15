@@ -21,6 +21,13 @@ A visible question becomes read after 1.5 seconds at rest. **More actions** lets
 - The shell owns network access, permissions, signing and delivery. Remote images are limited to the active account and followed authors with available mute data. Private messages, device notifications and wallet operations are outside Activity.
 - History is bounded. Each query requests up to 200 events. The candidate window and each review list retain up to 720 IDs. Wider Network examines up to 192 follow lists. Initial follower observation is silent. Follow timestamps indicate observation. Relay gaps, unsupported operations and untagged references can leave the inbox incomplete. Switching shell, version or device may lose local state. Simultaneous windows do not merge edits.
 
+Activity shows verified conversation text and restores the selected reply before
+optional profile and receipt enrichment completes. A partial or failed refresh
+keeps useful results within the current guest session and shows the time of the
+last complete check. Saved reading position and drafts use account-scoped
+Storage. Event bodies, profiles and images are held in memory. Changing
+accounts, selecting a different relay set or removing Outbox access retires the cached feed.
+
 ## Build and verify
 
 From the repository root with the pinned Node and pnpm versions and Playwright Chromium and WebKit installed, run

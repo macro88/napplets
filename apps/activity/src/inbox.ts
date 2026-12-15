@@ -126,12 +126,8 @@ export class Inbox {
     );
     window.addEventListener('online', () => void this.refresh(), { signal });
     window.addEventListener('blur', () => this.review.pause(), { signal });
+    this.watch = window.setInterval(() => this.review.review(), 200);
     await this.refresh();
-    if (!signal.aborted) {
-      this.watch = window.setInterval(() => this.review.review(), 200);
-      const row = this.rows.find((r) => r.id === this.resumeId);
-      if (row?.event) await this.open(row);
-    }
   }
   close() {
     if (this.data.closed) return;
@@ -149,58 +145,88 @@ export class Inbox {
     $('#talk').setAttribute('aria-pressed', 'true');
     $('#all').setAttribute('aria-pressed', 'false');
   }
-  private status() {
+  private status(preserve = true) {
+    const pane = scroll();
+    const top = preserve && pane.scrollTop > 0 ? pane.getBoundingClientRect().top : undefined;
     const messages = [...this.warnings, ...this.data.warnings];
+    const checked = this.data.lastCompleteCheck;
+    if (this.data.partial && checked && this.rows.length) {
+      messages.push('Showing saved activity from this session. Last complete check ' +
+        new Date(checked).toLocaleString() + '.');
+    }
     notice.replaceChildren();
     if (messages.length)
       notice.append(
         messages.join(' '),
         button('Retry', () => void this.refresh()),
       );
+    if (top !== undefined) pane.scrollTop += pane.getBoundingClientRect().top - top;
   }
   private async refresh() {
     if (this.busy || this.data.closed) return;
     this.busy = true;
     this.anchor();
     try {
-      const filters = await this.data.load();
-      if (!filters || this.data.closed) return;
-      await this.data.followers(this.state.followers, this.state.baseline);
-      if (this.state.audience === 'Wider Network') await this.data.network();
-      if (this.data.closed) return;
       const first = !this.seen.size;
-      if (this.data.baselineReady) this.state.baseline = true;
-      this.reconcile(first);
-      if (this.selected && !this.rows.some((r) => r.id === this.selected!.id))
-        this.back();
-      this.render();
-      this.data.listen(
-        filters,
-        (e) => this.receive(e),
-        () => {
-          this.data.warnings.add('Live updates stopped.');
-          this.status();
-        },
-      );
+      const filters = await this.data.load(() => {
+        this.view.updateMediaPolicy(detail);
+        if (this.rows.length) this.present(first);
+        else this.status();
+      });
+      if (!filters || this.data.closed) return;
+      this.present(first);
+      this.data.listen(filters, (event) => this.receive(event), () => {
+        this.data.warnings.add('Live updates stopped.');
+        this.status();
+      });
+      await this.enrich(first);
     } finally {
       this.busy = false;
     }
   }
+  private present(first: boolean) {
+    if (this.data.closed) return;
+    this.anchor();
+    this.reconcile(first);
+    if (this.selected && !this.rows.some((row) => row.id === this.selected?.id)) {
+      this.back();
+      return;
+    }
+    this.render();
+    const refreshed = this.rows.find((row) => row.id === this.selected?.id);
+    if (this.selected?.missing && refreshed && !refreshed.missing) void this.open(refreshed);
+    const resumed = this.rows.find((row) => row.id === this.resumeId);
+    if (!this.selected && resumed?.event) void this.open(resumed);
+  }
+
+  private async enrich(first: boolean) {
+    const receipts = this.data.readReceipts();
+    const audiences = (async () => {
+      await this.data.followers(this.state.followers, this.state.baseline);
+      if (this.data.closed) return;
+      if (this.data.baselineReady) this.state.baseline = true;
+      if (this.state.audience === 'Wider Network') await this.data.network();
+      this.present(first);
+    })();
+    const context = () => this.present(first);
+    await Promise.all([audiences, this.data.enrich([...this.data.candidates.values()], context)]);
+    await receipts;
+    if (this.data.closed) return;
+    await this.data.enrich([], context);
+    this.present(first);
+    this.view.updateNames(detail);
+  }
+
   private receive(e: NostrEvent) {
     this.updates = this.updates
       .then(async () => {
-        await this.data.enrich([e]);
-        if (e.kind === 3)
+        if (this.data.closed || !this.data.candidates.has(e.id)) return;
+        this.presentLive(e);
+        await this.data.enrich([e], () => this.presentLive(e));
+        if (!this.data.closed && this.data.candidates.has(e.id) && e.kind === 3)
           await this.data.followers(this.state.followers, this.state.baseline);
-        if (this.data.closed) return;
-        this.anchor();
-        this.reconcile(false);
-        if (
-          this.rows.find((r) => r.id === e.id)?.conversation ||
-          (!this.all && e.kind !== 3)
-        )
-          this.controls.toolbar();
-        else this.render();
+        this.presentLive(e);
+        this.view.updateNames(detail);
       })
       .catch(() => {
         if (!this.data.closed) {
@@ -209,6 +235,20 @@ export class Inbox {
         }
       });
   }
+  private presentLive(e: NostrEvent) {
+    if (this.data.closed) return;
+    this.anchor();
+    this.reconcile(false);
+    if (this.selected && !this.rows.some((row) => row.id === this.selected?.id)) {
+      this.back();
+      return;
+    }
+    if (this.rows.find((row) => row.id === e.id)?.conversation || (!this.all && e.kind !== 3)) {
+      this.controls.toolbar();
+      this.status();
+    } else this.render();
+  }
+
   private reconcile(first: boolean) {
     this.rows = this.data.rows(this.state.followers);
     for (const r of this.rows)
@@ -232,7 +272,7 @@ export class Inbox {
         offset: row.getBoundingClientRect().top - top,
       };
   }
-  private restore() {
+  private restore(viewportTop?: number) {
     const a = this.state.anchors[this.scope],
       pane = scroll();
     const target =
@@ -240,7 +280,7 @@ export class Inbox {
     if (target)
       pane.scrollTop +=
         target.getBoundingClientRect().top -
-        pane.getBoundingClientRect().top -
+        (viewportTop ?? pane.getBoundingClientRect().top) -
         a.offset;
     else pane.scrollTop = 0;
   }
@@ -254,10 +294,20 @@ export class Inbox {
   }
   private render() {
     this.review.pause();
+    const pane = scroll();
+    const top = pane.scrollTop > 0 ? pane.getBoundingClientRect().top : undefined;
+    const focused = document.activeElement;
+    const card = focused?.closest<HTMLElement>('[data-id]');
+    const buttons = card?.querySelectorAll('button');
+    const index = buttons ? [...buttons].findIndex((button) => button === focused) : -1;
     this.controls.toolbar();
-    this.status();
+    this.status(false);
     this.list.render();
-    this.restore();
+    this.restore(top);
+    if (card && index >= 0) {
+      const row = stream.querySelector('[data-id="' + card.dataset.id + '"]');
+      row?.querySelectorAll('button')[index]?.focus({ preventScroll: true });
+    }
   }
   private reader(row: Row) {
     return reader(
@@ -282,6 +332,7 @@ export class Inbox {
       ?.focus({ preventScroll: true });
   }
   private async open(row: Row) {
+    this.resumeId = undefined;
     this.anchor();
     this.selected = row;
     this.state.selected = row.id;

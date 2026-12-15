@@ -85,6 +85,7 @@ export class View {
       const img = el('img');
       img.hidden = true;
       img.alt = '';
+      img.dataset.imageAuthor = actor;
       p.append(img);
       img.onerror = () => {
         if (large) p.hidden = true;
@@ -123,11 +124,23 @@ export class View {
     n.append(join(el('small', '', label), el('b', '', title)));
     return n;
   }
+  updateMediaPolicy(root: HTMLElement) {
+    for (const image of root.querySelectorAll<HTMLElement>('[data-image-author]')) {
+      if (!this.data.mayPaint(image.dataset.imageAuthor!)) image.remove();
+    }
+  }
+  updateNames(root: HTMLElement) {
+    for (const label of root.querySelectorAll<HTMLElement>('[data-actor-name]')) {
+      const name = this.data.name(label.dataset.actorName!);
+      if (label.textContent !== name) label.textContent = name;
+    }
+  }
   by(r: Row, unread: boolean) {
     const h = el('div', 'by'),
       line = el('div', 'line');
     const actor = el('strong', '', this.data.name(r.actor));
     actor.title = r.actor;
+    actor.dataset.actorName = r.actor;
     line.append(actor);
     if (unread) line.append(el('span', 'new', 'New'));
     line.append(when(r.time));

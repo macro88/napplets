@@ -490,3 +490,59 @@ test('reading in the editor leaves the related preview unread', async ({
     page.locator('#exchange > article').last().locator('.new'),
   ).toHaveCount(1);
 });
+
+test('shows conversation text and restores the selected reply while profile enrichment is held', async ({page}) => {
+  await open(page, `
+    d.memory.set('activity/1/'+d.me+'/review', JSON.stringify({
+      selected:d.question.id,all:false,read:[],known:[],pending:[],audience:'Everyone',
+      anchors:{},followers:{},baseline:false,
+    }));
+    const query=napplet.outbox.query;
+    napplet.outbox.query=async (filters,...rest)=>{
+      if(filters.some(f=>f.kinds?.includes(0))) await new Promise(resolve=>d.resumeProfiles=resolve);
+      return query(filters,...rest);
+    };
+  `);
+  await expect.poll(() => run(page, 'return typeof d.resumeProfiles')).toBe('function');
+  await expect(page.locator('#detail #exchange article').first()).toContainText('Did you use a filter?');
+  await expect(page.locator('textarea')).toBeEditable();
+  await expect(page.locator('#detail')).not.toContainText('Maya Chen');
+  await page.locator('textarea').fill('Draft stays open');
+  await run(page, 'd.resumeProfiles()');
+  await expect(page.locator('#detail')).toContainText('Maya Chen');
+  await expect(page.locator('textarea')).toHaveValue('Draft stays open');
+});
+
+test('a failed refresh leaves the older visible conversation and its scroll position in view', async ({page}) => {
+  await page.setViewportSize({width:390,height:420});
+  await open(page, 'd.arrive(12)');
+  const existing = page.locator('#stream article').nth(8);
+  await existing.scrollIntoViewIfNeeded();
+  const initial = await existing.evaluate(el => ({id:el.dataset.id,y:el.getBoundingClientRect().top}));
+  await run(page, 'd.offline=true; window.dispatchEvent(new Event("online"))');
+  await expect(page.locator('#notice')).toContainText('Showing saved activity from this session');
+  const after = await page.locator('#stream article[data-id="'+initial.id+'"]').evaluate(el => el.getBoundingClientRect().top);
+  expect(Math.abs(after-initial.y)).toBeLessThan(2);
+});
+
+test('changing the approved relay selection retires the previous session rows before a failed retry', async ({page}) => {
+  await open(page, `
+    d.relay = 'wss://first.example';
+    napplet.identity.getRelays = async () => ({[d.relay]:{read:true}});
+  `);
+  await expect(page.locator('#stream')).toContainText('Did you use a filter?');
+  await run(page, 'd.relay="wss://second.example";d.offline=true;window.dispatchEvent(new Event("online"))');
+  await expect(page.locator('#notice')).toContainText('Couldn’t refresh');
+  await expect(page.locator('#stream article')).toHaveCount(0);
+  await expect(page.locator('#notice')).not.toContainText('Showing saved activity');
+});
+
+test('an observed Outbox grant removal clears cached text and the active reply', async ({page}) => {
+  await open(page);
+  await reply(page);
+  await expect(page.locator('textarea')).toBeEditable();
+  await run(page, 'delete napplet.outbox;window.dispatchEvent(new Event("online"))');
+  await expect(page.locator('textarea')).toHaveCount(0);
+  await expect(page.locator('#stream article')).toHaveCount(0);
+  await expect(page.locator('#notice')).toContainText('Activity read access is unavailable');
+});

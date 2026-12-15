@@ -36,6 +36,9 @@ export class Data {
   private zaps: Zap[] = [];
   private filtering = false;
   private incomplete = false;
+  private scope = 0;
+  lastCompleteCheck?: number;
+  get partial() { return this.incomplete; }
   baselineReady = false;
   closed = false;
   constructor(readonly me: string) {}
@@ -46,9 +49,11 @@ export class Data {
     this.events.set(e.id, e);
     const a = address(e);
     if (a && newer(e, this.get(a))) this.events.set(a, e);
+    while (this.events.size > 1440) this.events.delete(this.events.keys().next().value!);
   }
   async query(filters: NostrFilter[], authors?: string[], context = false) {
     if (this.closed) return [];
+    const scope = this.scope;
     try {
       const result = await outbox.query(filters, {
         ...(authors?.length
@@ -59,6 +64,7 @@ export class Data {
         limit: 200,
         timeoutMs: 5000,
       });
+      if (this.closed || this.scope !== scope) return [];
       const events = (result.events ?? []).map((r) => r.event);
       if (result.error || result.incomplete || events.length >= 200) {
         if (!context) this.incomplete = true;
@@ -71,6 +77,7 @@ export class Data {
       if (result.error && !events.length && !context) throw Error();
       return events;
     } catch {
+      if (this.closed || this.scope !== scope) return [];
       if (!context) this.incomplete = true;
       this.warnings.add(
         context
@@ -80,9 +87,48 @@ export class Data {
       return [];
     }
   }
-  async load() {
+  private setRelays(relays: string[]) {
+    if (relays.length === this.relays.length && relays.every((url, i) => url === this.relays[i])) return;
+    this.clearReadScope();
+    this.relays = relays;
+  }
+
+  private clearReadScope() {
+    this.scope++;
+    const old = this.live;
+    this.live = undefined;
+    old?.close();
+    this.events.clear();
+    this.candidates.clear();
+    this.profiles.clear();
+    this.mentions.clear();
+    this.zaps = [];
+    this.wider = undefined;
+    for (const job of this.pictures.values()) void job.then((url) => { if (url) URL.revokeObjectURL(url); });
+    this.pictures.clear();
+    this.lastCompleteCheck = undefined;
+  }
+
+  async readReceipts() {
+    const scope = this.scope;
+    const zaps = await Promise.resolve().then(() => identity.getZaps()).catch(() => undefined);
+    if (this.closed || this.scope !== scope) return;
+    if (zaps) this.zaps = zaps;
+    else this.warnings.add('Zap receipts unavailable.');
+  }
+
+  private hasReadAccess(policyReady: () => void) {
+    if (runtimeHasDomain('outbox')) return true;
+    this.clearReadScope();
+    this.warnings.add('Activity read access is unavailable.');
+    policyReady();
+    return false;
+  }
+
+  async load(policyReady: () => void) {
     this.warnings.clear();
     this.incomplete = false;
+    if (!this.hasReadAccess(policyReady)) return;
     const [muted, follows] = await Promise.all([
       Promise.resolve()
         .then(() => identity.getMutes())
@@ -92,28 +138,22 @@ export class Data {
         .catch(() => undefined),
     ]);
     if (this.closed) return;
-    const [relays, zaps] = await Promise.all([
-      Promise.resolve()
-        .then(() => identity.getRelays())
-        .catch(() => ({})),
-      Promise.resolve()
-        .then(() => identity.getZaps())
-        .catch(() => undefined),
-    ]);
+    const relays = await Promise.resolve().then(() => identity.getRelays()).catch(() => undefined);
     if (this.closed) return;
     this.filtering = Array.isArray(muted);
     if (muted) this.muted = new Set(muted);
     if (!this.filtering)
       this.warnings.add('Mute filtering unavailable. Images hidden.');
     if (!follows) this.warnings.add('Following unavailable.');
+    if (follows && (!this.follows || follows.length !== this.follows.size ||
+      follows.some((key) => !this.follows?.has(key)))) this.wider = undefined;
     this.follows = follows ? new Set(follows) : undefined;
-    this.wider = undefined;
-    if (!zaps) this.warnings.add('Zap receipts unavailable.');
-    this.zaps = zaps ?? [];
-    this.relays = Object.entries(relays)
+    if (relays) this.setRelays(Object.entries(relays)
       .filter(([url, p]) => p.read && url.startsWith('wss://'))
       .map(([url]) => url)
-      .slice(0, 8);
+      .slice(0, 8));
+    policyReady();
+
     const own = await this.query(
       [{ kinds: supported, authors: [this.me], limit: 48 }],
       [this.me],
@@ -147,10 +187,11 @@ export class Data {
       signals = filters([6, 7, 16]);
     const found = await Promise.all([this.query(talk), this.query(signals)]);
     found.push(await this.query([{ kinds: [3], '#p': [this.me] }]));
+    if (this.closed || !this.hasReadAccess(policyReady)) return;
     this.baselineReady = !this.incomplete;
+    if (this.baselineReady) this.lastCompleteCheck = Date.now();
     for (const e of found.flat().sort((a, b) => a.created_at - b.created_at))
       this.add(e);
-    await this.enrich([...this.candidates.values()]);
     return [
       talk[0],
       talk[1],
@@ -203,10 +244,12 @@ export class Data {
       closed();
     }
   }
-  async enrich(items: Event[]) {
+  async enrich(items: Event[], contextReady?: () => void) {
+    const scope = this.scope;
+    const active = () => !this.closed && scope === this.scope;
     const missing = new Set<string>(),
       people = new Set([this.me]);
-    for (const e of items) {
+    for (const e of [...items].sort((one, two) => two.created_at - one.created_at)) {
       if (this.muted.has(e.pubkey)) continue;
       people.add(e.pubkey);
       const { root, parent } = references(e);
@@ -224,10 +267,11 @@ export class Data {
         const tokens =
           e.content.match(/\bnostr:(?:npub|nprofile)1[a-z0-9]+\b/gi) ?? [];
         for (const token of tokens.slice(0, 4)) {
-          if (this.closed) return;
+          if (!active()) return;
           const d = await Promise.resolve()
             .then(() => common.decodeNip19(token.slice(6)))
             .catch(() => undefined);
+          if (!active()) return;
           if (
             d?.ok &&
             (d.nip19Type === 'npub'
@@ -252,6 +296,7 @@ export class Data {
         undefined,
         true,
       );
+      if (!active()) return;
       for (const e of found) {
         this.remember(e);
         if (e.kind !== 9735) people.add(e.pubkey);
@@ -268,8 +313,11 @@ export class Data {
         [key],
         true,
       );
+      if (!active()) return;
       targets.forEach((e) => this.remember(e));
     }
+    if (!active()) return;
+    contextReady?.();
     const keys = [...people].filter(
       (k) => !this.profiles.has(k) && !this.muted.has(k),
     );
@@ -280,16 +328,19 @@ export class Data {
         authors,
         true,
       );
+      if (!active()) return;
       for (const e of profiles.sort((a, b) => a.created_at - b.created_at)) {
         try {
           const p = JSON.parse(e.content);
           const name = [p.display_name, p.name].find(
             (v) => typeof v === 'string' && v.trim(),
           );
+          if (this.muted.has(e.pubkey)) continue;
           this.profiles.set(e.pubkey, {
             name: name?.slice(0, 60) || short(e.pubkey),
             picture: typeof p.picture === 'string' ? p.picture : undefined,
           });
+          if (this.profiles.size > 256) this.profiles.delete(this.profiles.keys().next().value!);
         } catch {
           /* Keep key fallback. */
         }
@@ -333,6 +384,7 @@ export class Data {
       previous[e.pubkey] = observe(e, this.me, baseline, previous[e.pubkey]);
   }
   rows(previous: Record<string, Observation>) {
+    if (this.closed || !runtimeHasDomain('outbox')) return [];
     const rows: Row[] = [];
     for (const e of this.candidates.values()) {
       if (this.muted.has(e.pubkey)) continue;
@@ -360,16 +412,12 @@ export class Data {
       (a, b) => b.time - a.time || a.id.localeCompare(b.id),
     );
   }
+  mayPaint(author: string) {
+    return !this.closed && !this.muted.has(author) && this.filtering &&
+      runtimeHasDomain('resource') && (author === this.me || !!this.follows?.has(author));
+  }
   async paint(url: string, img: HTMLImageElement, author: string) {
-    if (
-      this.closed ||
-      this.muted.has(author) ||
-      !this.filtering ||
-      !runtimeHasDomain('resource') ||
-      !url.startsWith('https://') ||
-      (author !== this.me && !this.follows?.has(author))
-    )
-      return;
+    if (!this.mayPaint(author) || !url.startsWith('https://')) return;
     let job = this.pictures.get(url);
     if (!job && this.pictures.size < 100) {
       job = resource
@@ -383,7 +431,7 @@ export class Data {
       this.pictures.set(url, job);
     }
     const src = await job;
-    if (src && !this.closed && img.isConnected) {
+    if (src && this.mayPaint(author) && img.isConnected) {
       img.src = src;
       img.hidden = false;
     }
