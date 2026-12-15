@@ -5,7 +5,7 @@ description: Interview a napplet author one decision at a time and turn a rough 
 
 # Napplet Understand
 
-Start with the user's own description. Read the relevant existing brief, guest code, tests, release metadata and project decisions. Answer factual questions from those sources first. Distinguish current behavior from requested behavior. For an existing guest, retain agreements outside the requested change.
+Start with the user's own description. When available, read the research, screen references, feasibility findings and rubric. Use them to offer informed choices and surface constraints. Keep suggestions separate from confirmed requirements. Link the evidence and rubric version in the brief and connect acceptance examples to relevant checks. Read the relevant existing brief, guest code, tests, release metadata and project decisions. Answer factual questions from those sources first. Distinguish current behavior from requested behavior. For an existing guest, retain agreements outside the requested change.
 
 ## Conduct the interview
 

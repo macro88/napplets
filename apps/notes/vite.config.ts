@@ -9,7 +9,7 @@ export default defineConfig({
       title: 'Notes',
       artifactMode: 'single-file',
       description:
-        'Catch up with people you follow, join a conversation and keep your place.',
+        'Catch up with people you follow on Nostr.',
       icon: {
         data: readFileSync(new URL('./artwork/notes.webp', import.meta.url)),
         mimeType: 'image/webp',
