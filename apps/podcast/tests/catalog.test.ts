@@ -90,5 +90,15 @@ test("quote tags use the episode ID, with an empty relay slot for a known show a
     }),
     [["q", id, "", author]],
   );
+  for (const relayHint of ["wss://relay.example/private/access-key", "wss://relay.example/key/..", "wss://relay.example/?access=private"]) {
+    assert.deepEqual(publicReferenceTags({ ...ep, relayHint }), [["q", id, "", author]]);
+  }
   assert.deepEqual(publicReferenceTags({ ...ep, showId: "" }), [["q", id]]);
+});
+
+test("private transcript imports preserve long passages and reject excessive cue lists", () => {
+  const text = "word ".repeat(900) + "last phrase";
+  assert.deepEqual(parsePassages(text, "transcript"), [{ text }]);
+  assert.deepEqual(parsePassages("1\n00:00:08,240 --> 00:00:10,130\n" + text, "transcript"), [{time: 8.24, text}]);
+  assert.throws(() => parsePassages("cue\n\n".repeat(5001), "transcript"));
 });

@@ -1,6 +1,6 @@
 # Podcast
 
-**Status** — Ready for design. Matt confirmed the complete first-release recap on 11 December 2026 and asked Studio to move into design. [Design and build handoff](design.md)
+**Status** — 0.2.0 candidate. The original goals below guide work towards 1.0. See the [current capabilities](README.md#podcast-020) for the features available in this version. [Design and build handoff](design.md)
 
 ## First release
 
@@ -51,3 +51,7 @@ Offline listening depends on the shell retaining the complete audio and making i
 Design must also establish how the shell enforces Wi-Fi-only transfers when connectivity changes.
 
 The design uses the Two Horizons and Coast Journal appearances, a field-recording episode study and a microphone launcher mark. Matt confirmed the product scope. The screen studies and visual direction are Studio’s design recommendation. The [build handoff](design.md) documents the public link strategy, host support and acceptance checks.
+
+### Show search
+
+A listener can enter “no solution”, open the No Solutions publisher and play “30: Napplets w/ Sandwich” without following the show first. Search uses the shell's Outbox permission. The search relay receives the submitted term. Show selection reads the publisher's episodes, including titled audio notes.

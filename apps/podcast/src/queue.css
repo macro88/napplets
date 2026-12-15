@@ -1,0 +1,68 @@
+.queueList header {
+  min-height: 0;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+.queueList header h1 {
+  flex-basis: max-content;
+}
+.queueList .episodeRow {
+  padding-block: 4px;
+  gap: 4px;
+  min-height: 0;
+}
+.queueList .queueItem:has([data-action="unqueue"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.queueList .rowTitle {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+.queueList .rowTitle .sub {
+  font-weight: 400;
+  margin-top: 2px;
+}
+.queueList button[data-action] {
+  min-width: 48px;
+  min-height: 48px;
+}
+.queueList .rowActions .actions:has([data-action="unqueue"]) {
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+}
+.queueList .return {
+  margin-block: 4px;
+  padding: 0 8px;
+  overflow-wrap: anywhere;
+}
+/* The full title remains available to assistive technology and opens details. */
+.returnTitle, .return .inline {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  justify-content: start;
+  line-height: 1.2;
+  padding: 0;
+  gap: 5px;
+  border: none;
+}
+.returnTitle span {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.return .inline { font-size: .94em; }
+.queueTime { margin-block: 10px; }
+.queueList [data-action="finish-queue"] { width: 100%; }
+
+/* Give the title the space left by the player link, even at maximum text. */
+.queueList .queueCurrent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
