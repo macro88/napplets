@@ -46,6 +46,12 @@ jobs:
           name: notes-unsigned
           include-hidden-files: true
           path: apps/notes/dist/
+      - name: Retain unsigned People candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: people-unsigned
+          include-hidden-files: true
+          path: apps/people/dist/
       - name: Retain unsigned Podcast candidate
         uses: actions/upload-artifact@v4
         with:

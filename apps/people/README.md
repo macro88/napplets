@@ -1,0 +1,30 @@
+# People
+
+Choose who to follow on Nostr. Open **Discover → Coastal photographers** in the offline gallery, read recent posts, choose two people and open Review. Open a name for a closer look. The tick changes the selection. Only the approval step asks the shell to change your public follows. The gallery uses synthetic accounts, simulated approvals and temporary data.
+
+![Selecting two people for review in a sample pack](artwork/members.png)
+
+## What works
+
+- Search loaded names, keys and local contact details in Following. Use Discover for an explicit public search, a topic, npub, nprofile or hex key. Names and claimed addresses are unverified. Shared follows and follower counts reflect the relays checked.
+- Save private groups, contact details and favourites on this device. Preview posts from people you do not follow. Subscribe to check for pack changes when opening Groups. Review additions and removals separately.
+- In **Following → Review**, inspect possible changes, pin a snapshot or restore selected missing keys. Review clues include similar names, missing metadata, move announcements in English bios, muted follows, apparent non-reciprocity and old short posts. Never infer inactivity from a missing response.
+- Changes use batches of 16 by default. Request one approval for a larger selection when supported. A partial or uncertain response requires a fresh check. Never retry a public change solely because a receipt is missing.
+
+## Shell support
+
+| Capability | Behaviour |
+| --- | --- |
+| Identity, Outbox, Storage (required) | Active account, public reads and account-scoped local data. A signed-out session can browse public results where allowed. Failed list reads pause edits. Storage failure leaves changes unconfirmed. |
+| Common, Relay | Optional key conversion, follow, unfollow and report. Without Common the guest offers read-only browsing and local organisation. All relay access goes through the shell. |
+| Lists | Public list, pack creation or public mute only for advertised public-key kinds. The shell can still refuse. |
+| Resource, Theme, Link, Intent | Optional photos, colours, explicit website opening and full profile routing. Fallbacks are initials, system appearance and an in-place profile. |
+| FS | Optional QR image selection requires a compatible picker and BarcodeDetector. Paste a public key otherwise. |
+
+**Unsigned development build.** Private data stays in local shell storage. Clearing it can remove history and private details. There is no encrypted sync, portable backup, phone contact exchange, cross-account copy, direct camera access, private feed transfer, messaging or zap route in this build. Only public posts are previewed. A public query can expose interest in its authors to relays. No phone, signer, publication or bundling result is claimed.
+
+## Build and verify
+
+Use the [workspace](../../README.md) Node and pnpm pins. From the repository root run `pnpm install --frozen-lockfile`. With Chromium and WebKit installed, run `pnpm --dir apps/people verify` then `pnpm exec napplet-conformance apps/people/dist`. The single-file artifact is `apps/people/dist/index.html`. Run `pnpm guests:verify`, `pnpm guests:quality`, `pnpm gallery:build --use-built-guests` and `pnpm gallery:verify` for workspace coverage.
+
+See the [brief](brief.md), [implementation notes](build-spec.md), [tests](tests/people.spec.ts), [approved studies](design/README.md) and [capacity plan](design/capacity.md). The 5,000-follow gate requires a real shell and independent readback. Larger simulated accounts exercise guest behaviour only.
