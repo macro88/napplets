@@ -2,10 +2,12 @@ import './compat.ts';
 import {CommunityFeed} from './community-feed.ts';
 import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
 import { button, find, glyph, node } from './dom.ts';
-import { canRead, canOpen, connectTheme, openPublication, query, queryCatalog, previewCatalog, ready } from './host.ts';
+import { relayGrant, clearPendingCatalog, canOpen, connectTheme, openPublication, query, queryCatalog, previewCatalog, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
 import {publicationAge, publicationRow, updateRowPublishers} from './publication-row.ts';
+import {SessionDirectory, type BrowsableEntry} from './session-directory.ts';
+import {preserveFeedPosition,renderFeedRows} from './feed-rows.ts';
 import {renderPublicationDetail, updatePublisher} from './publication-detail.ts';
 
 const template = find<HTMLTemplateElement>('directory-template');
@@ -25,16 +27,22 @@ const openingStatus = find('opening-status');
 const categories: ('All' | Category)[] = ['All', 'Games', 'Tools', 'Creative'];
 const profiles = new Map<string, Profile>();
 const attemptedProfiles = new Set<string>();
+const directory = new SessionDirectory();
 let revisionUpdatePending = false;
-const history = new RevisionHistory(() => {
-  if (revisionUpdatePending) return;
-  revisionUpdatePending = true;
-  queueMicrotask(() => {
-    revisionUpdatePending = false;
-    if (selected && history.status(selected.publication) !== 'current') renderDetail();
-    if (visibleEntries.some(entry => !entry.conflict && history.status(entry.publication) !== 'current')) renderList();
+function createHistory(): RevisionHistory {
+  const revisions = new RevisionHistory(() => {
+    if (revisionUpdatePending) return;
+    revisionUpdatePending = true;
+    queueMicrotask(() => {
+      revisionUpdatePending = false;
+      if (history !== revisions) return;
+      if (selected && history.status(selected.publication) !== 'current') renderDetail();
+      if (visibleEntries.some(entry => !entry.conflict && history.status(entry.publication) !== 'current')) renderList();
+    });
   });
-});
+  return revisions;
+}
+let history = createHistory();
 let selectedCategory: (typeof categories)[number] = 'All';
 let homeFilters: { category: 'All' | Category; scroll: number } | undefined;
 let selected: CatalogEntry | undefined;
@@ -46,10 +54,14 @@ let loading = true, relayAccess = false, readFailed = false, stale = false, prof
 let openPending: string | undefined;
 let rowFeedbackContext = 0;
 let rowFeedbackVersion: string | undefined;
-let visibleEntries: CatalogEntry[] = [];
+let visibleEntries: BrowsableEntry[] = [];
+let scopeRevision = 0;
+let grant: ReturnType<typeof relayGrant>;
+let refreshing = false;
+let checkedAt: number | undefined;
 let restoringFeed = false;
 const community = new CommunityFeed(find('community-recommendation'), query, (publication, control) => {
-  const entry = pager?.entries.find(item => item.publication.address === publication.address);
+  const entry = directoryEntries().find(item => item.publication.address === publication.address);
   const revision = history.status(publication);
   if (revision === 'superseded' && entry) showDetail(entry, control);
   if (revision === 'current' || revision === 'conflict') showDetail({publication, conflict: revision === 'conflict'}, control);
@@ -114,7 +126,7 @@ function placeRowFeedback(): void {
 
 function updateResults(): void {
   clearRowFeedback();
-  renderList();
+  renderList(false);
   const headingTop = feedHeading.getBoundingClientRect().top;
   const controlsBottom = browseControls.getBoundingClientRect().bottom;
   if (headingTop < controlsBottom) window.scrollBy(0, headingTop - controlsBottom);
@@ -132,7 +144,17 @@ find('search-form').addEventListener('submit', event => {
 more.addEventListener('click', () => { clearRowFeedback(); void load(false); });
 refresh.addEventListener('click', () => { clearRowFeedback(); void load(true); });
 
-function renderList(): void {
+function renderList(preserve = true): void {
+  if (preserve) preserveFeedPosition(results, browseControls.getBoundingClientRect().bottom, renderFeed);
+  else renderFeed();
+}
+
+function directoryEntries(): BrowsableEntry[] {
+  const now = Math.floor(Date.now() / 1000);
+  return directory.entries(pager?.entries ?? [], pager?.checkedAt ?? now, history);
+}
+
+function renderFeed(): void {
   const active = document.activeElement as HTMLElement | null;
   const prior = active?.dataset.row ?? active?.dataset.open;
   const wasOpen = Boolean(active?.dataset.open);
@@ -144,14 +166,16 @@ function renderList(): void {
   feedHeading.textContent = homeFilters ? needle ? `Results for “${needle}”` : 'Search results' : 'Recently published';
   scope.hidden = !homeFilters;
   scope.textContent = 'Search covers loaded publications and fetched publisher profiles.';
-  visibleEntries = (pager?.entries ?? []).filter(({ publication }) =>
+  visibleEntries = directoryEntries().filter(({ publication }) =>
     (selectedCategory === 'All' || publication.categories.includes(selectedCategory)) &&
     matchesSearch(publication, needle, profiles.get(publication.publisher)));
-  listMedia.clearTargets();
-  results.replaceChildren(...visibleEntries.map(entry => publicationRow(entry, listMedia, profiles, showDetail,
-    canOpen() && !entry.conflict && !stale ? openButton(entry, 'row', rowOpenStatus) : undefined)));
+  renderFeedRows(results, visibleEntries, entry => canOpen() && !entry.conflict && !stale &&
+    history.status(entry.publication) === 'current',
+    (entry, open) => publicationRow(entry, listMedia, profiles, showDetail,
+      open ? openButton(entry, 'row', rowOpenStatus) : undefined), listMedia);
+  updateOpenControls();
   placeRowFeedback();
-  if (prior && !listing.hidden) {
+  if (prior && !listing.hidden && document.activeElement !== active) {
     const controls = results.querySelectorAll<HTMLButtonElement>(wasOpen ? '[data-open]' : '[data-row]');
     const replacement = [...controls].find(control => (wasOpen ? control.dataset.open : control.dataset.row) === prior);
     if (replacement) focus(replacement);
@@ -161,9 +185,11 @@ function renderList(): void {
   const resultStatus = find('result-status');
   const resultMessage = `${count} matching publication${count === 1 ? '' : 's'} in loaded results.`;
   if (!loading && resultStatus.textContent !== resultMessage) resultStatus.textContent = resultMessage;
-  notice.textContent = loading ? pager?.entries.length ? 'Checking the relays…' : 'Reading signed publications…'
+  notice.textContent = loading ? checkedAt
+    ? 'Checking the relays… Showing results checked ' + publicationAge(checkedAt) + '.'
+    : pager?.entries.length ? 'Checking the relays…' : 'Reading signed publications…'
     : !relayAccess ? 'Directory access is unavailable. This Napplet needs relay access from the shell.'
-    : readFailed ? stale ? 'Showing saved results from this session. Last checked ' + publicationAge(pager!.checkedAt!) + '. Check your relay settings and retry.'
+    : readFailed ? stale ? 'Showing saved results from this session. Last checked ' + publicationAge(checkedAt ?? pager!.checkedAt!) + '. Check your relay settings and retry.'
       : pager ? 'Could not load older publications. Your loaded results are still available.'
         : 'The relays did not return a usable response. Check your connection or relay settings, then retry.'
     : pager?.partial ? pager.done
@@ -194,26 +220,72 @@ function renderList(): void {
   refresh.hidden = !relayAccess || !pager && !readFailed;
   refresh.setAttribute('aria-disabled', String(loading));
   refresh.textContent = readFailed && (!pager || stale) ? 'Retry' : 'Refresh';
-  coverage.hidden = !pager;
-  coverage.textContent = pager
-    ? `${pager.entries.length} verified publication${pager.entries.length === 1 ? '' : 's'} · Reachable relays · ${pager.pagesChecked} page${pager.pagesChecked === 1 ? '' : 's'} checked${pager.bounded ? ' · Directory limit reached' : ''}`
-    : '';
+  updateCoverage();
   community.setVisible(!homeFilters && selectedCategory === 'All');
   void enrich();
 }
 
+function updateCoverage(): void {
+  coverage.hidden = !pager;
+  if (!pager) { coverage.textContent = ''; return; }
+  const entries = directoryEntries();
+  const saved = entries.filter(entry => entry.saved).length;
+  const label = entries.length === 1 ? 'publication' : 'publications';
+  const age = checkedAt ? ' · Checked ' + publicationAge(checkedAt) : '';
+  coverage.textContent = entries.length + ' verified ' + label + ' · Reachable relays' +
+    (saved ? ' · ' + saved + ' saved in this session' : '') + age + (pager.bounded ? ' · Directory limit reached' : '');
+}
+
+function resetDirectory(): void {
+  scopeRevision++;
+  loading = refreshing = readFailed = stale = profilePending = false;
+  selected = detailBack = pager = retryReset = checkedAt = openPending = undefined;
+  directory.clear();
+  clearPendingCatalog();
+  profiles.clear();
+  attemptedProfiles.clear();
+  clearRowFeedback();
+  history = createHistory();
+  community.reset(history);
+  listMedia.close();
+  detailMedia.close();
+  listMedia = new ViewMedia();
+  detailMedia = new ViewMedia();
+  listing.hidden = false;
+  detail.hidden = true;
+  detail.replaceChildren();
+  results.replaceChildren();
+  openingStatus.textContent = '';
+}
+
+function syncAccess(): boolean {
+  const current = relayGrant();
+  if (current !== grant) {
+    grant = current;
+    relayAccess = Boolean(current);
+    resetDirectory();
+    renderList(false);
+  }
+  return Boolean(current) && relayAccess;
+}
+
 async function load(reset: boolean): Promise<void> {
-  if (loading || !canRead()) return;
-  if (reset) community.reset();
+  if (!syncAccess() || loading) return;
+  const revision = scopeRevision;
+  const current = () => syncAccess() && revision === scopeRevision;
+  if (reset) directory.remember(directoryEntries());
+  refreshing = reset && Boolean(checkedAt);
   const next = reset || !pager ? retryReset ?? new CatalogPager(queryCatalog, undefined, history, previewCatalog) : pager;
   loading = true;
   readFailed = false;
   renderList();
   try {
     await next.more(() => {
+      if (!current()) return;
       if (next.entries.length && !pager?.entries.length) pager = next;
       if (pager === next && !selected) renderList();
     });
+    if (!current()) return;
     if (next.partial && !next.entries.length && pager?.entries.length && pager !== next) {
       retryReset = next;
       readFailed = stale = true;
@@ -221,15 +293,20 @@ async function load(reset: boolean): Promise<void> {
       pager = next;
       retryReset = undefined;
       stale = false;
+      checkedAt = pager.checkedAt;
+      directory.remember(directoryEntries());
     }
   } catch {
+    if (!current()) return;
     readFailed = true;
     if (reset || !pager) retryReset = retryReset === next ? undefined : next;
     if (reset && pager?.entries.length) stale = true;
   } finally {
-    loading = false;
-    renderList();
-    if (!readFailed && pager) void community.update(pager.entries.map(entry => entry.publication));
+    if (current()) {
+      loading = refreshing = false;
+      renderList();
+      if (!readFailed && pager) void community.update(pager.entries.map(entry => entry.publication), reset);
+    }
   }
 }
 
@@ -238,16 +315,17 @@ async function enrich(): Promise<void> {
   const candidates = [
     ...(selected ? [selected] : []),
     ...visibleEntries.slice(0, 12),
-    ...(homeFilters && search.value.trim() ? pager?.entries.slice(0, 24) ?? [] : []),
+    ...(homeFilters && search.value.trim() ? directoryEntries().slice(0, 24) : []),
   ].map(({ publication }) => publication.publisher);
   const authors = [...new Set(candidates)].filter(author => !attemptedProfiles.has(author)).slice(0, Math.min(4, 48 - attemptedProfiles.size));
   if (!authors.length) return;
   authors.forEach(author => attemptedProfiles.add(author));
   profilePending = true;
+  const revision = scopeRevision;
   try {
     const now = Math.floor(Date.now() / 1000);
     const response = await query(authors.map(author => ({ kinds: [0], authors: [author], until: now, limit: 2 })));
-    if (!Array.isArray(response) || response.length > 32) return;
+    if (!syncAccess() || scopeRevision !== revision || !Array.isArray(response) || response.length > 32) return;
     let changed = false;
     for (const row of response) {
       const verified = verifySignedEvent(row?.event, { kinds: [0], authors, until: now }, now);
@@ -270,8 +348,10 @@ async function enrich(): Promise<void> {
   } catch {
     // Missing or unavailable profile data does not obscure the signing key.
   } finally {
-    profilePending = false;
-    if (!loading) queueMicrotask(() => void enrich());
+    if (scopeRevision === revision) {
+      profilePending = false;
+      if (!loading) queueMicrotask(() => void enrich());
+    }
   }
 }
 
@@ -282,8 +362,6 @@ function showDetail(entry: CatalogEntry, returnFocus: HTMLElement): void {
   selected = entry;
   listing.hidden = true;
   detail.hidden = false;
-  listMedia.close();
-  listMedia = new ViewMedia();
   renderDetail();
   window.scrollTo(0, 0);
   focus(find('detail-heading'));
@@ -314,7 +392,18 @@ function renderDetail(): void {
   const entry = selected;
   renderPublicationDetail(detail, entry, {backToSearch: Boolean(homeFilters), close: closeDetail, media: detailMedia,
     open: feedback => openButton(entry, 'detail', feedback), revision: history.status(entry.publication),
-    stale, profile: profiles.get(entry.publication.publisher)});
+    stale, mayRecommend: () => canAct(entry), profile: profiles.get(entry.publication.publisher),
+    ...savedDetail(entry),
+  });
+}
+
+function savedDetail(entry: CatalogEntry): {savedLabel?: string} {
+  const row = directoryEntries().find(candidate => candidate.publication.signed.event.id === entry.publication.signed.event.id);
+  return row?.saved ? {savedLabel: 'Saved in this session · checked ' + publicationAge(row.checkedAt)} : {};
+}
+
+function canAct(entry: CatalogEntry): boolean {
+  return syncAccess() && !entry.conflict && history.status(entry.publication) === 'current' && !stale && !refreshing;
 }
 
 function openButton(entry: CatalogEntry, placement: 'row' | 'detail', feedback: HTMLElement): HTMLButtonElement {
@@ -354,7 +443,7 @@ function updateOpenControl(control: HTMLButtonElement): void {
   control.toggleAttribute('data-opening', pending);
   if (pending) control.setAttribute('aria-busy', 'true');
   else control.removeAttribute('aria-busy');
-  if (openPending) control.setAttribute('aria-disabled', 'true');
+  if (openPending || stale || refreshing) control.setAttribute('aria-disabled', 'true');
   else control.removeAttribute('aria-disabled');
   control.setAttribute('aria-label', pending ? `Opening ${control.dataset.openTitle}…` : control.dataset.openLabel!);
   const label = control.classList.contains('detail-open') ? 'Open napplet' : 'Open';
@@ -366,7 +455,8 @@ function updateOpenControls(): void {
 }
 
 async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement): Promise<void> {
-  if (openPending || entry.conflict || history.status(entry.publication) !== 'current' || stale || !canOpen()) return;
+  if (openPending || !canAct(entry) || !canOpen() || !control.isConnected) return;
+  const revision = scopeRevision;
   openPending = entry.publication.signed.event.id;
   const context = feedback === rowOpenStatus ? rowFeedbackContext : undefined;
   if (context !== undefined) {
@@ -380,14 +470,16 @@ async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feed
   openingStatus.textContent = `Opening ${entry.publication.title}…`;
   try {
     const message = await openPublication(entry.publication);
-    if (context === undefined || context === rowFeedbackContext) {
+    if (syncAccess() && scopeRevision === revision && (context === undefined || context === rowFeedbackContext)) {
       feedback.textContent = message;
       feedback.hidden = false;
     }
   } finally {
-    openPending = undefined;
-    openingStatus.textContent = '';
-    updateOpenControls();
+    if (scopeRevision === revision) {
+      openPending = undefined;
+      openingStatus.textContent = '';
+      updateOpenControls();
+    }
   }
 }
 
@@ -398,10 +490,20 @@ window.addEventListener('pagehide', event => {
   }
 });
 
+function observeAccess(): void {
+  const previous = scopeRevision;
+  if (syncAccess() && scopeRevision !== previous) void load(true);
+}
+window.addEventListener('focus', observeAccess);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) observeAccess();
+});
+
 void connectTheme();
 void ready().then(available => {
-  relayAccess = available;
+  grant = relayGrant();
+  relayAccess = available && Boolean(grant);
   loading = false;
-  if (available) void load(true);
+  if (relayAccess) void load(true);
   else renderList();
 });
