@@ -1,7 +1,10 @@
 import './compat.ts';
+import {nextAuthors, loadProfiles} from './directory-profiles.ts';
+import {createOpenControls} from './open-controls.ts';
+import {renderDirectoryStatus, restoreListFocus} from './directory-status.ts';
 import {CommunityFeed} from './community-feed.ts';
-import { matchesSearch, parseProfile, verifySignedEvent, type CatalogEntry, type Category, type Profile } from './catalog.ts';
-import { button, find, glyph, node } from './dom.ts';
+import { matchesSearch, type CatalogEntry, type Category, type Profile } from './catalog.ts';
+import { button, find, glyph } from './dom.ts';
 import { relayGrant, clearPendingCatalog, canOpen, connectTheme, openPublication, query, queryCatalog, previewCatalog, ready } from './host.ts';
 import { ViewMedia } from './media.ts';
 import { CatalogPager, RevisionHistory } from './pager.ts';
@@ -20,7 +23,6 @@ const clear = find<HTMLButtonElement>('clear');
 const browseControls = find('browse-controls'), feedHeading = find('feed-heading');
 const results = find<HTMLOListElement>('results'), more = find<HTMLButtonElement>('more');
 const refresh = find<HTMLButtonElement>('refresh'), scope = find('scope');
-const notice = find('notice'), empty = find('empty'), coverage = find('coverage');
 const rowOpenStatus = find('row-open-status');
 const rowOpenAnnouncement = find('row-open-announcement');
 const openingStatus = find('opening-status');
@@ -60,6 +62,7 @@ let grant: ReturnType<typeof relayGrant>;
 let refreshing = false;
 let checkedAt: number | undefined;
 let restoringFeed = false;
+const {openButton, updateOpenControls} = createOpenControls(() => ({openPending, blocked: stale || refreshing}), requestOpen);
 const community = new CommunityFeed(find('community-recommendation'), query, (publication, control) => {
   const entry = directoryEntries().find(item => item.publication.address === publication.address);
   const revision = history.status(publication);
@@ -175,65 +178,19 @@ function renderFeed(): void {
       open ? openButton(entry, 'row', rowOpenStatus) : undefined), listMedia);
   updateOpenControls();
   placeRowFeedback();
-  if (prior && !listing.hidden && document.activeElement !== active) {
-    const controls = results.querySelectorAll<HTMLButtonElement>(wasOpen ? '[data-open]' : '[data-row]');
-    const replacement = [...controls].find(control => (wasOpen ? control.dataset.open : control.dataset.row) === prior);
-    if (replacement) focus(replacement);
-    else focus(feedHeading);
-  }
-  const count = visibleEntries.length;
-  const resultStatus = find('result-status');
-  const resultMessage = `${count} matching publication${count === 1 ? '' : 's'} in loaded results.`;
-  if (!loading && resultStatus.textContent !== resultMessage) resultStatus.textContent = resultMessage;
-  notice.textContent = loading ? checkedAt
-    ? 'Checking the relays… Showing results checked ' + publicationAge(checkedAt) + '.'
-    : pager?.entries.length ? 'Checking the relays…' : 'Reading signed publications…'
-    : !relayAccess ? 'Directory access is unavailable. This Napplet needs relay access from the shell.'
-    : readFailed ? stale ? 'Showing saved results from this session. Last checked ' + publicationAge(checkedAt ?? pager!.checkedAt!) + '. Check your relay settings and retry.'
-      : pager ? 'Could not load older publications. Your loaded results are still available.'
-        : 'The relays did not return a usable response. Check your connection or relay settings, then retry.'
-    : pager?.partial ? pager.done
-      ? 'Some relay results were unavailable. Refresh to check again.'
-      : 'Some relay results were unavailable. Load more to continue.'
-    : pager?.gap ? 'Some publications share a timestamp. Relay limits left a gap in the results.'
-      : pager?.withheld ? 'Some relays returned older versions of releases seen in this session.'
-        : pager?.skipped || pager?.reduced ? 'Relay limits or validation may have left out some publications.' : '';
-  notice.hidden = !notice.textContent;
-  empty.hidden = !relayAccess || loading || (readFailed && !pager) || Boolean(count);
-  empty.replaceChildren();
-  if (!empty.hidden) {
-    if (needle || selectedCategory !== 'All') {
-      empty.append(node('p', '', 'No matches in the loaded results.'),
-        button('Clear filters', 'secondary', () => {
-          search.value = '';
-          selectedCategory = 'All';
-          updateResults();
-          focus(search);
-        }));
-    } else {
-      empty.append(node('p', '', pager?.done ? 'Reachable relays returned no eligible named Napplets. Refresh to check again.' : 'No eligible Napplets have arrived for this page.'));
-    }
-  }
-  more.hidden = !pager || pager.done || stale;
-  more.setAttribute('aria-disabled', String(loading));
-  more.textContent = readFailed && !stale ? 'Retry older publications' : 'Load more';
-  refresh.hidden = !relayAccess || !pager && !readFailed;
-  refresh.setAttribute('aria-disabled', String(loading));
-  refresh.textContent = readFailed && (!pager || stale) ? 'Retry' : 'Refresh';
-  updateCoverage();
+  if (prior && !listing.hidden && document.activeElement !== active) restoreListFocus(results, prior, wasOpen);
+  renderDirectoryStatus({
+    count: visibleEntries.length, filtered: Boolean(needle || selectedCategory !== 'All'),
+    loading, checkedAt, pager, relayAccess, readFailed, stale, entries: directoryEntries(),
+    clearFilters() {
+      search.value = '';
+      selectedCategory = 'All';
+      updateResults();
+      focus(search);
+    },
+  });
   community.setVisible(!homeFilters && selectedCategory === 'All');
   void enrich();
-}
-
-function updateCoverage(): void {
-  coverage.hidden = !pager;
-  if (!pager) { coverage.textContent = ''; return; }
-  const entries = directoryEntries();
-  const saved = entries.filter(entry => entry.saved).length;
-  const label = entries.length === 1 ? 'publication' : 'publications';
-  const age = checkedAt ? ' · Checked ' + publicationAge(checkedAt) : '';
-  coverage.textContent = entries.length + ' verified ' + label + ' · Reachable relays' +
-    (saved ? ' · ' + saved + ' saved in this session' : '') + age + (pager.bounded ? ' · Directory limit reached' : '');
 }
 
 function resetDirectory(): void {
@@ -312,34 +269,14 @@ async function load(reset: boolean): Promise<void> {
 
 async function enrich(): Promise<void> {
   if (!relayAccess || loading || profilePending || attemptedProfiles.size >= 48) return;
-  const candidates = [
-    ...(selected ? [selected] : []),
-    ...visibleEntries.slice(0, 12),
-    ...(homeFilters && search.value.trim() ? directoryEntries().slice(0, 24) : []),
-  ].map(({ publication }) => publication.publisher);
-  const authors = [...new Set(candidates)].filter(author => !attemptedProfiles.has(author)).slice(0, Math.min(4, 48 - attemptedProfiles.size));
+  const authors = nextAuthors(attemptedProfiles, selected, visibleEntries, homeFilters && search.value.trim() ? directoryEntries() : []);
   if (!authors.length) return;
   authors.forEach(author => attemptedProfiles.add(author));
   profilePending = true;
   const revision = scopeRevision;
   try {
-    const now = Math.floor(Date.now() / 1000);
-    const response = await query(authors.map(author => ({ kinds: [0], authors: [author], until: now, limit: 2 })));
-    if (!syncAccess() || scopeRevision !== revision || !Array.isArray(response) || response.length > 32) return;
-    let changed = false;
-    for (const row of response) {
-      const verified = verifySignedEvent(row?.event, { kinds: [0], authors, until: now }, now);
-      if (!verified) continue;
-      const profile = parseProfile(verified);
-      if (!profile) continue;
-      const author = verified.event.pubkey;
-      const current = profiles.get(author);
-      if (!current || current.timestamp < profile.timestamp ||
-        (current.timestamp === profile.timestamp && profile.eventId < current.eventId)) {
-        profiles.set(author, profile);
-        changed = true;
-      }
-    }
+    const changed = await loadProfiles(authors, profiles, () => syncAccess() && scopeRevision === revision);
+    if (scopeRevision !== revision) return;
     if (changed) {
       if (selected) updatePublisher(selected.publication, profiles.get(selected.publication.publisher));
       updateRowPublishers(results, visibleEntries, profiles);
@@ -404,54 +341,6 @@ function savedDetail(entry: CatalogEntry): {savedLabel?: string} {
 
 function canAct(entry: CatalogEntry): boolean {
   return syncAccess() && !entry.conflict && history.status(entry.publication) === 'current' && !stale && !refreshing;
-}
-
-function openButton(entry: CatalogEntry, placement: 'row' | 'detail', feedback: HTMLElement): HTMLButtonElement {
-  const control = button('', `primary ${placement}-open open-action`, event =>
-    void requestOpen(entry, event.currentTarget as HTMLButtonElement, feedback));
-  control.dataset.openVersion = entry.publication.signed.event.id;
-  control.dataset.openTitle = entry.publication.title;
-  control.dataset.openLabel = placement === 'row' ? 'Open ' + entry.publication.title : 'Open Napplet';
-  const spinner = node('span', 'open-spinner');
-  spinner.setAttribute('aria-hidden', 'true');
-  control.append(spinner, node('span', 'open-label'));
-  if (placement === 'detail') {
-    control.append(glyph('chevron'));
-    control.addEventListener('pointerdown', positionOpenLabel, {passive: true});
-    control.addEventListener('pointermove', positionOpenLabel, {passive: true});
-    const release = () => { delete control.dataset.pressing; };
-    for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture', 'blur']) {
-      control.addEventListener(type, release);
-    }
-  }
-  updateOpenControl(control);
-  return control;
-}
-
-function positionOpenLabel(event: PointerEvent): void {
-  if (!event.isPrimary || !event.buttons) return;
-  const control = event.currentTarget as HTMLButtonElement;
-  if (event.type === 'pointerdown') control.dataset.pressing = '';
-  if (!control.hasAttribute('data-pressing')) return;
-  const bounds = control.getBoundingClientRect();
-  const fraction = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
-  control.style.setProperty('--label-shift', (6 * fraction - 3).toFixed(2) + 'px');
-}
-
-function updateOpenControl(control: HTMLButtonElement): void {
-  const pending = openPending === control.dataset.openVersion;
-  control.toggleAttribute('data-opening', pending);
-  if (pending) control.setAttribute('aria-busy', 'true');
-  else control.removeAttribute('aria-busy');
-  if (openPending || stale || refreshing) control.setAttribute('aria-disabled', 'true');
-  else control.removeAttribute('aria-disabled');
-  control.setAttribute('aria-label', pending ? `Opening ${control.dataset.openTitle}…` : control.dataset.openLabel!);
-  const label = control.classList.contains('detail-open') ? 'Open napplet' : 'Open';
-  control.querySelector('.open-label')!.textContent = pending ? 'Opening…' : label;
-}
-
-function updateOpenControls(): void {
-  document.querySelectorAll<HTMLButtonElement>('[data-open-version]').forEach(updateOpenControl);
 }
 
 async function requestOpen(entry: CatalogEntry, control: HTMLButtonElement, feedback: HTMLElement): Promise<void> {
