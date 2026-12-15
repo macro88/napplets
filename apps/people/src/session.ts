@@ -3,6 +3,7 @@ import { Book } from './store.js';
 import { Source } from './source.js';
 import { button, el, box, hint, message, Media, row, bar, explain, problem } from './ui.js';
 import { members, short, type Tab } from './model.js';
+import { capturePlace, directory, keepPlace, restorePlace, validPlace, type Place } from './directory.js';
 import { confirmChanges } from './confirm.js';
 import { person } from './profile.js';
 import { home, discover } from './browse.js';
@@ -10,7 +11,7 @@ import { pack } from './pack.js';
 import { groups } from './groups.js';
 import { runtimeHasDomain as has } from './domain-availability.js';
 type Screen = (view: HTMLElement) => unknown;
-type Page = { name: string; render: Screen; top: number; focus?: string };
+type Page = { name: string; render: Screen; top: number; focus?: string; place?: Place };
 export class Session {
   active = true;
   media = new Media();
@@ -23,6 +24,8 @@ export class Session {
   followed = new Set<string>();
   basis?: NostrEvent;
   ready = false;
+  refreshing = false;
+  newAbove = 0;
   warning = '';
   kinds: number[] = [];
   busy = false;
@@ -31,6 +34,7 @@ export class Session {
   private stack: Page[] = [];
 
   private initialTop = 0;
+  private initialPlace?: Place;
   constructor(
     readonly me: string,
     readonly root: HTMLElement,
@@ -63,24 +67,35 @@ export class Session {
         if (['Following', 'Discover', 'Groups'].includes(saved?.tab)) this.tab = saved.tab;
         if (typeof saved?.filter === 'string') this.filter = saved.filter;
         this.initialTop = Number(saved?.top) || 0;
+        this.initialPlace = validPlace(saved?.place);
       } catch {
         this.warning = 'Local data unavailable. Reopen People to retry.';
       }
       if (!this.active) return;
-      if (this.book.history[0]) {
-        this.followed = new Set(this.book.history[0].keys);
-        this.paint();
-      }
+      if (this.book.history[0]) this.followed = new Set(this.book.history[0].keys);
       const kinds = this.api.listKinds();
-      await this.refresh();
+      const refreshing = this.refresh();
+      if (this.book.history[0]) this.paint();
+      await refreshing;
       this.kinds = await kinds;
-      if (this.stack.length > 1) return;
+      if (this.stack.length > 1) {
+        if (!this.active) return;
+        const status = this.root.querySelector('.refresh-status');
+        if (this.ready) status?.remove();
+        else if (status) status.textContent = 'Changes paused. Any saved list may be out of date.';
+        return;
+      }
+      if (this.stack.length && this.active) this.capture();
     } else this.tab = 'Discover';
     if (this.active) this.paint();
   }
   async refresh() {
-    if (!this.me) return;
+    if (!this.me || this.refreshing) return;
     this.ready = false;
+    this.refreshing = true;
+    this.newAbove = 0;
+    const currentView = this.root.querySelector<HTMLElement>('.content');
+    if (currentView) keepPlace(currentView, () => currentView.prepend(this.progress()));
     try {
       const [observed, current] = await Promise.all([
         this.api.basis(),
@@ -99,8 +114,14 @@ export class Session {
       )
         throw problem('Stale list.');
       this.basis = observed;
-      this.followed = new Set(observed ? members(observed) : current);
-      this.ready = true;
+      const next = new Set(observed ? members(observed) : current);
+      if (this.followed.size) {
+        for (const key of next) {
+          if (this.followed.has(key)) break;
+          this.newAbove++;
+        }
+      }
+      this.followed = next;
       if (this.book.ready) {
         this.warning = '';
         if (observed)
@@ -110,9 +131,19 @@ export class Session {
             this.warning = 'History could not be saved. Check storage space.';
           }
       }
+      this.ready = true;
     } catch {
       if (!this.followed.size) this.followed = new Set(this.book.history[0]?.keys);
+    } finally {
+      this.refreshing = false;
+      if (currentView?.isConnected)
+        keepPlace(currentView, () => currentView.querySelector('.refresh-status')?.remove());
     }
+  }
+  private progress() {
+    const notice = hint('Checking Following… Showing older information. Changes paused.');
+    notice.classList.add('checking', 'refresh-status');
+    return notice;
   }
   async lock(action: () => Promise<void>) {
     if (!this.active || this.busy) return;
@@ -130,10 +161,12 @@ export class Session {
   saveView() {
     if (!this.me || !this.active || !this.book.ready) return;
     clearTimeout(this.timer);
+    if (this.stack.length === 1) this.capture();
     const view = {
       tab: this.tab,
       filter: this.filter,
-      top: this.stack[0]?.top ?? this.root.querySelector('.content')?.scrollTop ?? 0,
+      top: this.stack[0]?.top ?? 0,
+      place: this.stack[0]?.place,
     };
     this.saves = this.saves
       .then(() => this.book.saveView(view))
@@ -143,8 +176,11 @@ export class Session {
   }
   private capture() {
     const page = this.stack.at(-1)!;
-    page.top = this.root.querySelector('.content')?.scrollTop || 0;
+    const body = this.root.querySelector<HTMLElement>('.content')!;
+    page.top = body.scrollTop;
     page.focus = (document.activeElement as HTMLElement)?.dataset.focus;
+    const following = this.stack.length === 1 && this.tab === 'Following' && !this.filter;
+    page.place = capturePlace(body, following ? this.followed : undefined);
   }
   go(name: string, render: Screen) {
     if (!this.active) return;
@@ -165,6 +201,8 @@ export class Session {
     this.tab = tab;
     this.stack = [];
     this.initialTop = 0;
+    this.initialPlace = undefined;
+    this.newAbove = 0;
     this.paint();
     this.saveView();
   }
@@ -179,6 +217,7 @@ export class Session {
       this.stack.push({
         name: this.tab,
         top: this.initialTop,
+        place: this.initialPlace,
         render: (v) =>
           this.tab === 'Following'
             ? home(this, v)
@@ -213,6 +252,7 @@ export class Session {
       this.root.prepend(nav);
     }
     if (!this.me) body.append(hint('Sign in through your shell to manage relationships.'));
+    else if (this.refreshing) body.append(this.progress());
     else if (!this.ready)
       body.append(
         row(
@@ -242,7 +282,7 @@ export class Session {
           .querySelector<HTMLElement>('[data-focus="' + CSS.escape(page.focus) + '"]')
           ?.focus({ preventScroll: true });
       else if (!body.contains(document.activeElement)) body.focus({ preventScroll: true });
-      body.scrollTop = page.top;
+      restorePlace(body, page.place, page.top);
     };
     void run();
   }
@@ -258,7 +298,7 @@ export class Session {
     b.dataset.focus = k;
     b.setAttribute(
       'aria-label',
-      [this.api.name(k), detail ?? p?.id, short(k), this.followed.has(k) ? 'Following' : '']
+      [this.api.name(k), detail ?? p?.id, short(k), this.ready && this.followed.has(k) ? 'Following' : '']
         .filter(Boolean)
         .join(' '),
     );
@@ -275,30 +315,18 @@ export class Session {
     detail?: (k: string) => string,
     picks?: Set<string>,
   ) {
-    const list = box('list'),
-      more = button(
-        'Show more',
-        async () => {
-          await addPage();
-        },
-        'outline',
-      );
-    let i = 0;
-    const addPage = async () => {
-      const anchor = this.stack.at(-1)!.focus;
-      const end = !i && anchor ? Math.max(32, keys.indexOf(anchor) + 1) : i + 32;
-      const batch = keys.slice(i, end);
-      if (i) await this.api.profiles(batch);
-      for (const k of batch) {
-        const b = this.line(k, detail?.(k), picks);
-        if (!control) b.append(el('span', 'arrow', '›'));
-        list.append(box('item', b, ...(control ? [control(k)] : [])));
-      }
-      i += batch.length;
-      more.hidden = i >= keys.length;
-    };
-    void addPage();
-    return box('results', list, more);
+    const page = this.stack.at(-1)!;
+    return directory(this, keys, page.place?.key ?? page.focus, { control, detail, picks });
+  }
+  followingList(keys: string[], namesChanged: () => void) {
+    const page = this.stack.at(-1)!;
+    return directory(this, keys, page.place?.key, { namesChanged, localSearch: !!this.filter.trim() });
+  }
+  resetPlace() {
+    const page = this.stack.at(-1)!;
+    page.place = undefined;
+    page.top = 0;
+    page.focus = undefined;
   }
   select(
     keys: string[],
@@ -331,6 +359,7 @@ export class Session {
           'pick',
           'Select ' + this.api.name(k) + ' ' + short(k),
         );
+        b.dataset.select = k;
         b.setAttribute('aria-pressed', String(picks.has(k)));
         b.textContent = picks.has(k) ? '✓' : '';
         return b;

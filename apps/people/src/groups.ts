@@ -246,7 +246,6 @@ function editMembers(s: Session, top: HTMLElement, g: Group, id: string) {
           w.append(h('Edit group'), label('Group name', name));
           const keys = unique([...g.keys, ...s.all, ...Object.keys(s.data.contacts)]);
           const choice = new Set(g.keys);
-          await s.api.profiles(keys.slice(0, 32));
           w.append(
             hint('Open any profile to add someone you don’t follow.'),
             s.list(keys, (k) => {
@@ -321,7 +320,6 @@ async function group(s: Session, v: HTMLElement, id: string) {
       'text',
     ),
   );
-  await s.api.profiles(g.keys.slice(0, 32));
   if (!v.isConnected) return;
   if (g.keys.length) {
     body.append(

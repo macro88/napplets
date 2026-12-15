@@ -6,6 +6,8 @@ Choose who to follow on Nostr. Open **Discover → Coastal photographers** in th
 
 ## What works
 
+- Following restores the first visible public key and its position within the saved view. New follows above it have a shortcut back to the start. A saved list is read-only while People checks for changes. A partial check keeps edits paused.
+- Rows show public keys immediately. Visible names load first and photos use the optional Resource permission. Selecting a key stays independent of its display name. **Show more** reveals the next page even when profile requests are slow.
 - Search loaded names, keys and local contact details in Following. Use Discover for an explicit public search, a topic, npub, nprofile or hex key. Names and claimed addresses are unverified. Shared follows and follower counts reflect the relays checked.
 - Save private groups, contact details and favourites on this device. Preview posts from people you do not follow. Subscribe to check for pack changes when opening Groups. Review additions and removals separately.
 - In **Following → Review**, inspect possible changes, pin a snapshot or restore selected missing keys. Review clues include similar names, missing metadata, move announcements in English bios, muted follows, apparent non-reciprocity and old short posts. Never infer inactivity from a missing response.

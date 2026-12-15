@@ -38,13 +38,13 @@ export async function pack(s: Session, v: HTMLElement, e: NostrEvent) {
   const keys = members(e),
     id = address(e),
     name = title(e);
-  await s.api.profiles([e.pubkey, ...keys.slice(0, 32)]);
+  const byline = hint('By ' + s.api.name(e.pubkey) + ' · ' + keys.length + ' people');
   if (!v.isConnected) return;
   const intro = box(
     'intro',
     s.media.picture(tag(e, 'image') || tag(e, 'picture'), '', 'banner'),
     h(name),
-    hint('By ' + s.api.name(e.pubkey) + ' · ' + keys.length + ' people'),
+    byline,
   );
   const content = box('directory');
   v.append(box('columns', intro, content));
@@ -93,6 +93,8 @@ export async function pack(s: Session, v: HTMLElement, e: NostrEvent) {
     ),
   );
   tabs(s, content, keys, () => s.select(keys, false, e, 'follow', choice));
+  await s.api.profiles([e.pubkey]);
+  if (v.isConnected) byline.textContent = 'By ' + s.api.name(e.pubkey) + ' · ' + keys.length + ' people';
 }
 function updates(s: Session, e: NostrEvent, old: Subscription) {
   const keys = members(e);
@@ -104,7 +106,6 @@ function updates(s: Session, e: NostrEvent, old: Subscription) {
     for (const remove of [false, true]) {
       const delta = remove ? difference(old.keys, keys) : difference(keys, old.keys);
       v.append(h((remove ? 'Removed' : 'Added') + ' · ' + delta.length));
-      await s.api.profiles(delta.slice(0, 32));
       if (delta.length) v.append(s.select(delta, remove, e));
     }
     v.append(

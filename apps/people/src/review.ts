@@ -19,7 +19,6 @@ function compare(s: Session, entry: Snapshot) {
       hint('These people will stay on your list.'),
     );
     v.append(box('columns', old, extra));
-    await s.api.profiles([...missing.slice(0, 32), ...added.slice(0, 32)]);
     if (!v.isConnected) return;
     if (missing.length) old.append(s.select(missing, false, undefined, 'restore', picks));
     extra.append(s.list(added));
@@ -183,7 +182,6 @@ function inspect(s: Session, category: Category) {
       keys.size + ' possible matches among ' + count + ' checked · ' + unknown + ' unknown';
     if (unknown) v.append(button('Retry', () => s.paint(), 'text'));
     if (keys.size) {
-      await s.api.profiles([...keys].slice(0, 32));
       if (v.isConnected) v.append(s.select([...keys], true, undefined, 'unfollow', picks));
     }
   });

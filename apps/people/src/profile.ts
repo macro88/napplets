@@ -130,8 +130,11 @@ function addTools(s: Session, top: HTMLElement, k: string, followed: boolean, pi
     );
 }
 export async function person(s: Session, v: HTMLElement, k: string, picks?: Set<string>) {
+  const preview = copyField('Public key', k);
+  if (!s.api.people.has(k)) v.append(preview);
   await s.api.profiles([k]);
   if (!v.isConnected) return;
+  preview.remove();
   const p = s.api.people.get(k),
     followed = s.followed.has(k);
   const top = box('intro'),

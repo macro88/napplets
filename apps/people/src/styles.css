@@ -539,3 +539,18 @@ summary {
     display: block;
   }
 }
+
+.person strong,
+.person small,
+.favourite > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.checking {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px;
+  background: var(--bg);
+}

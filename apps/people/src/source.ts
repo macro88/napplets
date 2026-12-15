@@ -14,6 +14,7 @@ import {
 import { runtimeHasDomain as has } from './domain-availability.js';
 export class Source {
   people = new Map<string, Profile>();
+  private pending = new Map<string, Promise<boolean>>();
   authors = new Map<string, NostrEvent>();
   constructor(
     readonly user: string,
@@ -83,17 +84,37 @@ export class Source {
       }
     }
   }
+  private async loadProfiles(authors: string[]) {
+    try {
+      const page = await this.query([{ kinds: [0], authors, limit: authors.length }], authors);
+      this.ingest(page.rows.filter((e) => authors.includes(e.pubkey)));
+      return page.partial;
+    } catch {
+      this.check();
+      return true;
+    } finally {
+      for (const key of authors) this.pending.delete(key);
+    }
+  }
   async profiles(keys: string[]) {
     let partial = false;
-    for (const authors of chunks(unique(keys).filter((k) => !this.people.has(k)))) {
-      try {
-        const page = await this.query([{ kinds: [0], authors, limit: authors.length }], authors);
-        this.ingest(page.rows);
-        partial ||= page.partial;
-      } catch {
-        this.check();
-        partial = true;
+    for (const batch of chunks(unique(keys).filter(isKey))) {
+      this.check();
+      const waiting = new Set<Promise<boolean>>();
+      const missing: string[] = [];
+      for (const key of batch) {
+        if (this.people.has(key)) continue;
+        const read = this.pending.get(key);
+        if (read) waiting.add(read);
+        else missing.push(key);
       }
+      if (missing.length) {
+        const read = this.loadProfiles(missing);
+        for (const key of missing) this.pending.set(key, read);
+        waiting.add(read);
+      }
+      const results = await Promise.all(waiting);
+      partial ||= results.some(Boolean);
     }
     return partial;
   }

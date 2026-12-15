@@ -420,3 +420,135 @@ test('ten thousand keys remain searchable when images and late names are unavail
   await expect(p.getByLabel('Public key', { exact: true })).toHaveValue(key(10000));
   expect(await writes(p)).toEqual([]);
 });
+
+const holdProfiles = (id: number) => `
+  (() => {
+    const d = window.peopleDemo;
+    const query = window.napplet.outbox.query;
+    const gate = new Promise(resolve => d.releaseProfiles = resolve);
+    window.napplet.outbox.query = async (filters, options) => {
+      const f = filters[0];
+      if (f.kinds[0] === 0 && f.authors?.includes(d.key(${id}))) {
+        d.held = f.authors;
+        await gate;
+      }
+      return query(filters, options);
+    };
+  })();`;
+const person = (p: Page, id: number) => p.locator('.person[data-focus="' + key(id) + '"]');
+
+test('visible keys precede names and later pages keep the selected button while filling in', async ({ page: p }) => {
+  await open(p, {}, `
+    peopleDemo.edition(peopleDemo.range(15, 64));
+    peopleDemo.profile(peopleDemo.key(47), 'Reef Shore', '');
+    ${holdProfiles(47)}`);
+  await click(p, 'Discover');
+  await click(p, /Coastal photographers/);
+  await click(p, 'Show more');
+  await expect(p.locator('.person')).toHaveCount(64);
+  await expect.poll(() => run(p, 'return !!d.held')).toBe(true);
+  await expect(person(p, 47)).toContainText('00000000…00002f');
+  const pick = p.locator('[data-select="' + key(47) + '"]');
+  await pick.click();
+  await expect(btn(p, 'Review 1 follow')).toBeEnabled();
+  const chosen = await pick.elementHandle();
+  await run(p, 'd.releaseProfiles()');
+  await expect(person(p, 47)).toContainText('Reef Shore');
+  await expect(pick).toHaveAttribute('aria-pressed', 'true');
+  expect(await chosen.evaluate((element) => element.isConnected)).toBe(true);
+  await click(p, 'Review 1 follow');
+  await expect(person(p, 47)).toContainText('Reef Shore');
+  expect(await writes(p)).toEqual([]);
+});
+
+test('large directories prioritise visible keys and discard late names on account change', async ({ page: p }) => {
+  await open(p, { size: 5000 }, holdProfiles(1));
+  await expect(person(p, 1)).toContainText('00000000…000001');
+  await expect.poll(() => run(p, 'return !!d.held')).toBe(true);
+  expect(await run(p, 'return d.held.length')).toBeLessThan(32);
+  expect(await run(p, "return d.calls.some(([type,f])=> type==='query' && f[0].authors?.includes(d.key(32)))")).toBe(false);
+  await run(p, 'd.change(d.second); d.releaseProfiles();');
+  await expect(p.getByText('No follows yet.')).toBeVisible();
+  await expect(p.locator('.person')).toHaveCount(0);
+  await expect(p.getByText('Ari Chen')).toHaveCount(0);
+  expect(await writes(p)).toEqual([]);
+});
+
+test('the saved reading key survives a delayed check and new follows above it', async ({ page: p }) => {
+  await open(p, { size: 160 });
+  await click(p, 'Show more');
+  await person(p, 43).evaluate((row) => {
+    const body = row.closest('.content')!;
+    body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top + 8;
+  });
+  const offset = () => person(p, 43).evaluate((row) =>
+    row.getBoundingClientRect().top - row.closest('.content')!.getBoundingClientRect().top);
+  const before = await offset();
+  await expect.poll(() => run(p, "return JSON.parse(d.memory.get('people.1.'+d.owner+'.view') || '{}').place?.key")).toBe(key(43));
+  await run(p, `
+    const query = window.napplet.outbox.query;
+    const gate = new Promise(resolve => d.resume = resolve);
+    window.napplet.outbox.query = async (filters, options) => {
+      if (filters[0].kinds[0] === 3 && filters[0].authors?.includes(d.owner)) await gate;
+      return query(filters, options);
+    };
+    d.replace([...d.range(700, 4), ...d.initial]);
+    d.change(d.owner);
+  `);
+  await expect(p.getByText(/Showing older information/)).toBeVisible();
+  await expect(btn(p, /Retry/)).toHaveCount(0);
+  await expect.poll(async () => Math.abs(await offset() - before)).toBeLessThan(2);
+  await run(p, 'd.resume()');
+  await expect(btn(p, 'Show 4 new above')).toBeVisible();
+  await expect.poll(async () => Math.abs(await offset() - before)).toBeLessThan(2);
+  await click(p, 'Show 4 new above');
+  await expect(person(p, 700)).toBeInViewport();
+  expect(await writes(p)).toEqual([]);
+});
+
+test('a saved follow never enables an edit during a partial refresh', async ({ page: p }) => {
+  await open(p);
+  await expect(person(p, 1)).toContainText('Ari Chen');
+  await run(p, `
+    const query = window.napplet.outbox.query;
+    const gate = new Promise(resolve => d.finish = resolve);
+    window.napplet.outbox.query = async (filters, options) => {
+      if (filters[0].kinds[0] !== 3 || !filters[0].authors?.includes(d.owner))
+        return query(filters, options);
+      await gate;
+      return { ...await query(filters, options), incomplete: true };
+    };
+    d.change(d.owner);
+  `);
+  await expect(p.getByText(/Showing older information/)).toBeVisible();
+  await person(p, 1).click();
+  await expect(p.getByRole('heading', { name: 'Ari Chen' })).toBeVisible();
+  await expect(btn(p, 'Unfollow')).toHaveCount(0);
+  await run(p, 'd.finish()');
+  await expect(p.getByText(/Showing older information/)).toHaveCount(0);
+  await click(p, '← Following');
+  await expect(p.getByText(/Changes paused/)).toBeVisible();
+  await person(p, 1).click();
+  await expect(p.getByRole('heading', { name: 'Ari Chen' })).toBeVisible();
+  await expect(btn(p, 'Unfollow')).toHaveCount(0);
+  expect(await writes(p)).toEqual([]);
+});
+
+test('refresh keeps the next visible key when the first disappears and thousands arrive above', async ({ page: p }) => {
+  await open(p, { size: 80 });
+  await expect(person(p, 1)).toContainText('Ari Chen');
+  await person(p, 13).evaluate((row) => {
+    const body = row.closest('.content')!;
+    body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top + 4;
+  });
+  const offset = () => person(p, 14).evaluate((row) =>
+    row.getBoundingClientRect().top - row.closest('.content')!.getBoundingClientRect().top);
+  const before = await offset();
+  await run(p, 'd.replace([...d.range(200, 5000), ...d.initial.filter(k => k !== d.key(13))])');
+  await btn(p, 'Refresh').evaluate((button: HTMLButtonElement) => button.click());
+  await expect(btn(p, 'Show earlier')).toBeVisible();
+  expect(await p.locator('.person').count()).toBeLessThanOrEqual(96);
+  expect(Math.abs(await offset() - before)).toBeLessThan(2);
+  await expect(person(p, 13)).toHaveCount(0);
+  expect(await writes(p)).toEqual([]);
+});

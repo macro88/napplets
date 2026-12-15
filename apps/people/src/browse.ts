@@ -1,6 +1,7 @@
 import { common, fs, type NostrFilter } from '@napplet/sdk';
 import { runtimeHasDomain as has } from './domain-availability.js';
 import type { Session } from './session.js';
+import { keepPlace } from './directory.js';
 import {
   isKey,
   safeQuery,
@@ -64,22 +65,18 @@ async function nextNames(s: Session, missing: string[]) {
   await s.api.profiles(page);
   for (const k of page) s.checkedNames.add(k);
 }
-export async function home(s: Session, v: HTMLElement) {
-  const search = input('Find a person', s.filter, 'search');
-  const favourites = Object.keys(s.data.contacts).filter((k) => s.data.contacts[k]?.favourite);
-  const all = unique([
-    ...s.all,
-    ...Object.keys(s.data.contacts),
-    ...Object.values(s.data.groups).flatMap((g) => g.keys),
-  ]);
-  const top = box('intro'),
-    bottom = box('directory');
+function localMatches(s: Session, all: string[], query: string) {
+  return all.filter((key) => {
+    const p = s.api.people.get(key);
+    const fields = [key, p?.name, p?.id, p?.handle, ...Object.values(s.data.contacts[key] ?? {})];
+    return fields.some((x) => typeof x === 'string' && x.toLocaleLowerCase().includes(query));
+  });
+}
+
+function followingColumns(s: Session, v: HTMLElement, search: HTMLInputElement, favourites: string[]) {
+  const top = box('intro', box('search', search));
+  const bottom = box('directory');
   v.append(box('columns', top, bottom));
-  top.append(box('search', search));
-  if (!s.me) {
-    top.replaceChildren(button('Discover people', () => s.open('Discover'), 'primary'));
-    return;
-  }
   if (!s.followed.size && s.ready)
     top.append(
       h('Who interests you?'),
@@ -88,48 +85,60 @@ export async function home(s: Session, v: HTMLElement) {
     );
   const fav = box('favourites');
   if (favourites.length) top.append(h('Favourites'), fav);
-  const tabs = box('relationship'),
-    results = box('');
+  const tabs = box('relationship'), results = box('');
   bottom.append(
-    bar(
-      h('All following'),
-      button('Review', () => s.go('Review', (w) => review(s, w)), 'text'),
-    ),
+    bar(h('All following'), button('Review', () => s.go('Review', (w) => review(s, w)), 'text')),
     tabs,
     results,
   );
   appendConnections(s, bottom);
+  return { top, bottom, tabs, results, fav };
+}
+
+export function home(s: Session, v: HTMLElement) {
+  if (!s.me) {
+    v.append(button('Discover people', () => s.open('Discover'), 'primary'));
+    return;
+  }
+  const search = input('Find a person', s.filter, 'search');
+  const favourites = Object.keys(s.data.contacts).filter((k) => s.data.contacts[k]?.favourite);
+  const all = unique([
+    ...s.all,
+    ...Object.keys(s.data.contacts),
+    ...Object.values(s.data.groups).flatMap((g) => g.keys),
+  ]);
+  const { top, bottom, tabs, results, fav } = followingColumns(s, v, search, favourites);
+  const jump = button('Show ' + s.newAbove + ' new above', () => s.open('Following'), 'text');
+  jump.classList.add('checking');
+  bottom.insertBefore(jump, results);
   const count = hint('');
   top.append(count);
+  const load = button('Load more names', async () => {
+    await nextNames(s, all.filter((k) => !s.api.people.has(k)));
+    if (v.isConnected) s.repaint();
+  }, 'text');
+  const matches = hint('Matches in your address book');
+  tabs.append(load, matches);
+  const namesChanged = () => {
+    if (!v.isConnected) return;
+    const missing = all.filter((k) => !s.api.people.has(k)).length;
+    const update = () => {
+      count.textContent = missing ? missing + ' profiles not loaded.' : '';
+      load.hidden = !missing;
+    };
+    if (v.scrollTop && load.hidden !== !missing) keepPlace(v, update);
+    else update();
+  };
   const render = () => {
     if (!v.isConnected) return;
     const q = s.filter.trim().toLocaleLowerCase();
-    const keys = q
-      ? all.filter((k) => {
-          const p = s.api.people.get(k);
-          return [k, p?.name, p?.id, p?.handle, ...Object.values(s.data.contacts[k] ?? {})].some(
-            (x) => typeof x === 'string' && x.toLocaleLowerCase().includes(q),
-          );
-        })
-      : s.all;
-    const missing = all.filter((k) => !s.api.people.has(k));
-    count.textContent = missing.length ? missing.length + ' profiles not loaded.' : '';
-    tabs.replaceChildren();
-    if (missing.length)
-      tabs.append(
-        button(
-          'Load more names',
-          async () => {
-            await nextNames(s, missing);
-            render();
-          },
-          'text',
-        ),
-      );
-    if (q) tabs.append(hint('Matches in your address book'));
+    const keys = q ? localMatches(s, all, q) : s.all;
+    jump.hidden = !s.newAbove || !!q;
+    matches.hidden = !q;
+    namesChanged();
     results.replaceChildren(
       keys.length
-        ? s.list(keys)
+        ? s.followingList(keys, namesChanged)
         : hint(q ? 'No local matches.' : s.ready ? 'No follows yet.' : 'No saved list.'),
     );
     renderFavourites(s, fav, favourites);
@@ -140,12 +149,22 @@ export async function home(s: Session, v: HTMLElement) {
       message('Private keys are not accepted.');
     }
     s.filter = search.value;
+    s.resetPlace();
     render();
     s.saveView();
   };
   render();
-  await s.api.profiles([...favourites.slice(0, 12), ...all.slice(0, 32)]);
-  render();
+  // Keep private searches local. Only the usual first page and favourites are
+  // looked up until the reader browses further or explicitly requests names.
+  const first = all.slice(0, 32).filter((k) => s.filter || !s.followed.has(k));
+  void s.api.profiles([...favourites.slice(0, 12), ...first]).then(() => {
+    if (!v.isConnected) return;
+    if (s.filter) keepPlace(v, render);
+    else {
+      renderFavourites(s, fav, favourites);
+      namesChanged();
+    }
+  }).catch(() => {});
 }
 
 export function showKeys(
@@ -157,7 +176,6 @@ export function showKeys(
 ) {
   s.go(name, async (v) => {
     v.append(h(name), hint(note || keys.length + ' people'));
-    await s.api.profiles(keys.slice(0, 32));
     if (v.isConnected)
       v.append(
         keys.length ? s.list(keys, undefined, detail) : hint('No people found in these results.'),
@@ -174,7 +192,6 @@ export function connections(s: Session, k: string, reverse: boolean, mutual = fa
       : winners(await s.api.read([{ kinds: [3], authors: [k], limit: 1 }], [k])).get(k);
     const observed = result?.found ?? (e ? members(e) : []);
     const keys = mutual ? observed.filter((id) => s.followed.has(id)) : observed;
-    await s.api.profiles(keys.slice(0, 32));
     if (v.isConnected)
       v.append(
         hint(keys.length + ' observed' + (result?.partial ? ' · Partial results' : '')),
