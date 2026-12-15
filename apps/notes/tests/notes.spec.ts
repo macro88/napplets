@@ -1016,3 +1016,39 @@ test('a reposted reply labels an unresolved parent without attributing it to a t
   await expect(row.getByText('Reply', {exact:true})).toBeVisible();
   await expect(row).not.toContainText('Jules Chan');
 });
+
+test('a saved thread appears before follows and profiles, and Back survives their late completion', async ({page}) => {
+  await open(page);
+  await page.locator('#stream .body').filter({hasText:'First light'}).click();
+  await expect(page.locator('#content textarea')).toBeVisible();
+  await expect.poll(()=>run(page,"JSON.parse(notesDemo.memory.get(notesDemo.owner+'/reading')||'{}').route?.page")).toBe('thread');
+  const store = await run(page,'[...notesDemo.memory]');
+  await page.unroute('https://notes.test/');
+  await open(page, 'for (const [k,v] of '+JSON.stringify(store)+') notesDemo.memory.set(k,v);'+
+    'napplet.identity.getFollows=()=>new Promise(resolve=>window.resumeFollows=()=>resolve([notesDemo.maya,notesDemo.jules]));'+
+    'const read=napplet.outbox.query; napplet.outbox.query=(filters,...args)=>filters[0].kinds?.includes(0)?'+
+    'new Promise(resolve=>window.resumeName=()=>{napplet.outbox.query=read;resolve(read(filters,...args))}):read(filters,...args);');
+  await expect(page.locator('#content .body').first()).toContainText('First light');
+  await page.locator('#back').click();
+  await expect(page.getByText(/Saved notes · checked/)).toBeVisible();
+  await expect.poll(()=>run(page,"JSON.parse(notesDemo.memory.get(notesDemo.owner+'/reading')).route")).toBeUndefined();
+  await run(page,'resumeName();resumeFollows()');
+  await expect(page.getByText(/Saved notes · checked/)).toHaveCount(0);
+  await expect(page.locator('#detail')).toBeHidden();
+});
+
+test('offscreen photos wait for the reader and downloaded rows reuse one Resource read', async ({page}) => {
+  await open(page, `window.pictures = [];
+    napplet.resource.bytes = async url => { pictures.push(url); return new Blob(['fixture'],{type:'image/jpeg'}); };
+    for (let i=0;i<18;i++) notesDemo.emit(notesDemo.maya,1,'Picture '+i+' https://sample.invalid/'+i+'.jpg',[],Math.floor(Date.now()/1000)-i);
+  `);
+  const last = page.locator('#stream article').filter({hasText:'Picture 17'});
+  await expect(last).toHaveCount(1);
+  await expect.poll(()=>run(page,'pictures.length')).toBeGreaterThan(0);
+  expect(await run(page,'pictures.includes("https://sample.invalid/17.jpg")')).toBe(false);
+  await last.scrollIntoViewIfNeeded();
+  await expect.poll(()=>run(page,'pictures.filter(url=>url.endsWith("/17.jpg")).length')).toBe(1);
+  await last.locator('button.image-link').click();
+  await expect(page.locator('#content .full-image')).toHaveCount(1);
+  expect(await run(page,'pictures.filter(url=>url.endsWith("/17.jpg")).length')).toBe(1);
+});
