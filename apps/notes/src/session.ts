@@ -1,5 +1,6 @@
 import {
   identity,
+  intent,
   outbox,
   common,
   lists,
@@ -15,6 +16,7 @@ import { runtimeHasDomain } from './domain-availability.js';
 import { Sources, SavedState, batches, follow } from './gateway.js';
 import {
   feedRows,
+  hexKey,
   members,
   packTitle,
   replyTags,
@@ -529,7 +531,7 @@ export class Session {
             ' reposted',
         ),
       );
-    const header = btn('', () => void this.open({page: 'profile', id: note.pubkey}), 'byline'),
+    const header = btn('', () => void this.openAuthor(note.pubkey), 'byline'),
       pic = el('span', 'portrait', name.slice(0, 1)),
       identityBox = el('div');
     const photo = this.source.people.get(note.pubkey)?.picture;
@@ -650,6 +652,21 @@ export class Session {
       btn('Cancel', () => picker.close()),
     );
     if (!picker.open) picker.showModal();
+  }
+  private async openAuthor(pubkey: string) {
+    if (!hexKey(pubkey)) return;
+    const turn = this.routeGeneration;
+    await this.action('profile', async () => {
+      if (runtimeHasDomain('intent')) {
+        try {
+          const result = await intent.open('napplet:profile/open', {payload: {pubkey}});
+          if (result.ok) return;
+        } catch {
+          // The author's notes are still available in this view.
+        }
+      }
+      if (this.live && turn === this.routeGeneration) await this.open({page: 'profile', id: pubkey});
+    });
   }
   private async action(key: string, run: () => Promise<void>) {
     if (this.busy.has(key) || !this.live) return;

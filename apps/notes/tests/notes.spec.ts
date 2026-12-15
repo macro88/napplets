@@ -42,8 +42,73 @@ test('single file with exact capability declarations and digest', () => {
       .map((t) => t[1])
       .sort(),
   ).toEqual(['identity', 'outbox', 'storage']);
+  expect(manifest.tags).toContainEqual(['O', 'intent']);
+  expect(manifest.tags).toContainEqual(['z', 'note']);
+  expect(manifest.tags).toContainEqual(['i', 'napplet:note/open', 'target']);
   expect(html).not.toMatch(/<script[^>]*\ssrc=|<link[^>]*rel="stylesheet"/);
 });
+test('author handoff requests only the public key and falls back after refusal', async ({ page }) => {
+  await open(page, `
+    napplet.intent = {
+      onDelivery: () => ({ close() {} }),
+      open: async (...args) => { window.profileRequest = args; return {ok: !window.refuseProfile}; }
+    };
+  `);
+  const byline = page.locator('#stream').getByRole('button', {name: 'View profile of Lee Park'});
+  await byline.click();
+  await expect.poll(() => run(page, 'window.profileRequest')).toEqual([
+    'napplet:profile/open',
+    {payload: {pubkey: await run(page, 'notesDemo.lee')}},
+  ]);
+  await expect(page.locator('#detail')).toBeHidden();
+  await run(page, 'window.refuseProfile = true');
+  await byline.click();
+  await expect(page.locator('#content .profile-key')).toHaveText(await run(page, 'notesDemo.lee'));
+  await page.locator('#back').click();
+  await expect(byline).toBeFocused();
+});
+
+test('cold and warm note deliveries open the exact reply with thread context', async ({ page }) => {
+  await open(page, `
+    const pauseIdentity = napplet.identity.getPublicKey;
+    napplet.identity.getPublicKey = () => new Promise(resolve => {
+      window.finishIdentity = async () => resolve(await pauseIdentity());
+    });
+    const root = notesDemo.original;
+    const parent = notesDemo.emit(notesDemo.maya, 1, 'Earlier question', [['e',root.id,'','root']]);
+    const selected = notesDemo.emit(notesDemo.lee, 1, 'The exact selected answer', [
+      ['e',root.id,'','root'], ['e',parent.id,'','reply']
+    ]);
+    const sibling = notesDemo.emit(notesDemo.jules, 1, 'A different answer', [
+      ['e',root.id,'','root'], ['e',parent.id,'','reply']
+    ]);
+    window.deliver = (payload, convention = 'napplet:note/open') => receive({convention, payload});
+    let receive;
+    napplet.intent = { onDelivery: fn => {
+      receive = fn;
+      deliver({target:{type:'event',id:selected.id}});
+      return {close() {}};
+    }};
+    window.sibling = sibling.id;
+  `);
+  await expect(page.locator('#detail')).toBeHidden();
+  await run(page, 'finishIdentity()');
+  const selected = page.locator('#content > article .body');
+  await expect(selected).toHaveText('The exact selected answer');
+  await expect(page.getByRole('button', {name: /Replying to .*Earlier question/})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'View thread root'})).toBeVisible();
+  await run(page, `
+    deliver({target:{type:'profile',id:window.sibling}});
+    deliver({target:{type:'event',id:'bad'}});
+    deliver({target:{type:'event',id:window.sibling}},'napplet:note/edit');
+  `);
+  await expect(selected).toHaveText('The exact selected answer');
+  await run(page, "deliver({target:{type:'event',id:window.sibling}})");
+  await expect(selected).toHaveText('A different answer');
+  await page.locator('#back').click();
+  await expect(selected).toHaveText('The exact selected answer');
+});
+
 test('grouped repost, follow-filtered replies and oldest new note', async ({
   page,
 }) => {
