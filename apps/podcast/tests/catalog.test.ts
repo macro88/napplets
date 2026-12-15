@@ -90,6 +90,9 @@ test("quote tags use the episode ID, with an empty relay slot for a known show a
     }),
     [["q", id, "", author]],
   );
+  for (const relayHint of ["wss://relay.example/private/access-key", "wss://relay.example/key/..", "wss://relay.example/?access=private"]) {
+    assert.deepEqual(publicReferenceTags({ ...ep, relayHint }), [["q", id, "", author]]);
+  }
   assert.deepEqual(publicReferenceTags({ ...ep, showId: "" }), [["q", id]]);
 });
 

@@ -585,7 +585,7 @@ for (const entry of ["recent", "followed show", "RSS"]) {
       window.napplet.outbox.query = async (filters) => {
         const result = await query(filters);
         for(const row of result.events) row.sidecar = {relayHints: row.event.kind === 54
-          ? ["wss://user:pass@elsewhere.example", filters[0].authors ? "wss://show-relay.example" : "wss://recent-relay.example"]
+          ? ["wss://user:pass@elsewhere.example", "wss://relay.example/private/access-key", filters[0].authors ? "wss://show-relay.example" : "wss://recent-relay.example"]
           : ["wss://metadata-only.example"]};
         return result;
       };
@@ -1013,6 +1013,22 @@ async function openPlaybackReview(page: Page, downloads = false) {
   await expect.poll(() => body.evaluate(() => window.opens.length)).toBe(1);
   return {frame, button, body, notice: frame.locator("#notice")};
 }
+
+for (const time of [0, 60]) test("declining a bookmark at " + time + " keeps Home resume at its displayed time", async ({page}) => {
+  const saved = {...JSON.parse(savedReviewLibrary), positions:{review:1200}, bookmarks:[{id:"review", time}]};
+  const f = await open(page, reviewHost, JSON.stringify(saved));
+  const tap = (name:string) => f.getByRole("button", {name, exact:true}).click();
+  const body = f.locator("body");
+  await tap("Library");
+  await tap("Bookmarks");
+  await tap(time ? "Play at 1:00" : "Play at 0:00");
+  await expect.poll(() => body.evaluate(() => window.opens.length)).toBe(1);
+  await body.evaluate(() => { window.errorSample(); window.retire("user"); });
+  await tap("Home");
+  await tap("Resume at 20:00");
+  await expect.poll(() => body.evaluate(() => window.opens.length)).toBe(2);
+  expect(await body.evaluate(() => window.opens.at(-1).experimentalPlan.items[0].position)).toBe(1200);
+});
 
 test.describe("native playback review focus", () => {
   for (const surface of ["full player", "Downloads mini player"]) {

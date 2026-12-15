@@ -35,7 +35,7 @@ pnpm gallery:build --use-built-guests
 pnpm gallery:verify
 ```
 
-The unsigned HTML is 120,628 bytes, SHA-256 `bb8a43b4e9506c83cec113c432302de65b6be3c5d85bb94638491de5bedcf01e`.
+The unsigned HTML is 120,830 bytes, SHA-256 `5f018c34632bfa04aa10ed8ebb07c7ad36c58fb76ccfdfaa2f32817e64209f5d`.
 
 The production guest is one standalone `dist/index.html`. The build emits an unsigned kind 35129 manifest with identifier `podcast`, icon and two real screenshots. The Studio build retains these files together as `podcast-unsigned`. The source starts from the [upstream boilerplate](https://github.com/napplet/boilerplate/tree/cbbebe9bd56271277b054535c0a8d720a588f61d) and uses SDK 0.39.0.
 

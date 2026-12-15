@@ -40,6 +40,7 @@ export class Player {
   private sentSeek = false;
   private lastQueued = 0;
   private lastTick = 0;
+  private hadPlayback = false;
   private sequence = Promise.resolve();
   private alive = true;
   constructor(
@@ -96,7 +97,7 @@ export class Player {
     }
     const old = this.episode,
       oldTime = this.position;
-    const saveOld = old && this.id && this.pendingSeek === undefined;
+    const saveOld = old && this.id && this.hadPlayback && this.pendingSeek === undefined;
     let startAt = 0;
     let opened: string | undefined;
     let episodes: Episode[] = [];
@@ -173,8 +174,8 @@ export class Player {
     this.pendingSeek = startAt > 0 ? startAt : undefined;
     this.sentSeek = false;
     let completed = false,
-      requestedPlay = false,
-      hadPlayback = false;
+      requestedPlay = false;
+    this.hadPlayback = false;
     let index = 0;
     const live = () => this.alive && this.id === session;
     const settleReview = (outcome: PlayReviewOutcome) => {
@@ -215,7 +216,7 @@ export class Player {
         this.pendingSeek !== undefined &&
         !this.sentSeek &&
         this.actions.includes("seek") &&
-        hadPlayback
+        this.hadPlayback
       ) {
         this.sentSeek = true;
         mediaSendCommand(session, "seek", this.pendingSeek);
@@ -227,7 +228,7 @@ export class Player {
         advance();
         return;
       }
-      if (s.status === "playing") hadPlayback = true;
+      if (s.status === "playing") this.hadPlayback = true;
       if (s.duration && Number.isFinite(s.duration)) this.duration = s.duration;
       if (
         s.position !== undefined &&
@@ -249,7 +250,7 @@ export class Player {
           if (resumed || ((this.sentSeek || (request && s.status === "playing")) &&
               Math.abs(s.position - this.pendingSeek) < 5)) {
             this.pendingSeek = undefined;
-            if (resumed) hadPlayback = true;
+            if (resumed) this.hadPlayback = true;
           }
         }
         this.position = s.position;
@@ -261,7 +262,7 @@ export class Player {
         buffering: "Buffering",
       }[s.status];
       if (
-        !hadPlayback &&
+        !this.hadPlayback &&
         !this.actions.includes("play") &&
         (s.status === "stopped" || s.status === "paused")
       )
@@ -293,7 +294,7 @@ export class Player {
           this.pendingSeek = this.position || undefined;
           startAt = this.position;
           this.sentSeek = false;
-          hadPlayback = false;
+          this.hadPlayback = false;
           requestedPlay = true;
           void this.lib.change(l => {
             if (!advancePlan(l, episodes, before, next)) throw Error("Queue changed.");
@@ -318,7 +319,7 @@ export class Player {
         if (!live() || completed) return;
         this.actions = actions;
         seekWhenReady();
-        if (!requestedPlay && !hadPlayback && actions.includes("play")) {
+        if (!requestedPlay && !this.hadPlayback && actions.includes("play")) {
           requestedPlay = true;
           mediaSendCommand(session, "play");
         }
@@ -330,18 +331,19 @@ export class Player {
           advance();
           return;
         }
-        this.checkpoint();
-        if (!hadPlayback) this.retryPoint = { id: ep.id, time: startAt };
+        // A declined bookmark request must leave Resume at the saved point.
+        if (this.hadPlayback) this.checkpoint();
+        else if (record.reason !== "user") this.retryPoint = { id: ep.id, time: startAt };
         this.detach(false);
-        if (!hadPlayback && record.reason === "user") {
+        if (!this.hadPlayback && record.reason === "user") {
           this.status = "";
           this.update();
           settleReview("cancelled");
           return;
         }
-        this.status = hadPlayback ? "Stopped" : "Not started";
+        this.status = this.hadPlayback ? "Stopped" : "Not started";
         this.update();
-        if (!hadPlayback) this.notify("Playback didn’t start. Try again or choose another episode.");
+        if (!this.hadPlayback) this.notify("Playback didn’t start. Try again or choose another episode.");
       }),
     );
     this.update();
@@ -349,7 +351,7 @@ export class Player {
   checkpoint() {
     const id = this.episode,
       pos = this.position;
-    if (!id || this.lastQueued === pos || this.pendingSeek !== undefined) return;
+    if (!id || !this.hadPlayback || this.lastQueued === pos || this.pendingSeek !== undefined) return;
     this.lastQueued = pos;
     this.lastTick = Date.now();
     const session = this.id;

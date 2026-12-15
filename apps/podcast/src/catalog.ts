@@ -324,14 +324,11 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
 }
 function shareableRelay(value: string): boolean {
   try {
+    // Only publish a bare secure origin. Checking the original text also
+    // rejects path credentials hidden by URL normalization (e.g. /key/..).
     const relay = new URL(value);
-    return (
-      (relay.protocol === "wss:" || relay.protocol === "ws:") &&
-      !relay.username &&
-      !relay.password &&
-      !relay.search &&
-      !relay.hash
-    );
+    return relay.protocol === "wss:" &&
+      (value === relay.origin || value === relay.origin + "/");
   } catch {
     return false;
   }
