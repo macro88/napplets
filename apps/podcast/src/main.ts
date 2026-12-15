@@ -22,7 +22,7 @@ import {
   type Episode,
 } from "./catalog.ts";
 import { LibraryStore, lineUp, move, retainImport } from "./library.ts";
-import { Player } from "./player.ts";
+import { Player, type PlayMode, type PlayReviewOutcome } from "./player.ts";
 import {
   button as btn,
   empty,
@@ -68,6 +68,7 @@ let initialized = false,
   lastSignature = "",
   messageTimer = 0;
 let noticeKind: "bookmark" | undefined;
+let playbackFocusRevision = 0;
 // Keep the live region mounted across renders. Its visible copy takes up
 // space above the mini-player so messages never cover playback controls.
 function visibleNotice() {
@@ -125,6 +126,30 @@ function go(view: View | Show, id?: string, tab = false, reading?: Route["readin
   root
     .querySelector<HTMLElement>("[data-main] h1")
     ?.focus({ preventScroll: true });
+}
+function focusPlaybackControl(outcome: PlayReviewOutcome, revision: number) {
+  if (document.hidden || revision !== playbackFocusRevision) return;
+  if (notice.textContent?.startsWith("Playback didn’t start")) setNotice("");
+  const active = document.activeElement;
+  if (outcome === "playing" && active?.matches('button:not([data-action="back"], [data-action="toggle"]), input, textarea, select, a[href]')) return;
+  const label = outcome === "playing" ? "Pause" : "Resume";
+  for (const control of root.querySelectorAll<HTMLButtonElement>(`button[data-action="toggle"][aria-label="${label}"]:not(:disabled)`)) {
+    if (!control.getClientRects().length) continue;
+    control.focus();
+    return;
+  }
+}
+async function playInPlayer(ep: Episode, mode: PlayMode = "discover", position?: number) {
+  const focusRevision = playbackFocusRevision;
+  let playerRoute: Route | undefined;
+  let result: PlayReviewOutcome | undefined;
+  await player.play(ep, mode, position, outcome => {
+    result = outcome;
+    if (route === playerRoute) focusPlaybackControl(outcome, focusRevision);
+  });
+  go("player");
+  playerRoute = route;
+  if (result) focusPlaybackControl(result, focusRevision);
 }
 function playerUpdate() {
   const signature = [
@@ -642,8 +667,7 @@ async function handle(action: string, id: string) {
     }
     case "play-moment":
       if (ep && route.view === "shared-moment" && id === route.id && route.moment !== undefined) {
-        await player.play(ep, "discover", route.moment);
-        go("player");
+        await playInPlayer(ep, "discover", route.moment);
       }
       return;
     case "retry-init":
@@ -683,7 +707,7 @@ async function handle(action: string, id: string) {
     case "queued":
     case "return":
       if (ep) {
-        await player.play(
+        await playInPlayer(
           ep,
           action === "queued"
             ? "queue"
@@ -691,12 +715,16 @@ async function handle(action: string, id: string) {
               ? "next"
               : "discover",
         );
-        go("player");
       } else say("This episode is no longer available.");
       return;
-    case "toggle":
-      await player.toggle();
+    case "toggle": {
+      const reviewRoute = route;
+      const focusRevision = playbackFocusRevision;
+      await player.toggle(outcome => {
+        if (route === reviewRoute) focusPlaybackControl(outcome, focusRevision);
+      });
       return;
+    }
     case "rewind":
       player.seek(where() - 15);
       return;
@@ -716,8 +744,7 @@ async function handle(action: string, id: string) {
       const m = lib.data.bookmarks[Number(id)];
       const e = m && find(m.id);
       if (m && e) {
-        await player.play(e, "discover", m.time);
-        go("player");
+        await playInPlayer(e, "discover", m.time);
       }
       return;
     }
@@ -885,8 +912,7 @@ async function handle(action: string, id: string) {
       const e = find(route.id),
         p = route.reading?.passages[Number(id)];
       if (e && p?.time !== undefined) {
-        await player.play(e, "discover", p.time);
-        go("player");
+        await playInPlayer(e, "discover", p.time);
       }
       return;
     }
@@ -1118,8 +1144,10 @@ if (runtimeHasDomain("keys"))
       .catch(() => {});
   }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) player.checkpoint();
-  else if (initialized) void player.recoverDownload().catch(() => say("Could not check download progress."));
+  if (document.hidden) {
+    playbackFocusRevision++;
+    player.checkpoint();
+  } else if (initialized) void player.recoverDownload().catch(() => say("Could not check download progress."));
 });
 window.addEventListener(
   "pagehide",

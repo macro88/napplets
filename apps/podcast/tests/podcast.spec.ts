@@ -995,6 +995,99 @@ const previewHost = controlled + `
  window.receipt=(values)=>observer({revision:window.opens.at(-1).experimentalPlan.revision,
    index:0,ready:false,download:-1,saved:false,rate:1,sleep:"off",...values});
 `;
+const reviewHost = previewHost + `
+  media.onCapabilities = (id, handler) => {
+    caps.set(id, handler);
+    handler(["pause", "stop"]);
+    return {close() { caps.delete(id); }};
+  };
+  media.sendCommand = (id, action, value) => window.commands.push({id, action, value});
+  window.approvePlayback = () => caps.get(cur)?.(["play", "pause", "seek", "stop"]);
+`;
+const savedReviewLibrary = JSON.stringify({
+  version: 1,
+  episodes: {review: {id: "review", title: A, show: "Listening fixture", showId: "fixture-show",
+    audio: "https://fieldnotes.example/harbour.m4a", mime: "audio/mp4", description: "", published: 1, duration: 4700}},
+  followed: {}, queue: [], current: "review", returning: null, positions: {review: 67},
+  bookmarks: [], wifi: false, offline: ["review"],
+});
+
+async function openPlaybackReview(page: Page, downloads = false) {
+  const frame = await open(page, reviewHost, savedReviewLibrary);
+  const button = (name: string) => frame.getByRole("button", {name, exact: true});
+  if (downloads) {
+    await button("Library").click();
+    await button("Downloads").click();
+    await frame.locator(".mini").getByRole("button", {name: "Resume", exact: true}).click();
+  } else {
+    await button("Resume at 1:07").click();
+  }
+  const body = frame.locator("body");
+  await expect.poll(() => body.evaluate(() => window.opens.length)).toBe(1);
+  return {frame, button, body, notice: frame.locator("#notice")};
+}
+
+test.describe("native playback review focus", () => {
+  for (const surface of ["full player", "Downloads mini player"]) {
+    test(`Cancel returns to Resume in the ${surface} while a real error remains visible`, async ({page}) => {
+      const {button, body, notice} = await openPlaybackReview(page, surface === "Downloads mini player");
+      // The trusted review has closed and the platform has returned focus to Back.
+      await button("Back").focus();
+      await body.evaluate(() => window.retire("user"));
+      await expect(notice).toBeEmpty();
+      await expect(button("Resume")).toBeFocused();
+      expect(await body.evaluate(() => window.commands)).toEqual([]);
+      await button("Resume").press("Enter");
+      await expect.poll(() => body.evaluate(() => window.opens.length)).toBe(2);
+      expect(await body.evaluate(() => window.opens.at(-1).experimentalPlan.items[0].position)).toBe(67);
+      await body.evaluate(() => { window.errorSample(); window.retire("error"); });
+      await expect(notice).toHaveText(/Playback didn’t start/);
+      await expect(button("Try again")).toBeVisible();
+    });
+  }
+
+  test("confirmed Playing focuses Pause once, without moving focus on later progress", async ({page}) => {
+    const {button, body, frame, notice} = await openPlaybackReview(page);
+    await button("Back").focus();
+    await body.evaluate(() => window.approvePlayback());
+    await expect(button("Back")).toBeFocused();
+    await body.evaluate(() => window.tick(67));
+    await expect(button("Pause")).toBeFocused();
+    await button("Back").focus();
+    await body.evaluate(() => window.tick(71));
+    await expect(frame.locator(".times [data-position]")).toHaveText("1:11");
+    await expect(button("Back")).toBeFocused();
+    await body.evaluate(() => window.retire("user"));
+    await expect(frame.getByText("Playback stopped. Resume to reconnect.")).toBeVisible();
+    await expect(notice).toBeEmpty();
+  });
+
+  for (const context of ["navigation", "backgrounding", "an unrelated control"]) {
+    test(`late Playing leaves focus alone after ${context}`, async ({page}) => {
+      const {frame, button, body} = await openPlaybackReview(page, context === "an unrelated control");
+      let focused = button("Back");
+      if (context === "navigation") {
+        await button("Queue").click();
+        focused = frame.getByRole("heading", {name: "Queue", exact: true});
+      } else if (context === "backgrounding") {
+        // Deliver Playing after the foreground returns, as a real host may do.
+        await body.evaluate(() => {
+          for (const hidden of [true, false]) {
+            Object.defineProperty(document, "hidden", {configurable: true, value: hidden});
+            document.dispatchEvent(new Event("visibilitychange"));
+          }
+        });
+      } else {
+        focused = frame.getByRole("checkbox");
+      }
+      await focused.focus();
+      await body.evaluate(() => { window.approvePlayback(); window.tick(67); });
+      await expect(button("Pause")).toBeVisible();
+      await expect(focused).toBeFocused();
+    });
+  }
+});
+
 test("a save has its own status, offline row and remove confirmation without playing", async ({page}) => {
   const f = await open(page, previewHost);
   await f.getByRole("button",{name:"Open "+B,exact:true}).click();

@@ -14,7 +14,9 @@ import { LibraryStore, markCurrentCopy, reconcileDownload, reviewedEpisode } fro
 
 import { advancePlan, plan, preview, sequence, type DownloadStatus, type Snapshot } from "./listening.ts";
 
-type Mode = "discover" | "queue" | "next";
+export type PlayMode = "discover" | "queue" | "next";
+export type PlayReviewOutcome = "cancelled" | "playing";
+type PlayReview = (outcome: PlayReviewOutcome) => void;
 export class Player {
   status = "";
   readonly preview = preview();
@@ -81,10 +83,10 @@ export class Player {
     this.sequence = op.catch(() => {});
     return op;
   }
-  play(ep: Episode, mode: Mode = "discover", from?: number) {
-    return this.enqueue(() => this.start(ep, mode, from));
+  play(ep: Episode, mode: PlayMode = "discover", from?: number, onReview?: PlayReview) {
+    return this.enqueue(() => this.start(ep, mode, from, onReview));
   }
-  private async start(ep: Episode, mode: Mode, from?: number) {
+  private async start(ep: Episode, mode: PlayMode, from?: number, onReview?: PlayReview) {
     if (!this.alive) return;
     if (this.transfer) throw Error("Finish or cancel the download before playing.");
     if (this.id && this.episode === ep.id && this.status !== "Ended") {
@@ -175,6 +177,11 @@ export class Player {
       hadPlayback = false;
     let index = 0;
     const live = () => this.alive && this.id === session;
+    const settleReview = (outcome: PlayReviewOutcome) => {
+      const callback = onReview;
+      onReview = undefined;
+      callback?.(outcome);
+    };
     const advance = () => {
       if (completed || !live()) return;
       completed = true;
@@ -266,6 +273,7 @@ export class Player {
       )
         this.checkpoint();
       this.update();
+      if (s.status === "playing") settleReview("playing");
     };
     if (this.preview) {
       const subscription = this.preview.watch(session, (snapshot) => {
@@ -323,10 +331,14 @@ export class Player {
           return;
         }
         this.checkpoint();
-        // End reasons can include cancellation or a lost source. Only state
-        // what the guest observed, without guessing about network errors.
         if (!hadPlayback) this.retryPoint = { id: ep.id, time: startAt };
         this.detach(false);
+        if (!hadPlayback && record.reason === "user") {
+          this.status = "";
+          this.update();
+          settleReview("cancelled");
+          return;
+        }
         this.status = hadPlayback ? "Stopped" : "Not started";
         this.update();
         if (!hadPlayback) this.notify("Playback didn’t start. Try again or choose another episode.");
@@ -367,14 +379,14 @@ export class Player {
       mediaSendCommand(this.id, "play");
     else this.notify("Use Play on the shell’s audio player.");
   }
-  toggle() {
+  toggle(onReview?: PlayReview) {
     if (this.status === "Playing" && this.actions.includes("pause"))
       mediaSendCommand(this.id, "pause");
     else if (this.id) this.resume();
     else {
       const id = this.lib.data.current;
       const ep = id && this.lib.data.episodes[id];
-      if (ep) return this.play(ep);
+      if (ep) return this.play(ep, "discover", undefined, onReview);
     }
   }
   invalidateQueue() {
