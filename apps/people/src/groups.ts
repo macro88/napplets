@@ -201,33 +201,46 @@ export async function groups(s: Session, v: HTMLElement) {
   if (own.partial) left.append(hint('Public lists may be incomplete.'));
 }
 function publish(s: Session, group: Group, kind: number) {
+  const identifier = randomId();
+  const keys = unique(group.keys);
+  let completed = 0, publicTitle = '';
   s.go('Publish', (v) => {
-    const name = input('Public title');
-    const identifier = randomId();
+    const name = input('Public title', publicTitle);
+    const batch = keys.slice(completed, completed + 16);
+    const remaining = keys.length - completed - batch.length;
     v.append(
-      h(kind === 39089 ? 'Create a public follow pack' : 'Create a public list'),
-      hint(
-        'As ' +
-          short(s.me) +
-          ' · The new title and all ' +
-          group.keys.length +
-          ' public keys will be visible. Your private group stays separate.',
-      ),
-      label('Public title', name),
-      s.list(group.keys),
+      h(completed ? publicTitle : kind === 39089 ? 'Create a public follow pack' : 'Create a public list'),
+      hint('As ' + short(s.me) + ' · The title and approved keys will be public. Your private group stays separate.'),
+      completed ? hint(completed + ' approved. ' + (keys.length - completed) + ' remaining.') : label('Public title', name),
+      hint('Review these ' + batch.length + ' keys.' + (remaining ? ' More keys need separate approval.' : '')),
+      s.list(batch),
       button(
         'Continue to approval',
         () =>
           s.lock(async () => {
-            if (!name.value.trim()) throw problem('Enter a public title.');
+            publicTitle = name.value.trim();
+            if (!publicTitle || new TextEncoder().encode(publicTitle).length > 256 || /[\x00-\x1f\x7f]/.test(publicTitle))
+              throw problem('Enter a public title of up to 256 bytes.');
             await s.api.guard();
-            const r = await lists.add(
+            if (completed) {
+              const fresh = await s.api.current(kind, s.me, identifier);
+              const found = new Set(members(fresh));
+              if (title(fresh) !== publicTitle || !keys.slice(0, completed).every(k => found.has(k)))
+                throw problem('The public list changed. Check the latest version before continuing.');
+              await s.api.guard();
+            }
+            const result = await lists.add(
               { kind, identifier },
-              group.keys.map((value) => ({ itemType: 'pubkey', value, visibility: 'public' })),
-              { create: true, title: name.value.trim() },
+              batch.map(value => ({ itemType: 'pubkey', value, visibility: 'public' })),
+              completed ? { create: false } : { create: true, title: publicTitle },
             );
             s.api.check();
-            if (!r.ok) throw problem('Publication not confirmed. Your private group is unchanged.');
+            if (!result.ok) throw problem('Publication not confirmed. Your private group is unchanged.');
+            completed += batch.length;
+            if (remaining) {
+              s.repaint();
+              return;
+            }
             s.open('Groups');
             message('Public creation approved. Check the new list before sharing.');
           }),

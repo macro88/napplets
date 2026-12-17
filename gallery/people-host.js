@@ -178,6 +178,20 @@ export function installPeopleHost(sample = {}) {
     Object.keys(f)
       .filter((k) => k.startsWith('#'))
       .every((k) => e.tags.some((t) => t[0] === k.slice(1) && f[k].includes(t[1])));
+  function editList(remove, list, items, options = {}) {
+    calls.push([remove ? 'list-remove' : 'list', list, items, options]);
+    if (demo.deny) return { ok: false, error: 'user-denied' };
+    const current = events.find(event => event.pubkey === active && event.kind === list.kind &&
+      (!list.identifier || event.tags.some(t => t[0] === 'd' && t[1] === list.identifier)));
+    if (!current && !options.create) return { ok: false, error: 'list-not-found' };
+    const before = current?.tags ?? (list.identifier ? [['d', list.identifier], ['title', options.title]] : []);
+    const keys = new Set(items.map(item => item.value));
+    const tags = remove
+      ? before.filter(t => t[0] !== 'p' || !keys.has(t[1]))
+      : [...before, ...[...keys].filter(k => !before.some(t => t[0] === 'p' && t[1] === k)).map(k => ['p',k])];
+    emit(active, list.kind, tags, current?.content);
+    return { ok: true };
+  }
   window.napplet = {
     identity: {
       getPublicKey: async () => active,
@@ -247,16 +261,8 @@ export function installPeopleHost(sample = {}) {
     lists: {
       supported: async () =>
         [30000, 39089, 10000].map((kind) => ({ kind, supportedItemTypes: ['pubkey'] })),
-      add: async (list, items, options) => {
-        calls.push(['list', list, items, options]);
-        if (demo.deny) return { ok: false, error: 'user-denied' };
-        emit(active, list.kind, [
-          ['d', list.identifier ?? ''],
-          ['title', options.title ?? ''],
-          ...items.map((i) => ['p', i.value]),
-        ]);
-        return { ok: true };
-      },
+      add: async (list, items, options) => editList(false, list, items, options),
+      remove: async (list, items, options) => editList(true, list, items, options),
     },
     resource: {
       async bytes(url) {

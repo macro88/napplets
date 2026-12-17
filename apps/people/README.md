@@ -10,6 +10,7 @@ Choose who to follow on Nostr. Open **Discover → Coastal photographers** in th
 - Rows show public keys immediately. Visible names load first and photos use the optional Resource permission. Selecting a key stays independent of its display name. **Show more** reveals the next page even when profile requests are slow.
 - Search loaded names, keys and local contact details in Following. Discover searches loaded profiles by default. For a public name search, select a NIP-50 relay under **Public search options** or enter its WSS address. A relay failure leaves local matches available. Topic search uses public relays. Paste an npub, nprofile or hex key to open the person directly. Shared follows and follower counts reflect the relays checked.
 - Type a NIP-05 address and choose **Check** to contact the named domain. People checks whether its returned key and the latest public profile agree. The domain sees the requested name. Relay hints in the response are ignored. The shell must reject redirects for NIP-05. Profile claims alone are unverified.
+- Choose **Public key and actions → Public lists and mutes** on a profile to review one public membership change. Creating a list or pack from a group uses a separate public title. Each batch shows at most 16 keys and needs its own approval. If a later batch is declined, the earlier approved members stay public.
 - Save private groups, contact details and favourites on this device. Preview posts from people you do not follow. Subscribe to check for pack changes when opening Groups. Review additions and removals separately.
 - In **Following → Review**, inspect possible changes, pin a snapshot or restore selected missing keys. Review clues include similar names, missing metadata, move announcements in English bios, muted follows, apparent non-reciprocity and old short posts. Never infer inactivity from a missing response.
 - Changes use batches of 16 by default. Request one approval for a larger selection when supported. A partial or uncertain response requires a fresh check. Never retry a public change solely because a receipt is missing.
@@ -20,7 +21,7 @@ Choose who to follow on Nostr. Open **Discover → Coastal photographers** in th
 | --- | --- |
 | Identity, Outbox, Storage (required) | Active account, public reads and account-scoped local data. A signed-out session can browse public results where allowed. Failed list reads pause edits. Storage failure leaves changes unconfirmed. |
 | Common, Relay | Optional key conversion, follow, unfollow and report. Without Common the guest offers read-only browsing and local organisation. All relay access goes through the shell. |
-| Lists | Public list, pack creation or public mute only for advertised public-key kinds. The shell can still refuse. |
+| Lists | Create public follow sets and starter packs. Add or remove public members and mute keys only for advertised public-key kinds. The shell can still refuse. |
 | Resource, Theme, Link, Intent | Optional photos and explicit NIP-05 checks, colours, explicit website opening and full profile routing. Fallbacks are initials, system appearance and an in-place profile. |
 | FS | Optional QR image selection requires a compatible picker and BarcodeDetector. Paste a public key otherwise. |
 

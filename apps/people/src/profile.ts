@@ -1,4 +1,5 @@
-import { common, link, intent, lists } from '@napplet/sdk';
+import { common, link, intent } from '@napplet/sdk';
+import { publicLists } from './public-lists.js';
 import { runtimeHasDomain as has } from './domain-availability.js';
 import type { Session } from './session.js';
 import { address, members, winners, title } from './model.js';
@@ -21,37 +22,8 @@ function publicActions(s: Session, k: string) {
       ),
     );
   if (s.me && k !== s.me) {
-    if (s.kinds.includes(10000))
-      options.append(
-        button(
-          'Review public mute',
-          () =>
-            s.go('Mute', (w) => {
-              w.append(
-                h('Mute ' + s.api.name(k) + '?'),
-                hint('This adds their public key to your public mute list.'),
-                button(
-                  'Continue to approval',
-                  () =>
-                    s.lock(async () => {
-                      await s.api.guard();
-                      const r = await lists.add(
-                        { kind: 10000 },
-                        [{ itemType: 'pubkey', value: k, visibility: 'public' }],
-                        { create: true },
-                      );
-                      s.api.check();
-                      if (!r.ok) throw problem('Mute not confirmed.');
-                      s.back();
-                      message('Muted.');
-                    }),
-                  'primary',
-                ),
-              );
-            }),
-          'text',
-        ),
-      );
+    const editLists = publicLists(s, k);
+    if (editLists) options.append(editLists);
     if (has('common'))
       options.append(
         button(

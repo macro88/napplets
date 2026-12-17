@@ -640,3 +640,98 @@ test('without Resource, address checks stay off and an explicit profile search s
   await click(p,'Search');
   await expect(btn(p,/Mira Vale/).first()).toBeVisible();
 });
+
+async function openPublicLists(p: Page) {
+  await p.getByPlaceholder('Find a person').fill(key(3));
+  await p.locator('.person').first().click();
+  await p.getByText('Public key and actions').click();
+  await click(p, 'Public lists and mutes');
+}
+const memberCalls = (p: Page) => run(p, "return d.calls.filter(c=>c[0].startsWith('list'))");
+
+test('review each public membership change for a 1,000-person account', async ({ page: p }) => {
+  await open(p, { size: 1000 });
+  await run(p, `
+    for (const kind of [30000,39089]) d.emit(d.owner,kind,
+      [['d','list-'+kind],['title','Example '+kind],['p',d.key(9)],['t','keep']]);
+  `);
+  await openPublicLists(p);
+  for (const kind of [10000,30000,39089]) {
+    const add = kind===10000 ? 'Mute publicly' : 'Add to Example '+kind;
+    const remove = kind===10000 ? 'Remove public mute' : 'Remove from Example '+kind;
+    const ref=kind===10000 ? {kind} : {kind,identifier:'list-'+kind};
+    const item={itemType:'pubkey',value:key(3),visibility:'public'};
+    const count=(await memberCalls(p)).length;
+    await click(p,new RegExp(add));
+    await expect(p.getByLabel('Public key',{exact:true})).toHaveValue(key(3));
+    expect(await memberCalls(p)).toHaveLength(count);
+    await approve(p);
+    await status(p,'Public change approved.');
+    expect((await memberCalls(p)).at(-1)).toEqual(['list',ref,[item],{create:kind===10000}]);
+    await click(p,new RegExp(remove));
+    expect(await memberCalls(p)).toHaveLength(count+1);
+    await approve(p);
+    await status(p,'Public change approved.');
+    expect((await memberCalls(p)).at(-1).slice(0,3)).toEqual(['list-remove',ref,[item]]);
+    await expect(btn(p,new RegExp(add))).toBeVisible();
+  }
+  expect(await run(p,'return d.follows().length')).toBe(1000);
+  expect(await writes(p)).toEqual([]);
+});
+
+test('a stale public membership review cannot submit on another edition', async ({ page:p }) => {
+  await open(p);
+  await run(p,"d.emit(d.owner,39089,[['d','sample'],['title','Summer'],['p',d.key(3)]])");
+  await openPublicLists(p);
+  await click(p,/Remove from Summer/);
+  await run(p,"d.emit(d.owner,39089,[['d','sample'],['title','Updated'],['p',d.key(3)]])");
+  await approve(p);
+  await status(p,'The list changed');
+  expect(await memberCalls(p)).toEqual([]);
+});
+
+test('creation stops after 16 keys and a refused batch remains reviewable', async ({ page:p }) => {
+  await open(p,{},`
+    const d=window.peopleDemo;
+    const id='people.1.'+d.owner+'.book';
+    const book=JSON.parse(d.memory.get(id));
+    book.groups.walks.keys=d.range(1,20);
+    d.memory.set(id,JSON.stringify(book));`);
+  await click(p,'Groups');
+  await click(p,/Coast walks/);
+  await click(p,'Create public list');
+  await p.getByLabel('Public title').fill('New set');
+  await approve(p);
+  await expect(p.getByText('16 approved. 4 remaining.')).toBeVisible();
+  const first=(await memberCalls(p))[0];
+  expect(first[2]).toHaveLength(16);
+  expect(first[3]).toEqual({create:true,title:'New set'});
+  expect(await memberCalls(p)).toHaveLength(1);
+  await run(p,'d.deny=true');
+  await approve(p);
+  await status(p,'Publication not confirmed');
+  await expect(p.getByText('16 approved. 4 remaining.')).toBeVisible();
+  const second=(await memberCalls(p))[1];
+  expect(second[1]).toEqual(first[1]);
+  expect(second[2].map((item:{value:string})=>item.value)).toEqual([17,18,19,20].map(key));
+  expect(second[3]).toEqual({create:false});
+  expect(JSON.stringify([first,second])).not.toContain('Coast walks');
+  await run(p,'d.deny=false');
+  await approve(p);
+  await status(p,'Public creation approved');
+  expect(await run(p,'return d.events.find(e=>e.kind===30000).tags.filter(t=>t[0]==="p").length')).toBe(20);
+});
+
+test('unsupported public operations stay hidden and a revoked list cannot be submitted', async ({ page:p }) => {
+  await open(p, {}, `
+    window.napplet.lists.supported=async()=>[{kind:10000,supportedItemTypes:['pubkey']}];
+    const d=window.peopleDemo;
+    d.emit(d.owner,30000,[['d','list'],['title','Summer']]);`);
+  await openPublicLists(p);
+  await expect(btn(p,/Add to Summer/)).toHaveCount(0);
+  await click(p,/Mute publicly/);
+  await run(p,'window.napplet.lists.supported=async()=>[]');
+  await approve(p);
+  await status(p,'This public list is unavailable');
+  expect(await memberCalls(p)).toEqual([]);
+});
