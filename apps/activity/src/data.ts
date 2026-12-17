@@ -43,7 +43,7 @@ export class Data {
   closed = false;
   constructor(readonly me: string) {}
   get = (id?: string) => (id ? this.events.get(id) : undefined);
-  name = (key: string) => this.profiles.get(key)?.name ?? short(key);
+  name = (key: string) => key === 'anonymous' ? 'Anonymous' : this.profiles.get(key)?.name ?? short(key);
   remember(e: Event) {
     if (!hex(e.id) || !hex(e.pubkey) || this.muted.has(e.pubkey)) return;
     this.events.set(e.id, e);
@@ -285,8 +285,8 @@ export class Data {
       }
     }
     for (const z of this.zaps)
-      if (hex(z.eventId) && hex(z.sender) && !this.muted.has(z.sender)) {
-        people.add(z.sender);
+      if (hex(z.eventId) && (z.sender === 'anonymous' || hex(z.sender)) && !this.muted.has(z.sender)) {
+        if (hex(z.sender)) people.add(z.sender);
         if (!this.get(z.eventId)) missing.add(z.eventId);
       }
     const ids = [...missing].filter(hex);

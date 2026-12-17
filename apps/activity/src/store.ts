@@ -6,6 +6,8 @@ export type Draft = {
   text: string;
   status?: 'pending' | 'published';
   id?: string;
+  inboxes?: string[];
+  created_at?: number;
 };
 export type Anchor = { id: string; offset: number };
 function blank() {
@@ -90,6 +92,15 @@ export class Store {
       if (!this.drafts.has(id)) this.drafts.set(id, d);
     }
     return this.drafts.get(id)!;
+  }
+  async confirm(id: string, submitted: Draft, active: () => boolean) {
+    const current = await this.read<Draft>('reply/' + id, { text: '' });
+    if (!active() || this.drafts.get(id) !== submitted || current.status !== 'pending' ||
+        current.id !== submitted.id || current.text !== submitted.text || current.created_at !== submitted.created_at ||
+        JSON.stringify(current.inboxes) !== JSON.stringify(submitted.inboxes)) return;
+    const published: Draft = { ...submitted, status: 'published' };
+    await this.write(id, published);
+    return published;
   }
   write(id: string, value: Draft) {
     this.drafts.set(id, value);

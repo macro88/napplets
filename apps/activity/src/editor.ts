@@ -4,7 +4,49 @@ import { hex, replyTo, type Row } from './model.js';
 import type { Store, Draft } from './store.js';
 import { button, el, join, select, type View } from './view.js';
 
+async function inboxes(recipient: string) {
+  try {
+    const plan = await outbox.resolveRelays({pubkey: recipient, direction: 'write'});
+    if (!['nip65', 'cache'].includes(plan.source) || plan.missingAuthors?.length ||
+        !plan.relays.length || plan.relays.length > 16 ||
+        !plan.relays.every(url => typeof url === 'string' && url.startsWith('wss://'))) return;
+    return [...new Set(plan.relays)].sort();
+  } catch {
+    // Missing diagnostics must never prevent an ordinary reviewed publication.
+    return;
+  }
+}
+
 export class ReplyEditor {
+  private checking = new Set<string>();
+  async check(row: Row) {
+    if (!row.event || this.checking.has(row.id) || this.sending.has(row.id) || this.data.closed) return;
+    this.checking.add(row.id);
+    try {
+      const draft = await this.store.draft(row.id);
+      if (draft.status !== 'pending' || !hex(draft.id) || !draft.inboxes?.length ||
+          this.data.closed || await identity.getPublicKey() !== this.data.me || this.data.closed) return;
+      const relays = await inboxes(row.actor);
+      if (!relays || JSON.stringify(relays) !== JSON.stringify(draft.inboxes) || this.data.closed) return;
+      const read = await outbox.getEvent(draft.id, {author: this.data.me, relays, timeoutMs: 5000});
+      const event = read.result?.event;
+      const sources = read.result?.sidecar?.relayHints;
+      const expected = replyTo(row.event, draft.text);
+      if (read.error || read.incomplete || !event || event.id !== draft.id ||
+          event.pubkey !== this.data.me || event.created_at !== draft.created_at ||
+          event.content !== draft.text || event.kind !== expected.kind ||
+          JSON.stringify(event.tags) !== JSON.stringify(expected.tags) ||
+          !Array.isArray(sources) || !relays.every(relay => sources.includes(relay)) ||
+          this.data.closed || await identity.getPublicKey() !== this.data.me || this.data.closed) return;
+      const published = await this.store.confirm(row.id, draft, () => !this.data.closed);
+      const editor = document.querySelector<HTMLElement>('#editor');
+      if (editor && published && this.selected() === row.id) this.show(editor, row, published);
+    } catch {
+      // A missing receipt or permission never permits a second submission.
+    } finally {
+      this.checking.delete(row.id);
+    }
+  }
   private sending = new Set<string>();
   constructor(
     private data: Data,
@@ -37,7 +79,13 @@ export class ReplyEditor {
             'Check your shell for delivery status. Sending again could create a duplicate.',
           ),
         );
-        if (draft.id) receipt.append(select(draft.id, 'meta'));
+        if (draft.id) {
+          receipt.append(select(draft.id, 'meta'));
+          if (draft.inboxes?.length) {
+            receipt.append(button('Check delivery', () => void this.check(row)));
+            void this.check(row);
+          }
+        }
       }
       if (draft.status === 'published')
         receipt.append(
@@ -91,7 +139,13 @@ export class ReplyEditor {
     let result: Draft = { text },
       message = 'Draft kept';
     try {
+      const routes = await inboxes(row.actor);
+      if (this.data.closed) return;
       const template = replyTo(row.event!, text);
+      if (routes) {
+        pending.inboxes = routes;
+        pending.created_at = template.created_at;
+      }
       if (!(await this.store.write(row.id, pending)))
         throw Error('Storage unavailable');
       if (

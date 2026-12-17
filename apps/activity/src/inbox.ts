@@ -165,6 +165,7 @@ export class Inbox {
   private async refresh() {
     if (this.busy || this.data.closed) return;
     this.busy = true;
+    if (this.selected?.event) void this.editor.check(this.selected);
     this.anchor();
     try {
       const first = !this.seen.size;

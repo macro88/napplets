@@ -11,6 +11,7 @@ export function reader(
   open: (r: Row) => Promise<void>,
 ) {
   const action = button('Open thread', async () => {
+    const initial = selected();
     anchor();
     let response;
     // The note role has no event-kind negotiation. Keep NIP-22 comments inline.
@@ -28,14 +29,14 @@ export function reader(
                 t.params[0] === 'target',
             ),
           );
-        if (supportsTarget && !data.closed && action.isConnected)
+        if (supportsTarget && !data.closed && action.isConnected && selected() === initial)
           response = await intent.open('napplet:note/open', {
             payload: { target: { type: 'event', id: row.id } },
           });
       } catch {
         /* The inline exchange remains usable. */
       }
-    if (data.closed || response?.ok || !action.isConnected) return;
+    if (data.closed || response?.ok || !action.isConnected || selected() !== initial) return;
     if (selected() !== row.id) await open(row);
     if (selected() === row.id && !data.closed) {
       const info = document.querySelector<HTMLElement>('#reader')!;
@@ -44,6 +45,7 @@ export function reader(
         'No compatible reader opened. You can reply here.',
         select(row.id, 'meta'),
       );
+      if (initial === row.id) document.querySelector<HTMLTextAreaElement>('#editor textarea')?.focus({ preventScroll: true });
     }
   });
   action.append(icon('open'));

@@ -10,6 +10,7 @@ export function projectReceipt(
   get: (id?: string) => Event | undefined,
   muted: Set<string>,
 ): Row | undefined {
+  const anonymous = z.sender === 'anonymous';
   const receipt = get(z.eventId);
   if (
     !receipt ||
@@ -17,9 +18,9 @@ export function projectReceipt(
     ['p', 'P', 'a', 'e', 'description', 'bolt11'].some(
       (t) => receipt.tags.filter((x) => x[0] === t).length > 1,
     ) ||
-    (tag(receipt, 'P') && tag(receipt, 'P') !== z.sender) ||
+    receipt.id !== z.eventId ||
     receipt.kind !== 9735 ||
-    !hex(z.sender) ||
+    (!anonymous && !hex(z.sender)) ||
     muted.has(z.sender) ||
     !Number.isSafeInteger(z.amount) ||
     z.amount <= 0 ||
@@ -33,10 +34,13 @@ export function projectReceipt(
         (t) => req.tags.filter((x) => x[0] === t).length > 1,
       ) ||
       req.kind !== 9734 ||
-      req.pubkey !== z.sender ||
-      req.tags.some((t) => t[0] === 'anon') ||
+      !hex(req.pubkey) ||
+      (tag(receipt, 'P') && tag(receipt, 'P') !== req.pubkey) ||
+      (!anonymous && req.pubkey !== z.sender) ||
+      req.tags.some((t) => t[0] === 'anon' && t.length > 2) ||
+      req.tags.filter((t) => t[0] === 'anon').length !== (anonymous ? 1 : 0) ||
       tag(req, 'p') !== me ||
-      req.content !== (z.content ?? '') ||
+      (anonymous ? z.content !== undefined : req.content !== (z.content ?? '')) ||
       !tag(receipt, 'bolt11')
     )
       return;
@@ -55,9 +59,9 @@ export function projectReceipt(
       actor: z.sender,
       time: receipt.created_at,
       reason: 'Zapped ' + (z.amount / 1000).toLocaleString() + ' sats',
-      text: req.content,
+      text: anonymous ? '' : req.content,
       target,
-      conversation: !!req.content.trim(),
+      conversation: !anonymous && !!req.content.trim(),
     };
   } catch {
     return;

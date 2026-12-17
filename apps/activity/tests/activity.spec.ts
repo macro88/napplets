@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { installNotesHost } from '../../../gallery/notes-host.js';
 import { createHash } from 'node:crypto';
 import trace from './model-traces.json' with { type: 'json' };
 import {
@@ -565,3 +567,214 @@ test('an observed Outbox grant removal clears cached text and the active reply',
   await expect(page.locator('#stream article')).toHaveCount(0);
   await expect(page.locator('#notice')).toContainText('Activity read access is unavailable');
 });
+
+const deliveryRoutes = `
+  d.lose=true;d.lookups=[];
+  d.inboxes=['wss://one.example/','wss://two.example/'];
+  d.key='activity/1/'+d.me+'/reply/'+d.question.id;
+  napplet.outbox.resolveRelays=async ({pubkey,direction})=>{
+    if(pubkey!==d.maya || direction!=='write')throw Error();
+    return {source:'nip65',relays:d.inboxes};
+  };
+  napplet.outbox.getEvent=async (id,opts)=>{
+    d.lookups.push(id);
+    if(opts.author!==d.me||JSON.stringify(opts.relays)!==JSON.stringify(d.inboxes))throw Error();
+    const event=d.events.find(e=>e.id===id);
+    return {result:{event,sidecar:{relayHints:d.confirmed?d.inboxes:d.inboxes.slice(0,1)}}};
+  };
+`;
+
+test('a reconnect checks the exact event on every frozen inbox and clears only its draft', async ({page}) => {
+  await open(page, deliveryRoutes);
+  await reply(page);
+  await page.locator('textarea').fill('Thanks!');
+  await send(page);
+  await expect(page.getByText('Delivery unconfirmed')).toBeVisible();
+  const id = await run(page, "return d.events.find(e=>e.content==='Thanks!').id");
+  await expect.poll(() => run(page, 'return d.lookups')).toEqual([id]);
+  await run(page, 'd.confirmed=true;window.dispatchEvent(new Event("online"))');
+  await expect(page.locator('.receipt')).toContainText('✓ Published');
+  expect(await run(page, 'return d.lookups')).toEqual([id,id]);
+  expect(await run(page, 'return d.memory.has(d.key)')).toBe(false);
+  expect(await run(page, 'return d.sends.length')).toBe(1);
+});
+
+const coldDelivery = deliveryRoutes + `
+  d.confirmed=true;
+  d.saved=d.make(d.me,1111,'saved',[...d.first.slice(0,3),['e',d.question.id,'',d.maya],['k','1111'],['p',d.maya]],d.now);
+  d.memory.set(d.key, JSON.stringify({text:'saved',id:d.saved.id,status:'pending',created_at:d.now,inboxes:d.inboxes}));
+`;
+test('a restarted guest checks only the saved ID and discards late readback after sign-out', async ({page}) => {
+  await open(page, coldDelivery+`
+    d.read=napplet.outbox.getEvent;
+    napplet.outbox.getEvent=(...args)=>new Promise(resolve=>{d.confirm=()=>resolve(d.read(...args));});
+  `);
+  await reply(page);
+  await expect.poll(()=>run(page,'return typeof d.confirm')).toBe('function');
+  await run(page, 'd.change("");d.confirm()');
+  await expect(page.locator('#stream')).toContainText('Connect an account');
+  expect(await run(page, 'return JSON.parse(d.memory.get(d.key)).status')).toBe('pending');
+  await run(page, 'napplet.outbox.getEvent=d.read;d.change(d.me)');
+  await expect(page.locator('.receipt')).toContainText('✓ Published');
+  expect(await run(page, 'return d.sends.length')).toBe(0);
+});
+
+test('a cold-open readback cannot overwrite a newer draft', async ({page}) => {
+  await open(page, coldDelivery+`
+    const read=napplet.outbox.getEvent;
+    napplet.outbox.getEvent=async (...args)=>{
+      d.memory.set(d.key, JSON.stringify({text:'replacement'}));
+      return read(...args);
+    };
+  `);
+  await reply(page);
+  await expect.poll(()=>run(page,'return JSON.parse(d.memory.get(d.key)).text')).toBe('replacement');
+  await expect(page.getByText('Delivery unconfirmed')).toBeVisible();
+  expect(await run(page, 'return d.sends.length')).toBe(0);
+});
+
+test('an inbox change, wrong body or partial result keeps a pending reply locked', async ({page}) => {
+  await open(page, coldDelivery+`
+    d.inboxes=['wss://other.example/'];
+    const read=napplet.outbox.getEvent;
+    napplet.outbox.getEvent=async (...args)=>({...await read(...args),incomplete:d.partial});
+  `);
+  await reply(page);
+  await expect(page.getByText('Delivery unconfirmed')).toBeVisible();
+  expect(await run(page, 'return d.lookups.length')).toBe(0);
+  await run(page, 'd.inboxes=JSON.parse(d.memory.get(d.key)).inboxes;d.saved.content="different"');
+  await page.getByText('Check delivery').click();
+  await expect.poll(()=>run(page,'return d.lookups.length')).toBe(1);
+  await run(page, 'd.saved.content="saved";d.partial=true');
+  await page.getByText('Check delivery').click();
+  await expect.poll(()=>run(page,'return d.lookups.length')).toBe(2);
+  await expect(page.getByText('Delivery unconfirmed')).toBeVisible();
+  expect(await run(page, 'return d.sends.length')).toBe(0);
+});
+
+test('an anonymous receipt needs a matching request and discloses no author or message', async ({page}) => {
+  await open(page, `
+    for(const issue of ['valid','missing','mismatch','leak']){
+      const tags=[['p',d.me],['a',d.addr],['amount','1000000']];
+      if(issue!=='missing')tags.push(['anon']);
+      const req=d.make(d.maya,9734,'SECRET',tags);
+      const z=d.make(d.id(91),9735,'',[['p',d.me],['P',d.maya],['a',issue==='mismatch'?'other':d.addr],['description',JSON.stringify(req)],['bolt11','synthetic']],d.now);
+      d.zaps.push({eventId:z.id,sender:'anonymous',amount:1000000,content:issue==='leak'?'SECRET':undefined});
+    }
+  `);
+  await page.locator('#all').click();
+  const zap = page.locator('#stream article').filter({hasText:'Zapped'});
+  await expect(zap).toHaveCount(1);
+  await expect(zap).toContainText('Anonymous');
+  await expect(zap).not.toContainText('Maya Chen');
+  await expect(page.locator('#stream')).not.toContainText('SECRET');
+});
+
+test('Activity queries and subscriptions use read relays and distinct p and P filters', async ({page}) => {
+  await open(page, `
+    napplet.identity.getRelays=async()=>({'wss://read.example':{read:true},'wss://write.example':{write:true}});
+    d.calls=[];
+    d.readOnly=d.make(d.lee,1111,'Only on my read relay',d.first,d.now);
+    for(const method of ['query','subscribe']){
+      const original=napplet.outbox[method];
+      napplet.outbox[method]=(filters,opts)=>{
+        if(filters.some(f=>f['#P']))d.calls.push([method,opts?.relays,filters.some(f=>f['#p']&&!f['#P']),filters.some(f=>f['#P']&&!f['#p'])]);
+        if(method==='query'&&!opts?.relays?.includes('wss://read.example')){
+          return original(filters,opts).then(result=>({...result,events:result.events.filter(r=>r.event!==d.readOnly)}));
+        }
+        return original(filters,opts);
+      };
+    }
+  `);
+  await expect(page.locator('#stream')).toContainText('Only on my read relay');
+  await expect.poll(()=>run(page, 'return d.calls')).toEqual(expect.arrayContaining([
+    ['query',['wss://read.example'],true,true],['subscribe',['wss://read.example'],true,true],
+  ]));
+});
+
+test('reconnect restores one live subscription and rechecks tied follower removals without #p', async ({page}) => {
+  await open(page);
+  await page.locator('#all').click();
+  await run(page, "d.emit(d.make(d.lee,3,'',[['p',d.me]],d.now))");
+  await expect(page.getByText(/Follows you/)).toHaveCount(1);
+  await run(page, `
+    const [old]=d.streams;
+    old.closed();
+    d.make(d.lee,3,'',[],d.now).id=d.id(0);
+    d.queries.length=0;
+    window.dispatchEvent(new Event('online'));
+  `);
+  await expect(page.getByText(/Follows you/)).toHaveCount(0);
+  expect(await run(page, "return d.queries.flat().some(f=>f.kinds.includes(3)&&f.authors?.includes(d.lee)&&!f['#p'])")).toBe(true);
+  expect(await run(page, 'return d.streams.size')).toBe(1);
+  await run(page, 'd.arrive(1)');
+  await expect(page.getByText(/1 new/)).toHaveCount(1);
+});
+
+const twoReaders = `
+  d.note.id=d.id(9100);
+  d.firstAnswer=d.make(d.lee,1,'The selected answer',[['e',d.note.id,'','root'],['p',d.me]],d.now);
+  d.firstAnswer.id=d.id(9101);
+  d.sibling=d.make(d.maya,1,'Another answer',d.firstAnswer.tags,d.now+1);
+  d.sibling.id=d.id(9102);
+  napplet.intent={
+    available:async()=>({archetype:'note',available:true,candidates:['primary','alternate'].map(id=>({
+      id,contracts:[{convention:'napplet:note/open',params:['target']}]
+    }))}),
+    open:async(...args)=>{d.request=args;return {ok:!d.problem,error:d.problem}}
+  };
+`;
+const answer = (page: Page) => page.locator('#stream article').filter({hasText:'The selected answer'});
+
+test('declined and busy handoffs restore the exact editor without forwarding draft text', async ({page}) => {
+  await open(page, twoReaders);
+  await answer(page).getByRole('button', {name:/Reply to/}).click();
+  const editor = page.locator('textarea');
+  await editor.fill('Keep this private draft here');
+  for (const issue of ['user-denied','busy']) {
+    await run(page, "d.problem='"+issue+"';d.request=null");
+    await page.locator('#detail header button').last().click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('Keep this private draft here');
+    const id = await run(page,'return d.firstAnswer.id');
+    await expect(page.locator('#reader')).toContainText(id);
+    expect(await run(page,'return d.request')).toEqual([
+      'napplet:note/open',{payload:{target:{type:'event',id}}},
+    ]);
+  }
+});
+
+const notesDist = process.env.ACTIVITY_NOTES_DIST;
+for (const receiver of ['alternate', ...(notesDist ? ['Notes'] : [])]) {
+  test('cold reader shows the selected answer, not its parent or sibling · '+receiver, async ({page,context}) => {
+    await open(page, twoReaders);
+    await answer(page).getByRole('button', {name:'Open thread'}).click();
+    await expect.poll(()=>run(page, 'return !!d.request')).toBe(true);
+    const [convention,{payload}] = await run(page,'return d.request');
+    const events = await run(page,'return [d.note,d.sibling,d.firstAnswer]');
+    const cold = await context.newPage();
+    if (receiver==='Notes') {
+      const artifact=readFileSync(join(notesDist!, 'index.html'));
+      const manifest=JSON.parse(readFileSync(join(notesDist!, '.nip5a-manifest.json'),'utf8'));
+      expect(manifest.tags).toContainEqual(['x',digest(artifact)]);
+      expect(manifest.tags).toContainEqual(['z','note']);
+      expect(manifest.tags).toContainEqual(['i',convention,'target']);
+      await cold.addInitScript({content:'('+installNotesHost.toString()+')({});'+
+        'notesDemo.events.push(...'+JSON.stringify(events)+');'+
+        'napplet.intent={onDelivery:fn=>{fn('+JSON.stringify({convention,payload})+');return {close(){}}}}'});
+      await cold.route('https://notes.test/',r=>r.fulfill({contentType:'text/html',body:artifact}));
+      await cold.goto('https://notes.test/');
+      await expect(cold.locator('#content > article .body')).toHaveText('The selected answer');
+    } else {
+      // Independent, offline reader fixture uses the same public reference contract.
+      await cold.setContent('<article></article>');
+      await cold.evaluate(({convention,payload,events})=>{
+        if(convention!=='napplet:note/open'||payload?.target?.type!=='event')return;
+        const note=events.find((e:{id:string;kind:number})=>e.id===payload.target.id && e.kind===1);
+        document.querySelector('article')!.textContent=note?.content || 'Unavailable';
+      },{convention,payload,events});
+      await expect(cold.locator('article')).toHaveText('The selected answer');
+    }
+    await cold.close();
+  });
+}
