@@ -14,6 +14,7 @@ import {
   newest,
 } from './model.js';
 import { button, el, box, h, hint, message, input, row, bar, actions, problem } from './ui.js';
+import { addressMatch, identifier, searchRelay } from './discovery.js';
 import { pack } from './pack.js';
 import { review } from './review.js';
 
@@ -252,17 +253,14 @@ async function lookup(s: Session, value: string, relay = '') {
   const filter: NostrFilter & { search?: string } = topic
     ? { kinds: [1], '#t': [q.slice(1).toLowerCase()], limit: 80 }
     : { kinds: [0], search: q, limit: 48 };
-  if (!topic && relay) {
-    const url = new URL(relay);
-    if (url.protocol !== 'wss:' || url.username || url.password || url.hash)
-      throw problem('Enter a secure search relay beginning with wss://.');
-  }
+  const destination = topic ? undefined : searchRelay(relay);
   const cached = [...s.api.people]
     .filter(([, p]) =>
       [p.name, p.id, p.handle].some((x) => x.toLowerCase().includes(q.toLowerCase())),
     )
     .map(([k]) => k);
-  const page = await s.api.query([filter], undefined, topic ? '' : relay).catch(() => {
+  const local = !topic && !destination;
+  const page = local ? { rows: [], partial: false } : await s.api.query([filter], undefined, destination).catch(() => {
     s.api.check();
     if (topic) throw problem('Topic search unavailable. Try another topic or a public key.');
     return { rows: [], partial: true };
@@ -275,9 +273,9 @@ async function lookup(s: Session, value: string, relay = '') {
     s,
     q,
     keys,
-    (page.partial
-      ? 'Search incomplete. Showing available matches. Try a NIP-50 relay or a public key. '
-      : '') +
+    (local
+      ? 'Only loaded profiles were searched. Choose a secure search relay under Public search options to search further. '
+      : page.partial ? 'Search incomplete. Showing available matches. Try another relay or a public key. ' : '') +
       (topic
         ? 'People posting about this topic.'
         : 'Public profile matches. Check the full key. Addresses are self-reported.'),
@@ -298,22 +296,47 @@ export async function discover(s: Session, v: HTMLElement) {
     e.preventDefault();
     submit.click();
   };
+  const addressButton = button('', async () => {
+    const target = identifier(i.value);
+    if (!target || !has('resource')) return;
+    const key = await addressMatch(s.api, target).catch(() => undefined);
+    s.api.check();
+    if (!v.isConnected || identifier(i.value)?.address !== target.address) return;
+    if (!key) throw problem('Could not confirm this address. Search loaded profiles or paste a public key.');
+    showKeys(s, target.address, [key], 'The domain and the public profile agree on this address. Check the full key.');
+  }, 'outline');
+  addressButton.hidden = true;
   i.oninput = () => {
     if (/nsec1|ncryptsec1/i.test(i.value)) {
       i.value = '';
       message('Private keys are not accepted.');
     }
+    const target = has('resource') && identifier(i.value);
+    addressButton.hidden = !target;
+    addressButton.textContent = target ? 'Check ' + target.name + ' with ' + target.domain : '';
   };
   form.append(i, submit);
+  const notice = hint('');
+  const updateNotice = () => {
+    const target = searchRelay(relay.value.trim());
+    notice.hidden = !target;
+    notice.textContent = target ? 'Public name searches go to ' + target : '';
+  };
+  relay.oninput = updateNotice;
+  updateNotice();
   const options = el('details');
   options.append(
     el('summary', '', 'Public search options'),
     hint(
-      'Some shells need a NIP-50 relay for names and addresses. Only use a relay you trust with your public query.',
+      'Names and addresses stay local unless you choose a search relay. Search sends your words to that relay. Checking an address contacts its domain.',
     ),
+    actions(...['search.nos.today', 'relay.ditto.pub'].map(host =>
+      button(host, () => { relay.value = 'wss://' + host; updateNotice(); }, 'outline'),
+    )),
     relay,
+    button('Clear search relay', () => { relay.value = ''; updateNotice(); }, 'text'),
   );
-  const left = box('intro', form, options);
+  const left = box('intro', form, addressButton, notice, options);
   if (has('fs') && detector) left.append(button('Scan QR image', () => scan(s), 'text'));
   left.append(
     h('Interests'),

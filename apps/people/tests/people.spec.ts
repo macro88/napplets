@@ -328,7 +328,7 @@ test('QR fallback, public references, address and explicit relay', async ({ page
     await click(p, '← Discover');
   }
   await p.getByText('Public search options').click();
-  await p.getByLabel(/Search relay/).fill('wss://search.example');
+  await p.getByLabel(/Search relay/).fill('wss://search.example.org');
   await run(
     p,
     'const q=window.napplet.outbox.query;window.napplet.outbox.query=async(f,o)=>{if(f[0].search)d.route=o.relays;return q(f,o)}',
@@ -336,7 +336,7 @@ test('QR fallback, public references, address and explicit relay', async ({ page
   await p.getByRole('searchbox').fill('mira@coast.example');
   await click(p, 'Search');
   await expect(btn(p, /Mira Vale.*Unverified|Mira Vale.*@/)).toBeVisible();
-  expect(await run(p, 'return d.route')).toEqual(['wss://search.example']);
+  expect(await run(p, 'return d.route')).toEqual(['wss://search.example.org']);
   expect(await writes(p)).toEqual([]);
 });
 test('periods use observed posts only and cancellation keeps all follows', async ({ page: p }) => {
@@ -551,4 +551,92 @@ test('refresh keeps the next visible key when the first disappears and thousands
   expect(Math.abs(await offset() - before)).toBeLessThan(2);
   await expect(person(p, 13)).toHaveCount(0);
   expect(await writes(p)).toEqual([]);
+});
+
+test('checking an address asks only its domain and requires the exact public profile', async ({ page: p }) => {
+  await open(p, {}, `
+    const d = window.peopleDemo;
+    const id = '${key(15)}';
+    d.lookups=[];
+    const event=d.events.find(e=>e.pubkey===id && e.kind===0);
+    event.content=JSON.stringify({...JSON.parse(event.content),nip05:'mira@coast.example.org'});
+    window.napplet.resource.bytes=async url=>{
+      if(!url.includes('/.well-known/')) throw Error('No photo');
+      d.lookups.push(url);
+      return new Blob([JSON.stringify({names:{mira:d.match?id:'${key(3)}'},relays:{[id]:['wss://untrusted.example.net']}})]);
+    };`);
+  await click(p,'Discover');
+  const input=p.getByRole('searchbox');
+  for(const value of ['mira@127.0.0.1','mira@coast.example.org/path','mira@local','mira@coast.example.org#x']){
+    await input.fill(value);
+    await expect(btn(p,/Check mira with/)).toHaveCount(0);
+  }
+  await input.fill('mira@coast.example.org');
+  const check='Check mira with coast.example.org';
+  await expect(btn(p,check)).toBeVisible();
+  expect(await run(p,'return d.lookups')).toEqual([]);
+  await click(p,check);
+  await status(p,'Could not confirm this address');
+  await run(p,'d.match=true');
+  await click(p,check);
+  await expect(p.getByText(/domain and the public profile agree/)).toBeVisible();
+  await expect(btn(p,/Mira Vale/).first()).toBeVisible();
+  expect(await run(p,'return d.lookups')).toEqual(Array(2).fill('https://coast.example.org/.well-known/nostr.json?name=mira'));
+  expect(await writes(p)).toEqual([]);
+});
+
+test('names remain local by default and survive a selected search relay failure', async ({ page: p }) => {
+  await open(p);
+  await expect(btn(p,/Mira Vale|Alex Stone|Lake/).first()).toBeVisible();
+  await run(p,`
+    d.routes=[];
+    const q=window.napplet.outbox.query;
+    window.napplet.outbox.query=async(f,o)=>{
+      if(f[0].search){d.routes.push(o.relays);throw Error('offline');}
+      return q(f,o);
+    }`);
+  await click(p,'Discover');
+  await p.getByRole('searchbox').fill('Lake');
+  await click(p,'Search');
+  await expect(p.getByText(/Only loaded profiles/)).toBeVisible();
+  await expect(btn(p,/Lake/).first()).toBeVisible();
+  expect(await run(p,'return d.routes')).toEqual([]);
+  await click(p,'← Discover');
+  await p.getByText('Public search options').click();
+  await click(p,'search.nos.today');
+  await expect(p.getByLabel(/Search relay/)).toHaveValue('wss://search.nos.today');
+  await p.getByRole('searchbox').fill('Lake');
+  await click(p,'Search');
+  await expect(p.getByText(/Search incomplete/)).toBeVisible();
+  await expect(btn(p,/Lake/).first()).toBeVisible();
+  expect(await run(p,'return d.routes')).toEqual([['wss://search.nos.today']]);
+  expect(await writes(p)).toEqual([]);
+});
+
+test('private group preview does not transfer keys even with a preferred profile reader', async ({ page: p }) => {
+  await open(p, {}, `
+    window.peopleDemo.sent=[];
+    window.napplet.intent={open:async(...args)=>window.peopleDemo.sent.push(args)};
+  `);
+  await click(p,'Groups');
+  await click(p,/Coast walks/);
+  await expect(p.getByText(/Private feed handoff unavailable/)).toBeVisible();
+  await click(p,'Recent posts');
+  await expect(p.getByText(/Low tide/)).toBeVisible();
+  expect(await run(p,'return d.sent')).toEqual([]);
+  expect(await run(p,'return JSON.stringify(d.calls)')).not.toContain('Coast walks');
+  expect(await writes(p)).toEqual([]);
+});
+
+test('without Resource, address checks stay off and an explicit profile search still works', async ({ page:p }) => {
+  await open(p, {}, 'delete window.napplet.resource');
+  await click(p,'Discover');
+  const search=p.getByRole('searchbox');
+  await search.fill('mira@coast.example.org');
+  await expect(btn(p,/Check mira with/)).toHaveCount(0);
+  await search.fill('Mira Vale');
+  await p.getByText('Public search options').click();
+  await click(p,'relay.ditto.pub');
+  await click(p,'Search');
+  await expect(btn(p,/Mira Vale/).first()).toBeVisible();
 });
