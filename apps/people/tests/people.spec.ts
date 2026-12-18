@@ -302,21 +302,35 @@ test('five thousand enriched follows, exact removal and selective restore in a c
   await click(p, 'Unfollow');
   await approve(p);
   await status(p, 'Following updated');
-  expect(await run(p, 'return d.follows().length')).toBe(4999);
+  expect(await run(p, `
+    const original = d.events.filter(e => e.kind === 3 && e.pubkey === d.owner).at(-1);
+    return d.current().content === original.content &&
+      JSON.stringify(d.current().tags) === JSON.stringify(original.tags.slice(0, -1));
+  `)).toBe(true);
   await click(p, '← Following');
+  await run(p, `
+    const added = ['p', d.key(6000), 'wss://new.example.invalid', 'new friend'];
+    d.emit(d.owner, 3, [...d.current().tags, added], 'updated elsewhere');
+  `);
+  await click(p, 'Refresh');
   await click(p, 'Review');
-  await click(p, /Your list changed/);
+  await click(p, /Following history/);
+  await btn(p, /5000 follows/).last().click();
+  await expect(p.getByText('Added · 1')).toBeVisible();
   await click(p, /Select /);
   await click(p, 'Review 1 restore');
+  await expect(p.getByText(/relay hints and petnames/)).toBeVisible();
   await approve(p);
   await status(p, 'Following updated');
-  expect(await run(p, 'return d.current().tags.length')).toBe(5001);
-  expect(
-    await run(
-      p,
-      'return JSON.stringify(d.current().tags)===JSON.stringify(d.events.filter(e=>e.kind===3&&e.pubkey===d.owner).at(-1).tags)',
-    ),
-  ).toBe(true);
+  expect(await run(p, `
+    const before = d.events.filter(e => e.kind === 3 && e.pubkey === d.owner)[1];
+    return d.current().content === 'updated elsewhere' &&
+      JSON.stringify(d.current().tags) === JSON.stringify([...before.tags, ['p', d.key(5000)]]);
+  `)).toBe(true);
+  expect(await writes(p)).toEqual([
+    ['unfollow', [key(5000)], key(101)],
+    ['follow', [key(5000)], key(101)],
+  ]);
 });
 test('QR fallback, public references, address and explicit relay', async ({ page: p }) => {
   await open(p);
@@ -707,9 +721,14 @@ test('creation stops after 16 keys and a refused batch remains reviewable', asyn
   expect(first[2]).toHaveLength(16);
   expect(first[3]).toEqual({create:true,title:'New set'});
   expect(await memberCalls(p)).toHaveLength(1);
-  await run(p,'d.deny=true');
+  await run(p, 'd.support = window.napplet.lists.supported; window.napplet.lists.supported = async () => []');
   await approve(p);
-  await status(p,'Publication not confirmed');
+  await status(p, 'This public list is unavailable');
+  expect(await memberCalls(p)).toHaveLength(1);
+  await expect(p.getByText('16 approved. 4 remaining.')).toBeVisible();
+  await run(p, 'window.napplet.lists.supported = d.support; d.deny = true');
+  await approve(p);
+  await status(p, 'Request cancelled');
   await expect(p.getByText('16 approved. 4 remaining.')).toBeVisible();
   const second=(await memberCalls(p))[1];
   expect(second[1]).toEqual(first[1]);
@@ -734,4 +753,88 @@ test('unsupported public operations stay hidden and a revoked list cannot be sub
   await approve(p);
   await status(p,'This public list is unavailable');
   expect(await memberCalls(p)).toEqual([]);
+});
+
+test('without Relay, private groups still work and public edits stay hidden', async ({ page: p }) => {
+  await open(p, {}, 'delete window.napplet.relay');
+  await click(p, 'Groups');
+  await click(p, /Coast walks/);
+  await expect(btn(p, 'Edit members')).toBeEnabled();
+  await expect(btn(p, 'Create public list')).toHaveCount(0);
+  await expect(btn(p, 'Create follow pack')).toHaveCount(0);
+  await expect(p.getByText(/Lists and Relay/)).toBeVisible();
+  expect(await memberCalls(p)).toEqual([]);
+});
+
+test('renewal is required before the first pack request', async ({ page: p }) => {
+  await open(p);
+  await click(p, 'Groups');
+  await click(p, /Coast walks/);
+  await click(p, 'Create follow pack');
+  await p.getByLabel('Public title').fill('Public pack');
+  await run(p, 'delete window.napplet.relay');
+  await approve(p);
+  await status(p, 'Lists and Relay');
+  expect(await memberCalls(p)).toEqual([]);
+  await expect(p.getByLabel('Public title')).toHaveValue('Public pack');
+});
+
+test('refused mutes can be reviewed again, uncertain mutes require a fresh check', async ({ page: p }) => {
+  await open(p);
+  await openPublicLists(p);
+  await click(p, /Mute publicly/);
+  await run(p, 'd.deny = true');
+  await approve(p);
+  await status(p, 'Request cancelled');
+  await run(p, `
+    d.deny = false;
+    const add = window.napplet.lists.add;
+    window.napplet.lists.add = async (...args) => {
+      await add(...args);
+      return {ok: false, error: 'publication-result-unknown'};
+    };
+  `);
+  await approve(p);
+  await status(p, 'Check the list');
+  await expect(btn(p, 'Continue to approval')).toHaveCount(0);
+  await expect(btn(p, /Remove public mute/)).toBeVisible();
+  expect(await memberCalls(p)).toHaveLength(2);
+});
+
+test('an unreadable receipt after creation returns to Groups without replay', async ({ page: p }) => {
+  await open(p);
+  await click(p, 'Groups');
+  await click(p, /Coast walks/);
+  await click(p, 'Create follow pack');
+  await p.getByLabel('Public title').fill('Public walks');
+  await run(p, `
+    const add = window.napplet.lists.add;
+    window.napplet.lists.add = async (...args) => {
+      await add(...args);
+      throw Error('Lost receipt');
+    };
+  `);
+  await approve(p);
+  await status(p, 'Check the list');
+  await expect(btn(p, /Public walks/)).toBeVisible();
+  await expect(btn(p, 'Continue to approval')).toHaveCount(0);
+  expect(await memberCalls(p)).toHaveLength(1);
+});
+
+test('a readable list can still exceed the replacement limit', async ({ page: p }) => {
+  await open(p, { size: 5000 }, `
+    window.napplet.common.unfollow = async () => {
+      window.peopleDemo.attempts = (window.peopleDemo.attempts || 0) + 1;
+      return { ok: false, error: 'follow-list-too-large' };
+    };
+  `);
+  await p.getByPlaceholder('Find a person').fill(key(5000));
+  await p.locator('.person').click();
+  await click(p, 'Unfollow');
+  await approve(p);
+  await status(p, 'This shell cannot publish a list this large');
+  expect(await run(p, 'return d.attempts')).toBe(1);
+  expect(await run(p, 'return d.follows().length')).toBe(5000);
+  await click(p, 'Cancel');
+  await expect(btn(p, 'Unfollow')).toBeEnabled();
 });

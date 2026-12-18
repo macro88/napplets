@@ -181,7 +181,9 @@ export function confirmChanges(
         '',
         remove
           ? 'This publicly removes only the selected follows.'
-          : 'These follows will be public. Everyone else stays on your list.',
+          : verb === 'restore'
+            ? 'These follows will be public. People restores keys only. Old relay hints and petnames are not saved.'
+            : 'These follows will be public. Everyone else stays on your list.',
       ),
     );
     if (done.length)

@@ -1,4 +1,5 @@
 import { lists } from '@napplet/sdk';
+import { listAccess, submitPublicChange } from './public-lists.js';
 import { pack, tabs } from './pack.js';
 import type { Session } from './session.js';
 import {
@@ -221,21 +222,23 @@ function publish(s: Session, group: Group, kind: number) {
             publicTitle = name.value.trim();
             if (!publicTitle || new TextEncoder().encode(publicTitle).length > 256 || /[\x00-\x1f\x7f]/.test(publicTitle))
               throw problem('Enter a public title of up to 256 bytes.');
-            await s.api.guard();
             if (completed) {
+              await s.api.guard();
               const fresh = await s.api.current(kind, s.me, identifier);
               const found = new Set(members(fresh));
               if (title(fresh) !== publicTitle || !keys.slice(0, completed).every(k => found.has(k)))
                 throw problem('The public list changed. Check the latest version before continuing.');
-              await s.api.guard();
             }
-            const result = await lists.add(
-              { kind, identifier },
-              batch.map(value => ({ itemType: 'pubkey', value, visibility: 'public' })),
-              completed ? { create: false } : { create: true, title: publicTitle },
+            await submitPublicChange(
+              s,
+              kind,
+              () => lists.add(
+                { kind, identifier },
+                batch.map(value => ({ itemType: 'pubkey', value, visibility: 'public' })),
+                completed ? { create: false } : { create: true, title: publicTitle },
+              ),
+              () => s.open('Groups'),
             );
-            s.api.check();
-            if (!result.ok) throw problem('Publication not confirmed. Your private group is unchanged.');
             completed += batch.length;
             if (remaining) {
               s.repaint();
@@ -304,6 +307,7 @@ async function group(s: Session, v: HTMLElement, id: string) {
   v.append(box('columns', top, body));
   editMembers(s, top, g, id);
   if (g.keys.length) {
+    if (!s.kinds.includes(30000) && !s.kinds.includes(39089)) top.append(hint(listAccess));
     if (s.kinds.includes(30000))
       top.append(button('Create public list', () => publish(s, g, 30000), 'text'));
     if (s.kinds.includes(39089))

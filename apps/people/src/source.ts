@@ -161,7 +161,7 @@ export class Source {
     return { found, partial };
   }
   async listKinds() {
-    if (!has('lists')) return [];
+    if (!this.user || !has('lists') || !has('relay')) return [];
     try {
       return (await lists.supported())
         .filter((s) => s.supportedItemTypes?.includes('pubkey'))

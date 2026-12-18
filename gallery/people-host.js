@@ -162,7 +162,7 @@ export function installPeopleHost(sample = {}) {
       3,
       remove
         ? old.tags.filter((t) => t[0] !== 'p' || !keys.includes(t[1]))
-        : [...old.tags, ...keys.map(tag)],
+        : [...old.tags, ...keys.map((k) => ['p', k])],
       old.content,
     );
     if (demo.lost) {
@@ -213,6 +213,7 @@ export function installPeopleHost(sample = {}) {
         memory.set(k, v);
       },
     },
+    relay: {}, // Grant marker only. People reads through Outbox.
     outbox: {
       async query(filters) {
         calls.push(['query', filters]);
