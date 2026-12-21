@@ -29,6 +29,47 @@ export class Sources {
   people = new Map<string, Person>();
   private photos = new Map<string, Promise<string>>();
   private closed = false;
+  private fetching = 0;
+  private readonly queue: Array<() => void> = [];
+  private readonly waiting = new Map<Element, (visible: boolean) => void>();
+  private readonly observer = typeof IntersectionObserver === 'undefined' ? undefined :
+    new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) this.waiting.get(entry.target)?.(true);
+      }
+    });
+
+  private async inView(row: Element) {
+    if (!this.observer) return true;
+    await Promise.resolve();
+    if (this.closed || !row.isConnected) return false;
+    for (const [other, finish] of this.waiting) if (!other.isConnected) finish(false);
+    return new Promise<boolean>(resolve => {
+      this.waiting.set(row, visible => {
+        this.observer?.unobserve(row);
+        this.waiting.delete(row);
+        resolve(visible);
+      });
+      this.observer?.observe(row);
+    });
+  }
+
+  private async loadPhoto(url: string) {
+    if (this.fetching >= 4) await new Promise<void>(resolve => this.queue.push(resolve));
+    else this.fetching++;
+    try {
+      if (this.closed || !runtimeHasDomain('resource')) return '';
+      const blob = await resource.bytes(url);
+      if (this.closed || !runtimeHasDomain('resource') || !/^image\/(png|jpeg|gif|webp|avif)$/.test(blob.type)) return '';
+      return URL.createObjectURL(blob);
+    } catch {
+      return '';
+    } finally {
+      const next = this.queue.shift();
+      if (next) next();
+      else this.fetching--;
+    }
+  }
   // Outbox attaches these observations to individual verified event rows.
   private observedNotes = new Map<string, { event: NostrEvent; relay: string }>();
 
@@ -123,30 +164,22 @@ export class Sources {
       return this.observe(r.result);
     }
   }
-  async paint(url: string, target: HTMLImageElement) {
+  async paint(url: string, target: HTMLImageElement, row?: Element) {
     if (
       !runtimeHasDomain('resource') ||
       this.closed ||
       !url.startsWith('https://')
     )
       return;
+    if (row && !(await this.inView(row))) return;
     let image = this.photos.get(url);
     if (!image) {
-      image = resource
-        .bytes(url)
-        .then((blob) => {
-          if (
-            this.closed ||
-            !/^image\/(png|jpeg|gif|webp|avif)$/.test(blob.type)
-          )
-            return '';
-          return URL.createObjectURL(blob);
-        })
-        .catch(() => '');
+      image = this.loadPhoto(url);
       this.photos.set(url, image);
     }
     const src = await image;
-    if (src && !this.closed) {
+    if (!src && this.photos.get(url) === image) this.photos.delete(url);
+    if (src && !this.closed && runtimeHasDomain('resource') && (!row || row.isConnected)) {
       const scroller = target.closest<HTMLElement>('#stream');
       const anchor = scroller ? readingAnchor(scroller) : undefined;
       target.src = src;
@@ -156,6 +189,8 @@ export class Sources {
   }
   close() {
     this.closed = true;
+    this.observer?.disconnect();
+    for (const finish of this.waiting.values()) finish(false);
     for (const image of this.photos.values())
       void image.then((url) => {
         if (url) URL.revokeObjectURL(url);

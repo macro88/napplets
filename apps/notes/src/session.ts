@@ -1,5 +1,6 @@
 import {
   identity,
+  intent,
   outbox,
   common,
   lists,
@@ -15,6 +16,7 @@ import { runtimeHasDomain } from './domain-availability.js';
 import { Sources, SavedState, batches, follow } from './gateway.js';
 import {
   feedRows,
+  hexKey,
   members,
   packTitle,
   replyTags,
@@ -52,6 +54,8 @@ type Snapshot = {
   visible: string[];
   anchor?: Anchor;
   since: number;
+  threadAnchor?: Anchor;
+  checkedAt?: number;
   route?: Route;
 };
 type Pending = { draft: string };
@@ -72,6 +76,9 @@ export class Session {
   private route?: Route;
   private routeGeneration = 0;
   private savedAnchor?: Anchor;
+  private savedAt?: number;
+  private checkedAt?: number;
+  private restored?: Snapshot;
   private origin?: Position;
   private history: {route: Route; position: Position}[] = [];
   private playback = new NotePlayback();
@@ -161,7 +168,10 @@ export class Session {
     window.addEventListener('pagehide', this.flush);
     const cached = await this.store.read('reading', emptySnapshot);
     if (!this.live) return;
+    if (cached.events.length) this.restored = cached;
     this.started = cached.since;
+    this.checkedAt = cached.checkedAt;
+    if (cached.events.length) this.savedAt = cached.checkedAt ?? 0;
     this.savedAnchor = cached.anchor;
     this.visible = new Set(cached.visible);
     if (cached.events.length)
@@ -190,12 +200,16 @@ export class Session {
       await this.store.read<string[]>('private-saves', []),
     );
     if (!this.live) return;
-    await this.refresh();
-    if (!this.live) return;
     const resume = thread ?? cached.route;
-    if (resume && !this.route) void this.open(resume);
     stream.parentElement!.addEventListener('scroll', this.track, { passive: true, capture: true });
     window.addEventListener('online', this.reconnect);
+    if (this.routeGeneration === 0 && !this.route && resume?.page === 'thread' && resume.id && this.source.events.get(resume.id)?.kind === 1) {
+      const position = !thread && cached.threadAnchor ? {scroll: 0, anchor: cached.threadAnchor} : undefined;
+      void this.open(resume, false, position);
+    }
+    await this.refresh();
+    // Never reopen a detail the reader already left during the outstanding request.
+    if (this.live && resume && !this.route && this.routeGeneration === 0) void this.open(resume);
   }
   private reconnect = () => {
     void this.refresh();
@@ -220,7 +234,17 @@ export class Session {
       this.savedAnchor = readingAnchor(stream) ?? this.savedAnchor;
   }
   private persist() {
-    if (!this.live || !this.loaded) return;
+    if (!this.live) return;
+    const inThread = this.route?.page === 'thread';
+    const previous = this.restored?.route?.id === this.route?.id ? this.restored?.threadAnchor : undefined;
+    const threadAnchor = inThread ? readingAnchor(content) ?? previous : undefined;
+    if (!this.loaded) {
+      if (this.restored && this.routeGeneration) {
+        // A slow/offline refresh must not undo Back or overwrite the last valid feed.
+        void this.store.write('reading', {...this.restored, anchor: this.savedAnchor, route: this.route, threadAnchor});
+      }
+      return;
+    }
     const rows = this.rows(),
       index = Math.max(
         0,
@@ -229,17 +253,24 @@ export class Session {
     const ids = new Set(
       rows.slice(Math.max(0, index - 12), index + 30).map((r) => r.note.id),
     );
+    if (this.route?.page === 'thread' && this.route.id && this.source.events.has(this.route.id)) ids.add(this.route.id);
+    if (threadAnchor && this.source.events.has(threadAnchor.id)) ids.add(threadAnchor.id);
     const parents = new Set(
       [...ids].map((id) => references(this.source.events.get(id)!).parent),
     );
     const events: NostrEvent[] = [];
     let size = 0;
-    for (const e of this.source.events.values()) {
+    const priority = new Set([this.route?.id, threadAnchor?.id, this.savedAnchor?.id]);
+    const preferred = [...priority].flatMap(id => id && this.source.events.has(id) ? [this.source.events.get(id)!] : []);
+    const seen = new Set<string>();
+    for (const e of [...preferred, ...this.source.events.values()]) {
+      if (seen.has(e.id)) continue;
       if (!ids.has(e.id) && !ids.has(tag(e, 'e')) && !parents.has(e.id))
         continue;
       const bytes = JSON.stringify(e).length;
       if (size + bytes > 36000) continue;
       size += bytes;
+      seen.add(e.id);
       events.push(e);
     }
     void this.store.write('reading', {
@@ -249,6 +280,8 @@ export class Session {
       since: this.started,
       anchor: this.savedAnchor,
       route: this.route,
+      threadAnchor,
+      checkedAt: this.checkedAt,
     });
   }
   private rows() {
@@ -322,6 +355,11 @@ export class Session {
       this.previousFollows = new Set(follows);
       if (initial) this.started = from;
       this.loaded = true;
+      this.restored = undefined;
+      if (!this.partial) {
+        this.savedAt = undefined;
+        this.checkedAt = Math.floor(Date.now() / 1000);
+      }
       this.renderFeed();
       restore(stream, this.savedAnchor);
       this.persist();
@@ -417,6 +455,7 @@ export class Session {
     // Keep the actual reading nodes when the only change is an arrival above the passage.
     const projection = JSON.stringify([
       failed,
+      this.savedAt,
       this.partial,
       this.follows.size,
       !!this.historyUntil,
@@ -430,6 +469,8 @@ export class Session {
     if (this.paintedFeed === projection) return;
     this.paintedFeed = projection;
     const fragment = document.createDocumentFragment();
+    if (this.savedAt !== undefined)
+      fragment.append(el('p', 'muted', this.savedAt ? 'Saved notes · checked ' + age(this.savedAt) : 'Saved notes'));
     if (this.partial || failed)
       fragment.append(
         state(
@@ -490,7 +531,7 @@ export class Session {
             ' reposted',
         ),
       );
-    const header = btn('', () => void this.open({page: 'profile', id: note.pubkey}), 'byline'),
+    const header = btn('', () => void this.openAuthor(note.pubkey), 'byline'),
       pic = el('span', 'portrait', name.slice(0, 1)),
       identityBox = el('div');
     const photo = this.source.people.get(note.pubkey)?.picture;
@@ -499,7 +540,7 @@ export class Session {
       image.hidden = true;
       image.alt = '';
       pic.replaceChildren(image);
-      void this.source.paint(photo, image).then(() => {
+      void this.source.paint(photo, image, pic).then(() => {
         if (image.hidden) pic.textContent = name.slice(0, 1);
       });
     }
@@ -525,7 +566,7 @@ export class Session {
       zoom.setAttribute('aria-label', 'View image from ' + name);
       zoom.append(img);
       art.append(zoom);
-      void this.source.paint(attachment.url, img).then(() => {
+      void this.source.paint(attachment.url, img, zoom).then(() => {
         if (!img.hidden && zoom.firstChild?.nodeType === Node.TEXT_NODE) zoom.firstChild.remove();
       });
     } else if (playable && attachment.kind !== 'image') {
@@ -611,6 +652,21 @@ export class Session {
       btn('Cancel', () => picker.close()),
     );
     if (!picker.open) picker.showModal();
+  }
+  private async openAuthor(pubkey: string) {
+    if (!hexKey(pubkey)) return;
+    const turn = this.routeGeneration;
+    await this.action('profile', async () => {
+      if (runtimeHasDomain('intent')) {
+        try {
+          const result = await intent.open('napplet:profile/open', {payload: {pubkey}});
+          if (result.ok) return;
+        } catch {
+          // The author's notes are still available in this view.
+        }
+      }
+      if (this.live && turn === this.routeGeneration) await this.open({page: 'profile', id: pubkey});
+    });
   }
   private async action(key: string, run: () => Promise<void>) {
     if (this.busy.has(key) || !this.live) return;
@@ -841,8 +897,7 @@ export class Session {
         );
         return;
       }
-      await this.source.profiles([note.pubkey]);
-      if (!active()) return;
+      const author = this.source.profiles([note.pubkey]);
       content.replaceChildren();
       const { parent, root } = references(note);
       if (parent) {
@@ -850,9 +905,17 @@ export class Session {
           void this.open({ page: 'thread', id });
         }));
       }
-      content.append(
-        this.card({ note, at: note.created_at, reposts: [] }, true),
-      );
+      const rootCard = this.card({ note, at: note.created_at, reposts: [] }, true);
+      content.append(rootCard);
+      void author.then(() => {
+        if (!active()) return;
+        const name = this.source.name(note.pubkey);
+        rootCard.setAttribute('aria-label', 'Note by ' + name);
+        rootCard.querySelector('strong')!.textContent = name;
+        rootCard.querySelector('.byline')!.setAttribute('aria-label', 'View profile of ' + name);
+        const label = content.querySelector('label[for="draft"]');
+        if (label) label.textContent = 'Replying to ' + name;
+      }).catch(() => { /* Keep the readable note and public key. */ });
       if (this.account) await this.editor(note, active, focusDraft);
       if (!active()) return;
       const replies = el('div');

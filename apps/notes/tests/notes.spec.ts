@@ -42,8 +42,73 @@ test('single file with exact capability declarations and digest', () => {
       .map((t) => t[1])
       .sort(),
   ).toEqual(['identity', 'outbox', 'storage']);
+  expect(manifest.tags).toContainEqual(['O', 'intent']);
+  expect(manifest.tags).toContainEqual(['z', 'note']);
+  expect(manifest.tags).toContainEqual(['i', 'napplet:note/open', 'target']);
   expect(html).not.toMatch(/<script[^>]*\ssrc=|<link[^>]*rel="stylesheet"/);
 });
+test('author handoff requests only the public key and falls back after refusal', async ({ page }) => {
+  await open(page, `
+    napplet.intent = {
+      onDelivery: () => ({ close() {} }),
+      open: async (...args) => { window.profileRequest = args; return {ok: !window.refuseProfile}; }
+    };
+  `);
+  const byline = page.locator('#stream').getByRole('button', {name: 'View profile of Lee Park'});
+  await byline.click();
+  await expect.poll(() => run(page, 'window.profileRequest')).toEqual([
+    'napplet:profile/open',
+    {payload: {pubkey: await run(page, 'notesDemo.lee')}},
+  ]);
+  await expect(page.locator('#detail')).toBeHidden();
+  await run(page, 'window.refuseProfile = true');
+  await byline.click();
+  await expect(page.locator('#content .profile-key')).toHaveText(await run(page, 'notesDemo.lee'));
+  await page.locator('#back').click();
+  await expect(byline).toBeFocused();
+});
+
+test('cold and warm note deliveries open the exact reply with thread context', async ({ page }) => {
+  await open(page, `
+    const pauseIdentity = napplet.identity.getPublicKey;
+    napplet.identity.getPublicKey = () => new Promise(resolve => {
+      window.finishIdentity = async () => resolve(await pauseIdentity());
+    });
+    const root = notesDemo.original;
+    const parent = notesDemo.emit(notesDemo.maya, 1, 'Earlier question', [['e',root.id,'','root']]);
+    const selected = notesDemo.emit(notesDemo.lee, 1, 'The exact selected answer', [
+      ['e',root.id,'','root'], ['e',parent.id,'','reply']
+    ]);
+    const sibling = notesDemo.emit(notesDemo.jules, 1, 'A different answer', [
+      ['e',root.id,'','root'], ['e',parent.id,'','reply']
+    ]);
+    window.deliver = (payload, convention = 'napplet:note/open') => receive({convention, payload});
+    let receive;
+    napplet.intent = { onDelivery: fn => {
+      receive = fn;
+      deliver({target:{type:'event',id:selected.id}});
+      return {close() {}};
+    }};
+    window.sibling = sibling.id;
+  `);
+  await expect(page.locator('#detail')).toBeHidden();
+  await run(page, 'finishIdentity()');
+  const selected = page.locator('#content > article .body');
+  await expect(selected).toHaveText('The exact selected answer');
+  await expect(page.getByRole('button', {name: /Replying to .*Earlier question/})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'View thread root'})).toBeVisible();
+  await run(page, `
+    deliver({target:{type:'profile',id:window.sibling}});
+    deliver({target:{type:'event',id:'bad'}});
+    deliver({target:{type:'event',id:window.sibling}},'napplet:note/edit');
+  `);
+  await expect(selected).toHaveText('The exact selected answer');
+  await run(page, "deliver({target:{type:'event',id:window.sibling}})");
+  await expect(selected).toHaveText('A different answer');
+  await page.locator('#back').click();
+  await expect(selected).toHaveText('The exact selected answer');
+});
+
 test('grouped repost, follow-filtered replies and oldest new note', async ({
   page,
 }) => {
@@ -1015,4 +1080,40 @@ test('a reposted reply labels an unresolved parent without attributing it to a t
   await expect(row.locator('strong')).toHaveText('Lee Park');
   await expect(row.getByText('Reply', {exact:true})).toBeVisible();
   await expect(row).not.toContainText('Jules Chan');
+});
+
+test('a saved thread appears before follows and profiles, and Back survives their late completion', async ({page}) => {
+  await open(page);
+  await page.locator('#stream .body').filter({hasText:'First light'}).click();
+  await expect(page.locator('#content textarea')).toBeVisible();
+  await expect.poll(()=>run(page,"JSON.parse(notesDemo.memory.get(notesDemo.owner+'/reading')||'{}').route?.page")).toBe('thread');
+  const store = await run(page,'[...notesDemo.memory]');
+  await page.unroute('https://notes.test/');
+  await open(page, 'for (const [k,v] of '+JSON.stringify(store)+') notesDemo.memory.set(k,v);'+
+    'napplet.identity.getFollows=()=>new Promise(resolve=>window.resumeFollows=()=>resolve([notesDemo.maya,notesDemo.jules]));'+
+    'const read=napplet.outbox.query; napplet.outbox.query=(filters,...args)=>filters[0].kinds?.includes(0)?'+
+    'new Promise(resolve=>window.resumeName=()=>{napplet.outbox.query=read;resolve(read(filters,...args))}):read(filters,...args);');
+  await expect(page.locator('#content .body').first()).toContainText('First light');
+  await page.locator('#back').click();
+  await expect(page.getByText(/Saved notes · checked/)).toBeVisible();
+  await expect.poll(()=>run(page,"JSON.parse(notesDemo.memory.get(notesDemo.owner+'/reading')).route")).toBeUndefined();
+  await run(page,'resumeName();resumeFollows()');
+  await expect(page.getByText(/Saved notes · checked/)).toHaveCount(0);
+  await expect(page.locator('#detail')).toBeHidden();
+});
+
+test('offscreen photos wait for the reader and downloaded rows reuse one Resource read', async ({page}) => {
+  await open(page, `window.pictures = [];
+    napplet.resource.bytes = async url => { pictures.push(url); return new Blob(['fixture'],{type:'image/jpeg'}); };
+    for (let i=0;i<18;i++) notesDemo.emit(notesDemo.maya,1,'Picture '+i+' https://sample.invalid/'+i+'.jpg',[],Math.floor(Date.now()/1000)-i);
+  `);
+  const last = page.locator('#stream article').filter({hasText:'Picture 17'});
+  await expect(last).toHaveCount(1);
+  await expect.poll(()=>run(page,'pictures.length')).toBeGreaterThan(0);
+  expect(await run(page,'pictures.includes("https://sample.invalid/17.jpg")')).toBe(false);
+  await last.scrollIntoViewIfNeeded();
+  await expect.poll(()=>run(page,'pictures.filter(url=>url.endsWith("/17.jpg")).length')).toBe(1);
+  await last.locator('button.image-link').click();
+  await expect(page.locator('#content .full-image')).toHaveCount(1);
+  expect(await run(page,'pictures.filter(url=>url.endsWith("/17.jpg")).length')).toBe(1);
 });
