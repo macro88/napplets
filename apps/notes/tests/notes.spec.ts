@@ -1117,3 +1117,83 @@ test('offscreen photos wait for the reader and downloaded rows reuse one Resourc
   await expect(page.locator('#content .full-image')).toHaveCount(1);
   expect(await run(page,'pictures.filter(url=>url.endsWith("/17.jpg")).length')).toBe(1);
 });
+
+test('24 follows use batched author routes and show notes before profiles finish', async ({page}) => {
+  await open(page, `
+    const keys = Array.from({length:24}, (_, i) => (500+i).toString(16).padStart(64,'0'));
+    napplet.identity.getFollows = async () => keys;
+    notesDemo.emit(keys[0],1,'Visible immediately');
+    notesDemo.emit(keys[0],0,JSON.stringify({name:'Harper'}));
+    const query = napplet.outbox.query;
+    napplet.outbox.query = async (filters, options) => {
+      if (filters.length <= 4 && options.authors.length > 4) return {events:[],error:'policy denied'};
+      if (filters[0].kinds.includes(0)) await new Promise(resolve => window.finishProfiles=resolve);
+      else window.feedFilters=filters.map(f=>f.limit);
+      return query(filters, options);
+    };
+    napplet.outbox.subscribe=()=>{throw Error('subscription unavailable')};
+  `);
+  await expect(page.getByText('Visible immediately')).toBeVisible();
+  expect(await run(page,'window.feedFilters')).toEqual([32,32,32,32,32]);
+  await run(page,'finishProfiles()');
+  await expect(page.getByRole('button',{name:'View profile of Harper'})).toBeVisible();
+});
+
+test('Retry after a failed first read still requests existing posts', async ({page}) => {
+  await open(page, `
+    const query=napplet.outbox.query;
+    let first=true;
+    napplet.outbox.query=async (f,o)=>{
+      if(first){first=false;return {events:[],error:'relay timeout'}}
+      return query(f,o)
+    };
+  `);
+  await page.getByRole('button',{name:'Retry'}).click();
+  await expect(page.getByText(/First light on the ridge/)).toBeVisible();
+});
+
+test('pack members and actions appear before metadata, then show names and avatars in place', async ({page}) => {
+  await open(page, `
+    notesDemo.change(notesDemo.second);
+    const query=napplet.outbox.query;
+    napplet.outbox.query=async (filters, options)=>{
+      if(filters.some(f=>f.kinds.includes(0)&&f.authors.includes(notesDemo.lee)))
+        await new Promise(resolve=>window.showNames=resolve);
+      return query(filters,options);
+    };
+    napplet.resource.bytes=async () => new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='),c=>c.charCodeAt(0))],{type:'image/png'});
+  `);
+  await page.getByRole('button',{name:'Find people'}).click();
+  await page.getByRole('button',{name:/Photography/}).click();
+  await expect(page.locator('.person')).toHaveCount(2);
+  const follow = page.locator('.person').last().getByRole('button',{name:'Follow',exact:true});
+  await follow.focus();
+  await run(page,'showNames()');
+  const lee=page.locator('.person-name').filter({hasText:'Lee Park'});
+  await expect(lee.locator('img')).toBeVisible();
+  await expect(follow).toBeFocused();
+});
+
+test('a busy follow group cannot skip posts in a quieter group or across Load older', async ({page}) => {
+  await open(page, `
+    const authors=Array.from({length:6},(_,i)=>(700+i).toString(16).padStart(64,'0'));
+    napplet.identity.getFollows=async()=>authors;
+    for(let i=0;i<40;i++)notesDemo.emit(authors[0],1,'Busy post '+i,[],1700000000-i);
+    notesDemo.emit(authors[1],1,'Older quiet author',[],1699999900);
+  `);
+  await expect(page.getByText('Busy post 31',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Load older notes'}).click();
+  await expect(page.getByText('Busy post 32',{exact:true})).toBeVisible();
+  await expect(page.getByText('Older quiet author')).toBeVisible();
+});
+
+test('a rejected author plan can still read posts and profiles from connected relays', async ({page}) => {
+  await open(page, `
+    const query=napplet.outbox.query;
+    napplet.relay={query:async filters=>(await query(filters)).events};
+    napplet.outbox.query=(filters,opts)=>filters[0].authors
+      ? Promise.resolve({error:'policy denied', events:[]}) : query(filters,opts);
+  `);
+  await expect(page.getByRole('button',{name:'View profile of Lee Park'})).toBeVisible();
+  await expect(page.getByText('Some relays did not return all notes.')).toBeVisible();
+});
