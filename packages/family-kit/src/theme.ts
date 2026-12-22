@@ -1,7 +1,7 @@
 /** Gamma-encoded sRGB channels in the range 0–255. */
 export type RGB = readonly [number, number, number];
 export type FamilyTheme = {
-  colors: { background: string; text: string; primary: string };
+  colors: { background?: string; text?: string; primary?: string };
 };
 
 function linear(channel: number): number {
@@ -47,6 +47,21 @@ export function applyTheme(theme: FamilyTheme, root = document.documentElement):
     const value = theme.colors?.[key];
     if (typeof value !== "string" || !CSS.supports("color", value)) continue;
     root.style.setProperty(token, value);
+    if (key === "background") {
+      // A shell can supply just a background. Use matching family defaults
+      // for the other tokens even when the device appearance is opposite.
+      const rgb = resolveAccent(root, getComputedStyle(root).backgroundColor);
+      if (rgb) {
+        const light = relativeLuminance(rgb) > 0.179;
+        root.classList.toggle("appearance-light", light);
+        root.classList.toggle("appearance-dark", !light);
+      }
+      if (!theme.colors.text) root.style.removeProperty("--ink");
+      if (!theme.colors.primary) {
+        root.style.removeProperty("--accent");
+        root.style.removeProperty("--on-accent");
+      }
+    }
     if (key === "primary") {
       const rgb = resolveAccent(root, value);
       if (rgb) root.style.setProperty("--on-accent", onAccentFor(rgb));

@@ -262,11 +262,15 @@ async function boot() {
     if (started) void profile();
   });
   if (api.theme) {
+    let changed = false;
     void api.theme
       .get()
-      .then(applyTheme)
+      .then(theme => { if (!changed) applyTheme(theme); })
       .catch(() => {});
-    api.theme.onChanged?.(applyTheme);
+    api.theme.onChanged?.(theme => {
+      changed = true;
+      applyTheme(theme);
+    });
   }
   const initial = await api.identity.getPublicKey().catch(() => "");
   if (!identityChange) active = keyPattern.test(initial) ? initial : "";

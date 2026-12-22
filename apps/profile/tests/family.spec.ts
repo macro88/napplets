@@ -156,3 +156,18 @@ test("website and Zaps targets extend to 48px without covering adjacent actions"
     }
   }
 });
+
+test("a newer partial shell theme takes precedence over the device and initial read", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page, `
+    napplet.theme = {
+      get: async () => ({colors:{background:"#ffffff", text:"#000000", primary:"#aa4708"}}),
+      onChanged(fn) {
+        fn({colors:{background:"#ffffff", text:"#151515", primary:"#aa4708"}});
+        fn({colors:{background:"#101010"}});
+      }
+    };`);
+  await expect(page.locator("html")).toHaveCSS("background-color", "rgb(16, 16, 16)");
+  await expect(page.locator("html")).toHaveCSS("color", "rgb(247, 239, 230)");
+  await expect(page.getByRole("button", { name: "Edit profile" })).toHaveCSS("background-color", "rgb(245, 160, 75)");
+});

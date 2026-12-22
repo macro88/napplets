@@ -14,7 +14,7 @@ import "./style.css";
 import { applyTheme } from "@napplets/family-kit/theme";
 ```
 
-Pass the initial theme and each theme update to `applyTheme(theme)`. The optional second argument is the root element. The helper maps the shell's background, text and primary colours and picks a readable foreground for the primary action. Without the theme capability the CSS follows the system appearance. Keep app-specific layout and behaviour in the app. A part joins the kit when two napplets use it.
+Pass the initial theme and each theme update to `applyTheme(theme)`. The optional second argument is the root element. The helper maps the shell's background, text and primary colours and picks a readable foreground for the primary action. A background-only theme selects the matching light or dark appearance for the other tokens. Use `--positive` only for a status indicator with a visible text label. Without the theme capability the CSS follows the system appearance. Keep app-specific layout and behaviour in the app. A part joins the kit when two napplets use it.
 
 ## Palette
 
