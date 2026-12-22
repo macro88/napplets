@@ -11,11 +11,13 @@
   color-scheme: light dark;
 }
 :root,
+:root.appearance-dark,
 .appearance-dark {
   --bg: #211e1d;
   --ink: #f7efe6;
   --accent: #f5a04b;
   --on-accent: #121c18;
+  --positive: #8fdea0;
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -23,6 +25,7 @@
     --ink: #252c29;
     --accent: #aa4708;
     --on-accent: #fffdf6;
+    --positive: #287849;
   }
 }
 .appearance-light {
@@ -30,6 +33,7 @@
   --ink: #252c29;
   --accent: #aa4708;
   --on-accent: #fffdf6;
+  --positive: #287849;
   color-scheme: light;
 }
 .appearance-dark {

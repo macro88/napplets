@@ -16,6 +16,7 @@ Where the pinned [upstream UI skill](../../../studio/upstream/napplet-web/skills
 | Ink `--ink` | `#f7efe6` | `#252c29` | Text and icons |
 | Accent `--accent` | `#f5a04b` | `#aa4708` | Actions, links, focus, selection, what is playing |
 | On-accent `--on-accent` | `#121c18` | `#fffdf6` | Text on an accent fill. With a shell theme, black or white by luminance |
+| Positive `--positive` | `#8fdea0` | `#287849` | Reachability indicator alongside a text label |
 | Muted `--muted` | 70% ink | 70% ink | Secondary text and metadata |
 | Line `--line` | 25% ink | 25% ink | Hairlines and decorative button outlines |
 | Field line `--field-line` | 60% ink | 60% ink | Text-field borders |

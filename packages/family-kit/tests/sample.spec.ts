@@ -46,3 +46,20 @@ test("the probe catches extra visible primary actions and leaves the DOM intact"
   await page.addStyleTag({ content: "[hidden] { display: none !important }" });
   expect(await section.evaluate(accentFills)).toEqual(["Play newest"]);
 });
+
+test("the shell can request the opposite appearance to the device", async ({ page }) => {
+  await page.goto(url);
+  for (const mode of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: mode === "dark" ? "light" : "dark" });
+    const tokens = await page.locator("html").evaluate((root, mode) => {
+      root.className = "appearance-" + mode;
+      const style = getComputedStyle(root);
+      return Object.fromEntries(["bg", "ink", "accent", "on-accent"].map(name =>
+        [name, style.getPropertyValue("--" + name).trim()]));
+    }, mode);
+    expect(tokens).toEqual(appearances[mode]);
+    const positive = await page.locator("html").evaluate(root =>
+      getComputedStyle(root).getPropertyValue("--positive").trim());
+    expect(positive).toBe(mode === "dark" ? "#8fdea0" : "#287849");
+  }
+});
