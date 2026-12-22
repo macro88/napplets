@@ -1,14 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import sample from "../../../gallery/profile-sample.json" with { type: "json" };
 import trace from "./model-traces.json" with { type: "json" };
-import { installProfileHost } from "../../../gallery/profile-host.js";
+import { html, open } from "./support.ts";
 
-const html = readFileSync(
-  new URL("../dist/index.html", import.meta.url),
-  "utf8",
-);
 const manifest = JSON.parse(
   readFileSync(
     new URL("../dist/.nip5a-manifest.json", import.meta.url),
@@ -35,25 +31,6 @@ test("unsigned manifest pins these exact single-file bytes", () => {
     /<script[^>]* src=|<link[^>]*rel="stylesheet"|hypergolic/i,
   );
 });
-async function open(page: Page, setup = "") {
-  const script =
-    "(" +
-    installProfileHost.toString() +
-    ")(" +
-    JSON.stringify(sample).replaceAll("<", "\\u003c") +
-    ");" +
-    setup;
-  await page.route("https://profile.test/", (r) =>
-    r.fulfill({
-      contentType: "text/html",
-      body: html.replace(
-        "<head>",
-        () => "<head><script>" + script + "</script>",
-      ),
-    }),
-  );
-  await page.goto("https://profile.test/");
-}
 test("owner, intent visitor, activity tabs, receipts and follow", async ({
   page,
 }) => {

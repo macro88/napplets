@@ -16,6 +16,8 @@ Acceptance example: load the same artifact in a reference shell that exposes onl
 
 Matt prefers the information hierarchy in the supplied Primal mobile profile and edit screens. The Amethyst mobile and nostrich.org desktop screenshots are additional references.
 
+Profile sets the visual reference for the [shared family kit](../../packages/family-kit/README.md). Its move to the kit preserves the original layout, with three approved changes. Edit profile, Manage relays and Share profile use sans-serif headings. The selected Zaps filter uses a raised surface with an accent label, leaving the filled accent for the primary action. Stronger field borders make editable areas easier to identify.
+
 ## Working design details
 
 - Give the profile a share action with a copyable public identifier and QR code.
