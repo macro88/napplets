@@ -2,6 +2,7 @@ import {
   identity,
   intent,
   outbox,
+  relay,
   common,
   lists,
   type NostrEvent,
@@ -295,6 +296,7 @@ export class Session {
       if (!this.live) return;
       this.follows = new Set(follows);
       const initial = !this.started;
+      const retryHistory = this.partial || !this.visible.size;
       const from = this.started || Math.floor(Date.now() / 1000);
       if (!this.loaded && this.source.events.size) {
         this.renderFeed();
@@ -309,37 +311,47 @@ export class Session {
       for (const authors of groups) {
         const backfill = initial || added.has(authors[0]!);
         const filter = { authors, kinds: [1, 6], limit: 80 };
-        const sub = outbox.subscribe([{ ...filter, since: from }], { authors });
-        this.subs.push(sub);
-        sub.on('event', row => {
-          this.enqueue(this.source.observe(row));
-        });
-        sub.on('closed', () => {
-          if (this.live && !this.loading) {
-            this.partial = true;
-            this.renderFeed();
+        const liveFilter = { ...filter, since: from, limit: 32 };
+        try {
+          const receive = (row: Parameters<Sources['observe']>[0]) => this.enqueue(this.source.observe(row));
+          if (authors.length > 4 && runtimeHasDomain('relay')) {
+            this.subs.push(relay.subscribe([liveFilter], receive, () => {}));
+          } else {
+            const sub = outbox.subscribe([liveFilter], { authors });
+            this.subs.push(sub);
+            sub.on('event', receive);
+            sub.on('closed', () => {
+              if (this.live && !this.loading) {
+                this.partial = true;
+                this.renderFeed();
+              }
+            });
           }
-        });
+        } catch {
+          // Live updates are optional. Keep the historical read available.
+          this.partial = true;
+        }
         let until: number | undefined;
         // Reopening can span several relay pages. Include the boundary second on the next request.
         while (this.live) {
-          const page = await this.source.query(
-            [
-              {
-                ...filter,
-                ...(until !== undefined ? { until } : {}),
-                ...(backfill ? {} : { since: from }),
-              },
-            ],
-            authors,
-          );
+          const page = await this.source.authorPage(authors, {
+            kinds: filter.kinds, limit: filter.limit,
+            ...(until !== undefined ? { until } : {}),
+            ...(backfill || retryHistory ? {} : { since: from }),
+          });
           if (!this.live) return;
-          await this.source.ingest(page.rows);
           this.partial ||= page.partial;
+          await this.source.ingest(page.rows, () => {
+            if (!initial || !page.rows.length) return;
+            const rows = this.rows();
+            for (const row of rows) this.visible.add(row.note.id);
+            if (rows.length) this.renderFeed();
+          });
+          if (!this.live) return;
           if (!page.rows.length) break;
           const oldest = Math.min(...page.rows.map((e) => e.created_at));
           this.historyUntil = Math.min(this.historyUntil ?? Infinity, oldest);
-          if (backfill || page.rows.length < filter.limit || oldest <= from)
+          if (backfill || !page.more || oldest <= from)
             break;
           if (oldest === until) {
             this.partial = true;
@@ -350,7 +362,7 @@ export class Session {
       }
       if (!this.live) return;
       for (const row of this.rows()) {
-        if (initial || added.has(row.note.pubkey) || row.reposts.some(k => added.has(k))) this.visible.add(row.note.id);
+        if (initial || (retryHistory && row.at <= from) || added.has(row.note.pubkey) || row.reposts.some(k => added.has(k))) this.visible.add(row.note.id);
       }
       this.previousFollows = new Set(follows);
       if (initial) this.started = from;
@@ -389,10 +401,8 @@ export class Session {
     const before = this.historyUntil;
     try {
       for (const authors of batches([...this.follows], 32)) {
-        const page = await this.source.query(
-          [{ authors, kinds: [1, 6], until: before - 1, limit: 64 }],
-          authors,
-        );
+        const page = await this.source.authorPage(authors, { kinds: [1, 6], until: before - 1, limit: 64 });
+        this.partial ||= page.partial;
         if (!this.live) return;
         await this.source.ingest(page.rows);
         for (const r of this.rows())
@@ -471,7 +481,7 @@ export class Session {
     const fragment = document.createDocumentFragment();
     if (this.savedAt !== undefined)
       fragment.append(el('p', 'muted', this.savedAt ? 'Saved notes · checked ' + age(this.savedAt) : 'Saved notes'));
-    if (this.partial || failed)
+    if ((this.partial || failed) && !items.length)
       fragment.append(
         state(
           'Some notes could not be loaded.',
@@ -488,6 +498,8 @@ export class Session {
     else if (!items.length && !this.partial)
       fragment.append(state('No notes here yet.'));
     for (const r of items) fragment.append(this.card(r));
+    if (items.length && (this.partial || failed))
+      fragment.append(state('Some relays did not return all notes.', btn('Retry', () => void this.refresh())));
     if (this.historyUntil && items.length)
       fragment.append(btn('Load older notes', () => void this.older(), 'pack'));
     if (this.follows.size) fragment.append(btn('Find people', () => void this.open({page: 'people'}), 'pack'));
@@ -532,18 +544,8 @@ export class Session {
         ),
       );
     const header = btn('', () => void this.openAuthor(note.pubkey), 'byline'),
-      pic = el('span', 'portrait', name.slice(0, 1)),
+      pic = this.source.portrait(note.pubkey),
       identityBox = el('div');
-    const photo = this.source.people.get(note.pubkey)?.picture;
-    if (photo && runtimeHasDomain('resource')) {
-      const image = el('img');
-      image.hidden = true;
-      image.alt = '';
-      pic.replaceChildren(image);
-      void this.source.paint(photo, image, pic).then(() => {
-        if (image.hidden) pic.textContent = name.slice(0, 1);
-      });
-    }
     identityBox.append(
       el('strong', '', name),
       el('small', '', age(note.created_at)),
@@ -1133,8 +1135,7 @@ export class Session {
       return;
     }
     const keys = members(e);
-    await this.source.profiles(keys);
-    if (!active()) return;
+    const profiles = new Map<string, HTMLButtonElement>();
     let following = new Set(this.follows);
     let working = false, showProgress = false, interrupted = false;
     const progress = el('p', 'packs-title');
@@ -1207,15 +1208,25 @@ export class Session {
     });
     content.replaceChildren(el('h3', 'packs-title', packTitle(e)),
       el('p', 'packs-title', 'Curated by ' + this.source.name(e.pubkey)), all, progress);
+    const showPerson = (key: string) => {
+      const profile = profiles.get(key);
+      if (!profile) return;
+      profile.replaceChildren(this.source.portrait(key), el('span', '', this.source.name(key)));
+    };
     for (const key of keys) {
       const line = el('div', 'person');
-      const profile = btn(this.source.name(key), () => void this.open({page:'profile', id:key}), 'person-name');
+      const profile = btn('', () => void this.open({page:'profile', id:key}), 'person-name');
       const action = btn('', () => void change([key], following.has(key)));
       memberActions.set(key, action);
       line.append(profile, action);
       content.append(line);
+      profiles.set(key, profile);
+      showPerson(key);
     }
     paint();
+    void this.source.profiles(keys, authors => {
+      if (active()) authors.forEach(showPerson);
+    }, active);
   }
   stop() {
     this.playback.close();
