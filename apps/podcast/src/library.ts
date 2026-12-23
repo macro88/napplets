@@ -8,7 +8,11 @@ export interface Moment {
 type SavedEpisode = Pick<Episode, "id" | "audio" | "title" | "showId" | "show" | "published">;
 export type DownloadReview = {revision: string; mode: "save" | "wifi"; items: SavedEpisode[]; completed: number};
 export interface Library {
-  version: 1;
+  version: 2;
+  finished: string[];
+  starters?: { createdAt: number; ids: string[] };
+  seenNewAt?: number;
+  homeTab?: "shared" | "new" | "explore";
   episodes: Record<string, Episode>;
   followed: Record<string, string>;
   imported?: Record<string, string[]>;
@@ -84,7 +88,8 @@ function validDownloadReview(review: DownloadReview) {
       typeof ep.show === "string" && Number.isFinite(ep.published));
 }
 export const initial = (): Library => ({
-  version: 1,
+  version: 2,
+  finished: [],
   episodes: {},
   followed: {},
   queue: [],
@@ -118,6 +123,88 @@ export function lineUp(lib: Library, ep: Episode, first = false) {
   if (first) lib.queue.unshift(ep.id);
   else lib.queue.push(ep.id);
 }
+export const HISTORY_LIMIT = 1000;
+export function markFinished(lib: Library, id: string): void {
+  lib.finished = [id, ...lib.finished.filter(item => item !== id)].slice(0, HISTORY_LIMIT);
+}
+export function isFinished(lib: Library, id: string): boolean {
+  return lib.finished.includes(id);
+}
+export function isStarted(lib: Library, id: string): boolean {
+  return Object.hasOwn(lib.positions, id) || isFinished(lib, id);
+}
+export function isFirstVisit(lib: Library): boolean {
+  return !lib.current && !lib.returning && !lib.queue.length && !lib.bookmarks.length &&
+    !lib.finished.length && !Object.keys(lib.followed).length && !Object.keys(lib.positions).length;
+}
+
+export function migrate(raw: unknown): Library {
+  // Preserve the original storage key and upgrade on the next successful save.
+  const data = { ...raw as Library };
+  if (raw && typeof raw === "object" && "version" in raw && raw.version === 1) {
+    data.version = 2;
+    data.finished = [];
+  }
+  if (
+    data.version !== 2 ||
+    !Array.isArray(data.finished) ||
+    data.finished.some(id => typeof id !== "string") ||
+    (data.seenNewAt !== undefined && (!Number.isSafeInteger(data.seenNewAt) || data.seenNewAt < 0)) ||
+    (data.homeTab !== undefined && !["shared", "new", "explore"].includes(data.homeTab)) ||
+    !data.episodes ||
+    (data.starters !== undefined && (!data.starters ||
+      !Number.isSafeInteger(data.starters.createdAt) || data.starters.createdAt < 0 ||
+      !Array.isArray(data.starters.ids) ||
+      data.starters.ids.some(id => typeof id !== "string" || !Object.hasOwn(data.episodes, id)))) ||
+    !Array.isArray(data.queue) ||
+    !data.positions ||
+    !Array.isArray(data.bookmarks) ||
+    !data.followed ||
+    (data.previousCopies !== undefined && (!Array.isArray(data.previousCopies) ||
+      data.previousCopies.some(item => !item || typeof item.audio !== "string" ||
+        typeof item.title !== "string" || typeof item.show !== "string"))) ||
+    [data.offline, data.pendingDownloads, data.pendingWifi].some(ids => ids !== undefined &&
+      (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !data.episodes[id]))) ||
+    (data.rates !== undefined && (!data.rates || typeof data.rates !== "object" ||
+      Object.values(data.rates).some(rate => ![1,1.25,1.5,2].includes(rate)))) ||
+    Object.entries(data.imported ?? {}).some(
+      ([showId, ids]) =>
+        !showId.startsWith("import:") ||
+        !data.followed[showId] ||
+        !Array.isArray(ids) ||
+        ids.some((id) => data.episodes[id]?.showId !== showId),
+    ) ||
+    Object.entries(data.episodes).some(
+      ([id, ep]) =>
+        !ep ||
+        ep.id !== id ||
+        typeof ep.title !== "string" ||
+        typeof ep.show !== "string" ||
+        typeof ep.audio !== "string" ||
+        (ep.duration !== undefined && !Number.isFinite(ep.duration)),
+    ) ||
+    Object.values(data.positions).some(
+      (position) => !Number.isFinite(position) || position < 0,
+    ) ||
+    data.bookmarks.some(
+      (moment) =>
+        !moment || !Number.isFinite(moment.time) || moment.time < 0,
+    )
+  )
+    throw Error(
+      "This saved library could not be opened. Your saved copy has been preserved.",
+    );
+  if (data.downloadReview && !validDownloadReview(data.downloadReview)) delete data.downloadReview;
+  const plan = data.recovery;
+  if (plan && (!/^[a-f0-9]{32}$/.test(plan.revision) || !Array.isArray(plan.ids) ||
+      !Number.isInteger(plan.index) || plan.index < 0 || plan.index >= plan.ids.length ||
+      plan.ids.length > 4 || plan.ids[plan.index] !== data.current ||
+      plan.ids.slice(plan.index).some(id => typeof id !== "string" || !Object.hasOwn(data.episodes, id))))
+    delete data.recovery;
+  data.finished = [...new Set(data.finished)].slice(0, HISTORY_LIMIT);
+  return data;
+}
+
 export class LibraryStore {
   data: Library = initial();
   private writes = Promise.resolve();
@@ -125,56 +212,7 @@ export class LibraryStore {
   async load() {
     const raw = await storage.getItem(key);
     if (raw !== null) {
-      const data = JSON.parse(raw) as Library;
-      if (
-        data.version !== 1 ||
-        !data.episodes ||
-        !Array.isArray(data.queue) ||
-        !data.positions ||
-        !Array.isArray(data.bookmarks) ||
-        !data.followed ||
-        (data.previousCopies !== undefined && (!Array.isArray(data.previousCopies) ||
-          data.previousCopies.some(item => !item || typeof item.audio !== "string" ||
-            typeof item.title !== "string" || typeof item.show !== "string"))) ||
-        [data.offline, data.pendingDownloads, data.pendingWifi].some(ids => ids !== undefined &&
-          (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !data.episodes[id]))) ||
-        (data.rates !== undefined && (!data.rates || typeof data.rates !== "object" ||
-          Object.values(data.rates).some(rate => ![1,1.25,1.5,2].includes(rate)))) ||
-        Object.entries(data.imported ?? {}).some(
-          ([showId, ids]) =>
-            !showId.startsWith("import:") ||
-            !data.followed[showId] ||
-            !Array.isArray(ids) ||
-            ids.some((id) => data.episodes[id]?.showId !== showId),
-        ) ||
-        Object.entries(data.episodes).some(
-          ([id, ep]) =>
-            !ep ||
-            ep.id !== id ||
-            typeof ep.title !== "string" ||
-            typeof ep.show !== "string" ||
-            typeof ep.audio !== "string" ||
-            (ep.duration !== undefined && !Number.isFinite(ep.duration)),
-        ) ||
-        Object.values(data.positions).some(
-          (position) => !Number.isFinite(position) || position < 0,
-        ) ||
-        data.bookmarks.some(
-          (moment) =>
-            !moment || !Number.isFinite(moment.time) || moment.time < 0,
-        )
-      )
-        throw Error(
-          "This saved library could not be opened. Your saved copy has been preserved.",
-        );
-      if (data.downloadReview && !validDownloadReview(data.downloadReview)) delete data.downloadReview;
-      const plan = data.recovery;
-      if (plan && (!/^[a-f0-9]{32}$/.test(plan.revision) || !Array.isArray(plan.ids) ||
-          !Number.isInteger(plan.index) || plan.index < 0 || plan.index >= plan.ids.length ||
-          plan.ids.length > 4 || plan.ids[plan.index] !== data.current ||
-          plan.ids.slice(plan.index).some(id => typeof id !== "string" || !Object.hasOwn(data.episodes, id))))
-        delete data.recovery;
-      this.data = data;
+      this.data = migrate(JSON.parse(raw));
     }
     this.ready = true;
   }
@@ -199,6 +237,8 @@ export class LibraryStore {
   saveProgress(id: string, position: number) {
     return this.change((l) => {
       if (!l.episodes[id] || l.positions[id] === position) return false;
+      // Keep insertion order in sync with the last episode played.
+      delete l.positions[id];
       l.positions[id] = position;
     }, undefined, true);
   }
@@ -228,6 +268,7 @@ export class LibraryStore {
         copy.current,
         copy.returning,
         ...copy.queue,
+        ...(copy.starters?.ids ?? []),
         ...(copy.offline ?? []),
         ...(copy.pendingDownloads ?? []),
         ...Object.values(copy.imported ?? {}).flat(),

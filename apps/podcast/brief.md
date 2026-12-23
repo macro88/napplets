@@ -1,6 +1,6 @@
 # Podcast
 
-**Status** — 0.2.0 candidate. The original goals below guide work towards 1.0. See the [current capabilities](README.md#podcast-020) for the features available in this version. [Design and build handoff](design.md)
+**Status** — 0.3.0 unsigned build. Release awaits the publisher’s signed starter selection and device acceptance. The original goals below guide work towards 1.0. See the [current capabilities](README.md#podcast-030) for the features available in this version. [Design and build handoff](design.md)
 
 ## First release
 
@@ -11,6 +11,8 @@ A listener can discover a podcast published on Nostr or paste a public RSS feed 
 Matt chose both sources for the first release in the Studio interview on 11 December 2026. Listening progress and the queue follow the episode across the player and Home. A pasted public feed is an entry point in its own right, including for shows the listener cannot find on Nostr.
 
 On first launch, Home shows recent episodes published on Nostr. Each entry offers Play, and Add RSS feed is visible on the same screen. The listener can try a show before following it.
+
+On 15 December 2026 Matt chose a newcomer-first redesign built from Profile's design parts, for listeners new to podcast apps. On first launch, a starter episode picked by Studio leads Home, above the recent Nostr episodes. Studio's first-party napplets will share a family kit taken from Profile. Podcast adopts it first, and Profile moves onto it unchanged. [Family redesign](family-redesign.md)
 
 Playing a discovery while another episode is in progress saves the interrupted episode's position and preserves the existing queue. When the discovery finishes naturally, playback returns to the interrupted episode at its saved position. The queued episodes follow in their original order.
 

@@ -14,7 +14,8 @@ export class Covers {
   private cache = new Map<string, string | null>();
   private pending = new Set<string>();
   private alive = true;
-  constructor(private root: HTMLElement) {}
+  private readonly root: HTMLElement;
+  constructor(root: HTMLElement) { this.root = root; }
   refresh() {
     if (!runtimeHasDomain("resource") || !this.alive) return;
     for (const node of this.root.querySelectorAll<HTMLElement>(

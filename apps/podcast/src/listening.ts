@@ -1,5 +1,5 @@
 import type { Episode } from "./catalog.ts";
-import type { Library } from "./library.ts";
+import { markFinished, type Library } from "./library.ts";
 
 export type Snapshot = {
   revision?: string; index?: number; ready: boolean; rate: number; sleep: string;
@@ -56,7 +56,10 @@ export function advancePlan(l: Library, episodes: Episode[], from: number, to: n
     const e = episodes[i]!;
     if (remaining[i-from-1] !== e.id || l.episodes[e.id]?.audio !== e.audio) return false;
   }
-  for (const e of episodes.slice(from, to)) delete l.positions[e.id];
+  for (const e of episodes.slice(from, to)) {
+    delete l.positions[e.id];
+    markFinished(l, e.id);
+  }
   const used = new Set(episodes.slice(from + 1, to + 1).map(e => e.id));
   if (l.returning && used.has(l.returning)) l.returning = null;
   l.queue = l.queue.filter(id => !used.has(id));

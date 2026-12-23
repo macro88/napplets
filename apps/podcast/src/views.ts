@@ -1,6 +1,15 @@
+import { homeView } from "./home-view.ts";
+import type { HomeTab } from "./home.ts";
+import type { SharedPost } from "./shared.ts";
+import { queueBadge } from "./upnext.ts";
+import { queueView } from "./queue-view.ts";
+import { showView } from "./show-view.ts";
+import { playerView, readingPanel } from "./player-view.ts";
+export { queueView };
+export { updatePlayback } from "./player-view.ts";
 import { sharedMomentForm } from "./shared-moment.ts";
 import { localTranscript, transcriptForm, savedTexts } from "./transcripts.ts";
-import type { LibraryStore } from "./library.ts";
+import { isFinished, type LibraryStore } from "./library.ts";
 import type { Player } from "./player.ts";
 import {
   durationLabel,
@@ -37,21 +46,43 @@ export type View =
   | "downloads"
   | "share"
   | "controls";
-export type Route = { view: View; editingQueue?: boolean; id?: string; show?: Show; moment?: number; importProblem?: string; reading?: { passages: Passage[]; status: string; search: string } };
+export type Route = {
+  view: View;
+  editingQueue?: boolean;
+  playerTab?: "chapters" | "transcript" | "details";
+  showTab?: "episodes" | "about" | "shared";
+  confirmUnfollow?: boolean;
+  more?: boolean;
+  id?: string;
+  show?: Show;
+  moment?: number;
+  importProblem?: string;
+  chapters?: Passage[];
+  reading?: { passages: Passage[]; status: string; search: string };
+};
 export type ShareDraft = {
-  ep: Episode;
+  shareShow?: boolean;
+  ep?: Episode;
   time: number;
   content: string;
   tags: string[][];
   state: "ready" | "sending" | "uncertain";
 };
 export type Show = Feed & {
+  hosts?: string[];
+  shareText?: string;
   loading?: boolean;
   message?: string;
 };
 export interface ScreenState {
   route: Route;
   recent: Episode[];
+  starters: Episode[];
+  followedNew: Episode[];
+  shared: SharedPost[];
+  profiles: Map<string, { name: string; picture?: string }>;
+  homeTab: HomeTab;
+  showAll: boolean;
   catalogStatus: string;
   current: () => Episode | undefined;
   find: (id?: string | null) => Episode | undefined;
@@ -73,20 +104,19 @@ export interface ScreenState {
 const actions = (...items: string[]) =>
   '<div class="actions">' + items.join("") + "</div>";
 export function nav(state: ScreenState) {
-  const { route } = state;
-  return (
-    '<nav aria-label="Main">' +
-    (["home", "queue", "library"] as const)
-      .map((v) => {
-        const label = v[0]!.toUpperCase() + v.slice(1);
-        const active =
-          v === route.view ||
-          (v === "library" && ["downloads", "bookmarks"].includes(route.view));
-        return `<button data-action="tab" data-id="${v}" ${active ? 'aria-current="page"' : ""}>${icon(v)}<span>${label}</span></button>`;
-      })
-      .join("") +
-    "</nav>"
-  );
+  const active = state.route.view;
+  const count = queueBadge(state.lib.data);
+  const pages = ["home", "search", "queue", "library"] as const;
+  return '<nav aria-label="Main">' + pages.map(page => {
+    const search = page === "search";
+    const current = page === active || (search && active === "show-search") ||
+      (page === "library" && ["downloads", "bookmarks", "saved-texts"].includes(active));
+    const label = page[0]!.toUpperCase() + page.slice(1);
+    const badge = count && page === "queue" ? `<span class="badge" aria-hidden="true">${count}</span>` : "";
+    return `<button type="button" data-action="${search ? "show-search" : "tab"}" data-id="${page}"
+      ${page === "queue" ? 'aria-label="Open queue"' : ""}
+      ${current ? 'aria-current="page"' : ""}><span class="nav-icon">${icon(page)}${badge}</span>${label}</button>`;
+  }).join("") + "</nav>";
 }
 function episodeNote(state: ScreenState, ep: Episode) {
   const { queue, bookmarks } = state.lib.data;
@@ -111,7 +141,7 @@ function searchView(state: ScreenState) {
   const local = recent.filter(e => !term || e.title.toLowerCase().includes(term)).slice(0, 6);
   const more = !results.length && local.length && !searchStatus
     ? `<section class="searchRecent"><h2>${term ? "Matching episodes" : "Recent episodes"}</h2>` +
-      local.map(e => row(e, undefined, episodeNote(state, e))).join("") + "</section>"
+      local.map(e => row(e, undefined, episodeNote(state, e), isFinished(state.lib.data, e.id))).join("") + "</section>"
     : "";
   return heading("Search shows", "", true) +
     `<search class="showLookup">
@@ -119,155 +149,13 @@ function searchView(state: ScreenState) {
       <input type="search" id="showTerm" value="${esc(showTerm)}" maxlength="100" placeholder="Show name" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
       ${btn("submit-search", "Search shows", { style: "primary", icon: "search" })}
     </search>
-    <p class="searchMessage" aria-live="polite">${searchStatus === "Searching Nostr…" ? '<progress aria-hidden="true" class="lookupSpinner"></progress>' : ""}${esc(searchStatus)}</p>` +
+    <p class="message searchMessage" aria-live="polite">${searchStatus === "Searching Nostr…" ? '<progress aria-hidden="true" class="lookupSpinner"></progress>' : ""}${esc(searchStatus)}</p>` +
     results.join("") +
     (!searchStatus && !results.length && term ? '<p class="searchHint sub">Press Search to find shows on Nostr.</p>' : "") +
     `<button type="button" class="openMoment" data-action="open-moment">${icon("clock")}<span>Open shared moment</span>${icon("next")}</button>` +
     more;
 }
 
-function home(state: ScreenState) {
-  const { current, recent, catalogStatus, where, initialized, player } = state;
-  const ep = current();
-  const playing = ep && player.connected && player.status === "Playing";
-  const openPlayer =
-    playing ||
-    (ep && player.connected &&
-      (player.status === "Buffering" || player.status === "Awaiting player"));
-  const actionLabel = openPlayer
-    ? "Open player"
-    : ep
-      ? player.status === "Not started" ? "Try again" : "Resume at " + formatTime(player.pendingMoment ?? where())
-      : "Play episode";
-  const featured = ep ?? recent[0];
-  const list = recent.filter((e) => e.id !== featured?.id);
-  return (
-    heading(
-      playing ? "Now playing" : ep ? "Continue listening" : "Recent on Nostr",
-      '<span class="homeAdd">' +
-        btn("show-search", "Search", { icon: "search", text: "Search" }) +
-        btn("feed", "Add RSS feed", { icon: "add", text: "RSS feed" }) +
-        "</span>",
-    ) +
-    (featured
-      ? `<article class="feature">${featured.image ? cover(featured, true) : ""}<div class="featureWords"><div class="sub">${esc(featured.show)}${featured.duration ? " · " + durationLabel(featured.duration) : ""}</div>
-    <h2>${btn("detail", featured.title, { id: featured.id, text: featured.title, style: "titleLink" })}</h2>${!ep
-      ? `<button type="button" class="primary" data-action="play" data-id="${esc(featured.id)}" aria-label="${esc(actionLabel)}">${icon("play")}<span class="playLabel">${esc(actionLabel)}</span></button>`
-      : btn(openPlayer ? "player" : "resume", actionLabel, {
-      id: featured.id,
-      style: "primary",
-      icon: openPlayer ? "headphones" : "play",
-      text: actionLabel,
-    })}</div></article>`
-      : "") +
-    '<div class="homeFeed">' +
-    (ep && list.length ? "<h2>Recent on Nostr</h2>" : "") +
-    list.map((e) => row(e, undefined, episodeNote(state,e))).join("") +
-    (catalogStatus ? empty(catalogStatus) : "") +
-    (catalogStatus && initialized ? btn("refresh", "Refresh episodes") : "") +
-    "</div>"
-  );
-}
-export function queueView(state: ScreenState, side = false) {
-  const { lib, current, find } = state;
-  const l = lib.data,
-    ep = current(),
-    returnEp = find(l.returning);
-  const remaining = l.queue.reduce<number | undefined>((total, id) => {
-    const duration = find(id)?.duration;
-    if (total === undefined || !duration) return undefined;
-    return total + Math.max(0, duration - (l.positions[id] ?? 0));
-  }, 0);
-  const queueRow = (e: Episode, controls: string, index?: number) => {
-    if (side) return row(e, controls, episodeNote(state, e));
-    const noteId = index === undefined ? "queue-current" : "queue-item-" + index;
-    const note = [
-      index === undefined ? "Current episode" : "Queued #" + (index + 1),
-      e.show,
-      e.duration && durationLabel(e.duration),
-      l.bookmarks.some((mark) => mark.id === e.id) && "Bookmark saved",
-      state.player.preview && l.offline?.includes(e.id) && "Saved offline",
-      state.player.preview && l.pendingDownloads?.includes(e.id) && "Download pending",
-    ].filter(Boolean).join(" · ");
-    return `<div class="episodeRow ${index === undefined ? "queueCurrent" : "queueItem"}">
-      <button type="button" data-action="detail" data-id="${esc(e.id)}" class="rowTitle" aria-label="Open ${esc(e.title)}" aria-describedby="${noteId}">
-        <span>${esc(e.title)}</span>
-        <span class="sub" id="${noteId}">${esc(note)}</span>
-      </button>
-      <div class="rowActions">${controls}</div>
-    </div>`;
-  };
-  return (
-    (side ? "<h2>Up next</h2>" : '<div class="queueList">' +
-      heading("Queue", l.queue.length
-        ? btn("edit-queue", state.route.editingQueue ? "Done" : "Edit")
-        : "")) +
-    (!side && ep
-      ? queueRow(ep, btn("player", "Open player", { icon: "next", style: "quiet" }))
-      : "") +
-    (returnEp
-      ? `<div class="return">
-          <button type="button" data-action="detail" data-id="${esc(returnEp.id)}" class="returnTitle" aria-label="Open ${esc(returnEp.title)}">
-            <span id="return-${side ? "aside" : "main"}">${esc(returnEp.title)}</span>${icon("next")}
-          </button>
-          <button type="button" data-action="return" data-id="${esc(returnEp.id)}" class="inline" aria-describedby="return-${side ? "aside" : "main"}">${icon("play")}Resume at ${formatTime(l.positions[returnEp.id] ?? 0)}</button>
-        </div>`
-      : "") +
-    l.queue
-      .flatMap((id, i) => {
-        const e = find(id);
-        return e
-          ? [
-              queueRow(
-                e,
-                side || !state.route.editingQueue
-                  ? btn("queued", "Play " + e.title, {
-                      id,
-                      icon: "play",
-                      style: "circle",
-                    })
-                  : actions(
-                      btn("queued", "Play " + e.title, {
-                        id,
-                        icon: "play",
-                        style: "quiet",
-                      }),
-                      btn("up", "Move " + e.title + " up", {
-                        id,
-                        icon: "up",
-                        disabled: i === 0,
-                        style: "quiet",
-                      }),
-                      btn("down", "Move " + e.title + " down", {
-                        id,
-                        icon: "down",
-                        disabled: i === l.queue.length - 1,
-                        style: "quiet",
-                      }),
-                      btn("unqueue", "Remove " + e.title, {
-                        id,
-                        icon: "remove",
-                        style: "quiet",
-                      }),
-                    ),
-                i,
-              ),
-            ]
-          : [];
-      })
-      .join("") +
-    (!l.queue.length
-      ? empty(
-          "Your queue is empty. Open an episode and choose Play next or Add last.",
-        )
-      : "") +
-    (!side && remaining ? `<p class="sub queueTime">${durationLabel(remaining)} left in queue</p>` : "") +
-    (!side && state.route.editingQueue && l.queue.length > 2
-      ? btn("finish-queue", "Done editing")
-      : "") +
-    (side ? "" : "</div>")
-  );
-}
 function collection(state: ScreenState) {
   const { lib } = state;
   // A second sample must not erase the original return plan. Offer a
@@ -310,7 +198,7 @@ function episode(state: ScreenState, e: Episode) {
   return (
     heading("Episode", "", true) +
     cover(e, true) +
-    `<div class="sub">${esc(e.show)}</div><h2 class="episodeTitle">${esc(e.title)}</h2>` +
+    `${btn("open-show", e.show, { id: e.showId, style: "link" })}<h2 class="episodeTitle">${esc(e.title)}</h2>` +
     actions(
       btn(time === undefined ? "play" : "play-moment", play, {
         id: e.id,
@@ -351,57 +239,6 @@ function readingLinks(e: Episode, share = "") {
       : btn("add-text", "Add transcript", { id: e.id }),
   );
 }
-function playerView(state: ScreenState) {
-  const { current, player, where } = state;
-  const e = current();
-  if (!e)
-    return (
-      heading("Now playing", "", true) +
-      empty("Choose an episode to start listening.")
-    );
-  const retry = player.status === "Not started";
-  const active = player.status === "Playing",
-    len = player.duration || e.duration || 0,
-    pending =
-      player.pendingMoment === undefined ? "" : formatTime(player.pendingMoment),
-    bookmarkLabel = pending ? "Bookmark " + pending : "Bookmark",
-    shareLabel = pending ? "Share " + pending : "Share moment";
-  return (
-    heading(
-      "Now playing",
-      btn("tab", "Open queue", { id: "queue", icon: "queue", style: "quiet" }),
-      true,
-    ) +
-    `<div class="trackInfo">${cover(e)}<div><div class="sub">${esc(e.show)}</div><h2 class="episodeTitle">${esc(e.title)}</h2></div></div><div class="playerState">${esc(player.connected ? player.status : retry ? "Playback didn’t start. Try again or choose another episode." : player.status === "Stopped" ? "Playback stopped. Resume to reconnect." : "Ready to resume")}${player.status === "Awaiting player" ? " · Use Play on the shell player." : ""}</div>
-    ${player.restoringPosition === undefined ? "" : `<div class="sub">Saved position ${formatTime(player.restoringPosition)} · ${player.actions.includes("seek") ? "Waiting for seek confirmation." : "Waiting for the player to allow seeking."}</div>`}
-    ${len ? `<label class="seek"><span class="sr">Seek in episode</span><input id="scrub" type="range" min="0" max="${len}" value="${where()}" step="1" ${player.actions.includes("seek") ? "" : "disabled"}></label>` : ""}
-    <div class="times"><span data-position>${formatTime(where())}</span><span>${len ? formatTime(len) : "Duration unavailable"}</span></div>` +
-    '<div class="transport">' +
-    btn("rewind", "Back 15 seconds", {
-      icon: "rewind",
-      text: "15s",
-      disabled: !player.actions.includes("seek"),
-    }) +
-    btn("toggle", retry ? "Try again" : active ? "Pause" : "Resume", {
-      icon: active ? "pause" : "play",
-      style: "heroControl",
-    }) +
-    btn("mark", pending ? bookmarkLabel : "Bookmark this moment", {
-      icon: "mark",
-      text: bookmarkLabel,
-    }) +
-    "</div>" +
-    readingLinks(e, shareRef(e) ? btn("share", shareLabel, {
-      icon: "share", text: pending ? shareLabel : "Share",
-    }) : "") +
-    (player.preview ? btn("controls", "Playback controls", {
-      icon: "clock", text: (player.listening?.rate ?? 1) + "× · Sleep timer",
-    }) : btn("controls", "Speed and sleep timer", {
-      icon: "clock", text: "Speed & sleep timer",
-    })) +
-    (!shareRef(e) ? empty("Private listening. Bookmarks stay here. Public sharing is unavailable.") : "")
-  );
-}
 export function marks(state: ScreenState, side = false) {
   const { lib, find } = state;
   const all = lib.data.bookmarks;
@@ -426,7 +263,7 @@ export function marks(state: ScreenState, side = false) {
                       ? btn("share-bookmark", "Share bookmark at " + formatTime(m.time), {
                           id: String(i),
                           icon: "share",
-                          style: "quiet",
+                          style: "icon-button",
                         })
                       : "",
                     side
@@ -434,9 +271,11 @@ export function marks(state: ScreenState, side = false) {
                       : btn("unmark", "Remove bookmark", {
                           id: String(i),
                           icon: "remove",
-                          style: "quiet",
+                          style: "icon-button",
                         }),
                   ),
+                  undefined,
+                  isFinished(lib.data, ep.id),
                 )
               : "";
           })
@@ -452,9 +291,6 @@ export function content(state: ScreenState) {
     feedLoading,
     feedUrl,
     feedError,
-    passages,
-    search,
-    readingStatus,
     draft,
     player,
   } = state;
@@ -466,7 +302,7 @@ export function content(state: ScreenState) {
     case "show-search":
       return searchView(state);
     case "home":
-      return home(state);
+      return homeView(state);
     case "queue":
       return queueView(state);
     case "library":
@@ -486,7 +322,7 @@ export function content(state: ScreenState) {
         const rows = (ids: string[], complete: boolean) => ids.map(id => {
           const ep = lib.data.episodes[id];
           if (!ep) return "";
-          return row(ep, undefined, episodeNote(state, ep)) + actions(
+          return row(ep, undefined, episodeNote(state, ep), isFinished(state.lib.data, ep.id)) + actions(
             complete ? "" : btn("forget-pending", "Remove request", {id, disabled:player.downloading}),
             btn(complete ? "remove-download" : "download-info",
               complete ? "Remove offline audio" : lib.data.pendingWifi?.includes(id) ? "Retry on Wi-Fi" : "Retry download", {id,disabled:player.downloading}));
@@ -519,12 +355,12 @@ export function content(state: ScreenState) {
           (!s?.ready ? empty("Start the episode to use these controls.") : "") +
           "<h2>Speed for this show</h2>" +
           actions(...[1,1.25,1.5,2].map(rate => btn("rate", rate + "×", {
-            id:String(rate), style:s?.rate === rate ? "primary" : "", disabled:!s?.ready || rate > 1 && !s.fast,
+            id:String(rate), pressed:s?.rate === rate, disabled:!s?.ready || rate > 1 && !s.fast,
           }))) +
           "<h2>Sleep timer</h2>" +
           actions(...(["off","15","30","60","end"] as const).map(mode => btn("timer",
             mode === "off" ? "Off" : mode === "end" ? "End of episode" : mode + " min",
-            {id:mode, style:s?.sleep === mode ? "primary" : "", disabled:!s?.ready}))) +
+            {id:mode, pressed:s?.sleep === mode, disabled:!s?.ready}))) +
           btn("back", "Return to player");
       }
       return (
@@ -551,39 +387,14 @@ export function content(state: ScreenState) {
           <input id="importURL" type="url" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" ${updating ? `readonly value="${esc(route.id!.slice(7))}"` : 'aria-describedby="originHint"'}>
           ${updating ? "" : '<p id="originHint" class="sub">Enter a public HTTPS address only if the feed has no self link.</p>'}`}
           ${route.importProblem ? `<p id="importProblem" class="empty">${esc(route.importProblem)}</p>` : ""}
-          ${local ? "" : btn("import-feed", updating ? "Update feed" : "Import feed", { style: "primary", disabled: feedLoading })}
+          ${local ? "" : btn("import-feed", updating ? "Update feed" : "Import feed", { style: updating ? "primary" : "secondary", disabled: feedLoading })}
           ${!updating || local ? `<p class="sub">For membership XML, import privately. Feed and page links are discarded. Only public HTTPS audio is kept. No sharing or automatic updates.</p>
           ${btn("import-private", local ? "Update privately" : "Import privately", { disabled: feedLoading })}` : ""}
         </div>`
       );
     }
     case "show":
-      return (
-        heading("Show", "", true) +
-        (feed
-          ? `<h2 class="episodeTitle">${esc(feed.title)}</h2>` +
-            (feed.id.startsWith("import:")
-              ? '<p class="sub">Imported feed · Public sharing unavailable</p>' +
-                btn("refresh-import", "Refresh from XML", { id: feed.id })
-              : "") +
-            btn(
-              "follow-show",
-              lib.data.followed[feed.id] ? "Unfollow show" : "Follow show",
-              { style: "primary" },
-            ) +
-            "<h3>Episodes</h3>" +
-            feed.episodes.map((e) => row(e, undefined, episodeNote(state,e))).join("") +
-            (feed.loading
-              ? '<p class="empty">Loading episodes… <progress aria-label="Loading episodes"></progress></p>'
-              : feed.message
-                ? `<p aria-live="polite">${esc(feed.message)}</p>` +
-                  btn("open-show", "Retry episodes", { id: feed.id })
-                : "") +
-            (!feed.loading && !feed.message && !feed.episodes.length
-              ? empty("This show has no playable episodes.")
-              : "")
-          : "")
-      );
+      return feed ? showView(state, feed) : heading("Show", "", true);
     case "add-text":
       return route.id && (e || localTranscript(route.id)) ? transcriptForm(route.id,e) : empty("This episode is unavailable.");
     case "saved-texts":
@@ -591,48 +402,12 @@ export function content(state: ScreenState) {
         btn(find(id) ? "transcript" : "add-text",title,{id,style:"listLink"})
       ).join("") || empty("No saved transcripts."));
     case "chapters":
-    case "transcript": {
-      const term = search.trim().toLowerCase();
-      const highlighted = (text: string) => {
-        if (!term) return esc(text);
-        const start = text.toLowerCase().indexOf(term);
-        const end = start + term.length;
-        return esc(text.slice(0,start)) + "<mark>" + esc(text.slice(start,end)) + "</mark>" + esc(text.slice(end));
-      };
-      const matches = passages
-        .map((p, i) => ({ ...p, i }))
-        .filter((p) => p.text.toLowerCase().includes(term));
-      return (
-        heading(
-          route.view === "chapters" ? "Chapters" : "Transcript",
-          "",
-          true,
-        ) +
-        `<h2>${esc(e?.title)}</h2>` +
-        (route.view === "transcript" && e && localTranscript(e.id)
-          ? btn("add-text","Edit transcript",{id:e.id})
-          : route.view === "transcript" && e && readingStatus && !passages.length
-          ? btn("add-text","Add transcript",{id:e.id})
-          : "") +
-        (route.view === "transcript"
-          ? `<label for="findText">Find a phrase</label><input type="search" id="findText" value="${esc(search)}">`
-          : "") +
-        (term && matches.length ? `<p class="sub" aria-live="polite">${matches.length} matching ${matches.length === 1 ? "passage" : "passages"}</p>` : "") +
-        (readingStatus
-          ? empty(readingStatus)
-          : matches.length
-            ? matches
-                .map(
-                  (p) =>
-                    `<div class="passage">${p.time !== undefined ? btn("cue", "Play from " + formatTime(p.time), { id: String(p.i), text: formatTime(p.time), style: "cue", disabled: e?.id === lib.data.current && player.connected && !player.actions.includes("seek") }) : ""}<p>${highlighted(p.text)}</p></div>`,
-                )
-                .join("")
-            : empty("No matching passages."))
-      );
-    }
+    case "transcript":
+      return heading(route.view === "chapters" ? "Chapters" : "Transcript", "", true) +
+        `<h2>${esc(e?.title)}</h2>` + readingPanel(state, route.view, e);
     case "share":
       return (
-        heading("Share moment", "", true) +
+        heading(draft?.shareShow ? "Share show" : "Share moment", "", true) +
         (draft
           ? `<div class="sub">Audience</div><h2>Public on Nostr</h2><div class="shareBody">${esc(draft.content)}</div>` +
             actions(
@@ -645,10 +420,10 @@ export function content(state: ScreenState) {
               ),
               btn("cancel-share", "Cancel"),
             ) +
-            (draft.tags.length
+            (!draft.shareShow && draft.tags.length
               ? `<p class="sub">Public episode identifier · ${esc(draft.tags[0]?.[1])}</p>`
               : "") +
-            (draft.tags[0]?.[0] === "q" && draft.tags[0][2]
+            (!draft.shareShow && draft.tags[0]?.[0] === "q" && draft.tags[0][2]
               ? `<p class="sub">Episode relay · ${esc(draft.tags[0][2])}</p>`
               : "") +
             (draft.state === "uncertain"
