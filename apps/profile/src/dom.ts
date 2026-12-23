@@ -1,3 +1,4 @@
+import { iconPaths } from "@napplets/family-kit/icons";
 import { host } from "./host.ts";
 import { resourceUrl } from "./model.ts";
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -16,23 +17,23 @@ export function button(text: string, cls: string, action: () => void) {
   b.onclick = action;
   return b;
 }
+const local = {
+  edit: "m4 20 1-5L16 4l4 4L9 19l-5 1ZM14 6l4 4",
+  relays: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4",
+};
 export function icon(
   name: "share" | "link" | "edit" | "relays" | "back" | "plus",
 ) {
-  const paths = {
-    share: "M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3",
-    link: "m10 14 4-4m-6 2-2 2a3 3 0 0 0 4 4l3-3m-2-6 3-3a3 3 0 0 1 4 4l-2 2",
-    edit: "m4 20 1-5L16 4l4 4L9 19l-5 1ZM14 6l4 4",
-    relays: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4",
-    back: "m14 5-7 7 7 7",
-    plus: "M12 5v14M5 12h14",
-  };
   const ns = "http://www.w3.org/2000/svg",
     svg = document.createElementNS(ns, "svg"),
     path = document.createElementNS(ns, "path");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  path.setAttribute("d", paths[name]);
+  svg.setAttribute("class", "icon");
+  path.setAttribute(
+    "d",
+    name === "edit" || name === "relays" ? local[name] : iconPaths[name],
+  );
   svg.append(path);
   return svg;
 }

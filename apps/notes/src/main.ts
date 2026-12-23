@@ -1,11 +1,13 @@
-import { identity, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
+import { identity, intent, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Session } from './session.js';
+import { hexKey } from './model.js';
 import { btn, glyph, scrollOwner, state } from './view.js';
 import './styles.css';
 let current: Session | undefined,
   activeKey: string | undefined,
   epoch = 0;
+let pendingNote: string | undefined;
 const stream = document.querySelector<HTMLElement>('#stream')!;
 function apply(t: Theme) {
   const css = document.documentElement.style;
@@ -52,7 +54,12 @@ async function change(key: string, force = false) {
   const session = new Session(key);
   current = session;
   try {
-    await session.start(thread);
+    const startup = session.start(thread);
+    if (pendingNote) {
+      void session.open({page: 'thread', id: pendingNote});
+      pendingNote = undefined;
+    }
+    await startup;
   } catch {
     if (rev === epoch)
       stream.replaceChildren(
@@ -84,6 +91,7 @@ async function boot() {
     let changed = false;
     identity.onChanged((key) => {
       changed = true;
+      if (key !== activeKey) pendingNote = undefined;
       void change(key);
     });
     const key = await identity.getPublicKey();
@@ -96,6 +104,20 @@ async function boot() {
         btn('Retry', () => void boot()),
       ),
     );
+  }
+}
+if (runtimeHasDomain('intent')) {
+  try {
+    intent.onDelivery(({ convention, payload }) => {
+      if (convention !== 'napplet:note/open' || !payload || typeof payload !== 'object' || !('target' in payload)) return;
+      const { target } = payload;
+      if (!target || typeof target !== 'object' || !('type' in target) || target.type !== 'event') return;
+      if (!('id' in target) || typeof target.id !== 'string' || !hexKey(target.id)) return;
+      if (!current) pendingNote = target.id;
+      else if (current.selectedThread()?.id !== target.id) void current.open({page: 'thread', id: target.id});
+    });
+  } catch {
+    // A runtime without modern delivery can still open Notes normally.
   }
 }
 void boot();

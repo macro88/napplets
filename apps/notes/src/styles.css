@@ -163,6 +163,9 @@ button:disabled {
   color: var(--muted);
   font-weight: 650;
 }
+.portrait:empty::before {
+  content: attr(data-initial);
+}
 .portrait img {
   height: 100%;
   width: 100%;
@@ -395,7 +398,15 @@ button.body { display: block; width: 100%; min-height: 44px; }
 .full-image { display: block; max-width: 100%; height: auto; margin: auto; }
 .profile-about, .profile-key { margin: 1rem; overflow-wrap: anywhere; }
 .profile-key { color: var(--muted); font-size: .85rem; }
-.person-name { min-width: 0; text-align: start; overflow-wrap: anywhere; }
+.person-name,
+.pack.pack-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
 video, audio { max-width: 100%; }
 @supports (font: -apple-system-body) {
   :root { font: -apple-system-body; line-height: 1.45; }

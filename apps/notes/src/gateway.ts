@@ -1,5 +1,6 @@
 import {
   outbox,
+  relay,
   storage,
   resource,
   common,
@@ -7,7 +8,7 @@ import {
   type NostrFilter,
   type RelayEventResult,
 } from '@napplet/sdk';
-import { readingAnchor, restore } from './view.js';
+import { el, readingAnchor, restore } from './view.js';
 import { runtimeHasDomain } from './domain-availability.js';
 import { references, tag, hexKey } from './model.js';
 function usableRelay(hint: string) {
@@ -29,6 +30,47 @@ export class Sources {
   people = new Map<string, Person>();
   private photos = new Map<string, Promise<string>>();
   private closed = false;
+  private fetching = 0;
+  private readonly queue: Array<() => void> = [];
+  private readonly waiting = new Map<Element, (visible: boolean) => void>();
+  private readonly observer = typeof IntersectionObserver === 'undefined' ? undefined :
+    new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) this.waiting.get(entry.target)?.(true);
+      }
+    });
+
+  private async inView(row: Element) {
+    if (!this.observer) return true;
+    await Promise.resolve();
+    if (this.closed || !row.isConnected) return false;
+    for (const [other, finish] of this.waiting) if (!other.isConnected) finish(false);
+    return new Promise<boolean>(resolve => {
+      this.waiting.set(row, visible => {
+        this.observer?.unobserve(row);
+        this.waiting.delete(row);
+        resolve(visible);
+      });
+      this.observer?.observe(row);
+    });
+  }
+
+  private async loadPhoto(url: string) {
+    if (this.fetching >= 4) await new Promise<void>(resolve => this.queue.push(resolve));
+    else this.fetching++;
+    try {
+      if (this.closed || !runtimeHasDomain('resource')) return '';
+      const blob = await resource.bytes(url);
+      if (this.closed || !runtimeHasDomain('resource') || !/^image\/(png|jpeg|gif|webp|avif)$/.test(blob.type)) return '';
+      return URL.createObjectURL(blob);
+    } catch {
+      return '';
+    } finally {
+      const next = this.queue.shift();
+      if (next) next();
+      else this.fetching--;
+    }
+  }
   // Outbox attaches these observations to individual verified event rows.
   private observedNotes = new Map<string, { event: NostrEvent; relay: string }>();
 
@@ -52,6 +94,50 @@ export class Sources {
     };
   }
 
+  // Separate author filters let the shell resolve a batch of write relays
+  // and return partial coverage when the combined route list is too large.
+  async authorPage(authors: string[], filter: NostrFilter) {
+    const profiles = filter.kinds?.includes(0);
+    const limit = profiles ? authors.length : filter.limit ?? 80;
+    // Request at most 160 posts per relay, even for 32 busy authors.
+    // Profiles need an individual limit so one prolific key cannot crowd out others.
+    const groups = profiles ? authors.map(key => [key]) :
+      authors.length <= 4 ? [authors] :
+      Array.from({length: 5}, (_, index) => authors.filter((_, i) => i % 5 === index));
+    const perGroup = profiles ? 1 : groups.length === 1 ? limit : 32;
+    const filters = groups.map(group => ({ ...filter, authors: group, limit: perGroup }));
+    try {
+      const page = await outbox.query(filters, { authors, limit, timeoutMs: 6000 });
+      if (page.events?.length || (!page.error && !page.incomplete)) {
+        const rows = (page.events ?? []).map(row => this.observe(row))
+          .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id)).slice(0, limit);
+        // A busy group can hit its limit before the other groups. Never page
+        // past that boundary or the next request would skip its older posts.
+        let boundary = 0;
+        if (!profiles && groups.length > 1) {
+          for (const group of groups) {
+            const last = rows.filter(row => group.includes(row.pubkey))[perGroup - 1];
+            if (last) boundary = Math.max(boundary, last.created_at);
+          }
+        }
+        return {
+          rows: rows.filter(row => row.created_at >= boundary),
+          more: rows.length === limit || boundary > 0,
+          partial: !!(page.error || page.incomplete),
+        };
+      }
+    } catch {
+      // A shell may reject the planned author routes before reading any notes.
+    }
+    if (this.closed || !runtimeHasDomain('relay')) return { rows: [], partial: true, more: false };
+    try {
+      const rows = await relay.query([{ ...filter, authors, limit: Math.min(limit, 32) }]);
+      return { rows: rows.map(row => this.observe(row)), partial: true, more: rows.length === Math.min(limit, 32) };
+    } catch {
+      return { rows: [], partial: true, more: false };
+    }
+  }
+
   async repostSource(note: NostrEvent) {
     if (!this.observedNotes.has(note.id)) await this.fetchEvent(note.id, note.pubkey);
     const source = this.observedNotes.get(note.id);
@@ -61,9 +147,26 @@ export class Sources {
   name(key: string) {
     return this.people.get(key)?.name ?? shortKey(key);
   }
-  async ingest(records: NostrEvent[]) {
+  portrait(key: string) {
+    const person = this.people.get(key);
+    const portrait = el('span', 'portrait');
+    portrait.setAttribute('aria-hidden', 'true');
+    portrait.dataset.initial = person ? Array.from(person.name)[0] ?? '' : '';
+    if (person?.picture && runtimeHasDomain('resource')) {
+      const image = el('img');
+      image.hidden = true;
+      image.alt = '';
+      image.onerror = () => image.remove();
+      void this.paint(person.picture, image, portrait).then(() => {
+        if (!image.hidden && portrait.isConnected) portrait.append(image);
+      });
+    }
+    return portrait;
+  }
+  async ingest(records: NostrEvent[], onNotes?: () => void) {
     if (this.closed) return;
     for (const e of records) if (e.id && e.pubkey) this.events.set(e.id, e);
+    onNotes?.();
     const needed = new Set<string>();
     for (const e of records) {
       const id = e.kind === 6 ? tag(e, 'e') : references(e).parent;
@@ -76,31 +179,28 @@ export class Sources {
       if (this.closed) return;
       for (const e of rows) this.events.set(e.id, e);
     }
+    if (needed.size) onNotes?.();
     await this.profiles([
-      ...new Set([
-        ...(this.owner ? [this.owner] : []),
-        ...records.map((e) => e.pubkey),
-        ...[...needed]
-          .map((id) => this.events.get(id)?.pubkey)
-          .filter((p): p is string => !!p),
-      ]),
+      ...(this.owner ? [this.owner] : []),
+      ...records.map((e) => e.pubkey),
+      ...[...needed]
+        .map((id) => this.events.get(id)?.pubkey)
+        .filter((p): p is string => !!p),
     ]);
   }
-  async profiles(keys: string[]) {
-    for (const authors of batches(
-      keys.filter((k) => !this.people.has(k)),
-      48,
-    )) {
-      const { rows } = await this.query(
-        [{ kinds: [0], authors, limit: authors.length }],
-        authors,
-      ).catch(() => ({ rows: [] as NostrEvent[] }));
+  async profiles(keys: string[], updated?: (authors: string[]) => void, active = () => !this.closed) {
+    const missing = [...new Set(keys)].filter(key => !this.people.has(key));
+    for (const authors of batches(missing, 32)) {
+      if (!active()) return;
+      const { rows } = await this.authorPage(authors, { kinds: [0], limit: 1 });
       if (this.closed) return;
-      for (const e of rows.sort((a, b) => a.created_at - b.created_at)) {
+      for (const e of rows.sort((a, b) => b.created_at - a.created_at)) {
+        if (e.kind !== 0 || !authors.includes(e.pubkey) || this.people.has(e.pubkey)) continue;
         try {
           const p = JSON.parse(e.content);
+          const name = [p.display_name, p.displayName, p.name].find(value => typeof value === 'string' && value.trim());
           this.people.set(e.pubkey, {
-            name: String(p.display_name || p.name || shortKey(e.pubkey)),
+            name: name?.trim() || shortKey(e.pubkey),
             about: typeof p.about === 'string' ? p.about : undefined,
             picture: typeof p.picture === 'string' ? p.picture : undefined,
           });
@@ -108,6 +208,7 @@ export class Sources {
           /* An invalid profile leaves the public key as the display name. */
         }
       }
+      updated?.(authors);
     }
   }
   async get(id: string) {
@@ -123,30 +224,22 @@ export class Sources {
       return this.observe(r.result);
     }
   }
-  async paint(url: string, target: HTMLImageElement) {
+  async paint(url: string, target: HTMLImageElement, row?: Element) {
     if (
       !runtimeHasDomain('resource') ||
       this.closed ||
       !url.startsWith('https://')
     )
       return;
+    if (row && !(await this.inView(row))) return;
     let image = this.photos.get(url);
     if (!image) {
-      image = resource
-        .bytes(url)
-        .then((blob) => {
-          if (
-            this.closed ||
-            !/^image\/(png|jpeg|gif|webp|avif)$/.test(blob.type)
-          )
-            return '';
-          return URL.createObjectURL(blob);
-        })
-        .catch(() => '');
+      image = this.loadPhoto(url);
       this.photos.set(url, image);
     }
     const src = await image;
-    if (src && !this.closed) {
+    if (!src && this.photos.get(url) === image) this.photos.delete(url);
+    if (src && !this.closed && runtimeHasDomain('resource') && (!row || row.isConnected)) {
       const scroller = target.closest<HTMLElement>('#stream');
       const anchor = scroller ? readingAnchor(scroller) : undefined;
       target.src = src;
@@ -156,6 +249,8 @@ export class Sources {
   }
   close() {
     this.closed = true;
+    this.observer?.disconnect();
+    for (const finish of this.waiting.values()) finish(false);
     for (const image of this.photos.values())
       void image.then((url) => {
         if (url) URL.revokeObjectURL(url);

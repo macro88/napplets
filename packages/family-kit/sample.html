@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Two Horizons and Coast Journal · Family kit</title>
+  <link rel="stylesheet" href="src/family.css">
+  <style>
+    body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+    section { min-width: 0; }
+    .intro-block { padding: 0 var(--pad); }
+    .card, .attachment { padding: 0.8rem; }
+    .card, .toolbar { margin-block: 1rem; }
+    .attachment { display: grid; align-content: center; }
+    .attachment, .portrait { background: linear-gradient(160deg, var(--tint), var(--surface)); }
+    .field > span { display: block; font-weight: 550; margin-bottom: 0.35rem; }
+    .field { display: block; }
+  </style>
+</head>
+<body>
+  <section class="appearance-dark" aria-label="Two Horizons">
+    <div class="banner">
+      <div class="overlay-bar">
+        <button class="glass icon-button" aria-label="Back">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
+        </button>
+        <button class="glass icon-button" aria-label="Share">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="intro-block">
+      <div class="portrait-row">
+        <div class="portrait" aria-hidden="true">M</div>
+        <span class="meta">Two Horizons</span>
+      </div>
+      <h1>Mira Vale</h1>
+      <p class="meta">mira@thelastferryacrosstheharbour.example</p>
+      <p>Field recordings from the night ferry.</p>
+      <div class="actions">
+        <button class="primary">Follow</button>
+        <button class="secondary">Play newest</button>
+      </div>
+    </div>
+    <div class="tabs">
+      <button aria-pressed="true">Episodes <span class="count">4</span></button>
+      <button aria-pressed="false">About</button>
+    </div>
+    <div class="feed">
+      <div class="section-head"><h2>Recent</h2><button class="link">See all</button></div>
+      <div class="row">
+        <div class="art no-art" aria-hidden="true"><span>H</span></div>
+        <div class="row-words">
+          <button class="row-title">Harbour sounds</button>
+          <p class="meta tabular">18 min left</p>
+          <div class="progress" role="progressbar" aria-label="Played" aria-valuenow="40" style="--value:40%"></div>
+        </div>
+        <button class="icon-button" aria-label="Add to queue">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+      <article class="note">
+        <div class="note-head">
+          <span class="mini-avatar">L</span><strong>Lena</strong><time datetime="2026-12-03">3 Dec</time>
+        </div>
+        <p class="note-text">Hear the ferry bell at 12:04.</p>
+        <div class="attachment"><strong>MidnightAtTheBreakwater</strong></div>
+      </article>
+      <div class="card">
+        <div class="section-head"><h2>Up next</h2><button class="quiet">Edit</button></div>
+        <p class="empty">Nothing queued. <button class="link">Find shows</button></p>
+      </div>
+      <div class="toolbar"><h2 class="screen-title">Edit profile</h2><button class="quiet">Cancel</button></div>
+      <label class="field"><span>Display name</span><input value="Mira Vale"></label>
+      <label class="field"><span>About</span><textarea>Field recordings from the night ferry.</textarea></label>
+      <label class="field"><span>Visibility</span><select><option>Public</option></select></label>
+      <p class="message" role="status">Draft saved on this device.</p>
+    </div>
+  </section>
+  <section class="appearance-light" aria-label="Coast Journal"></section>
+  <script>
+    const dark = document.querySelector(".appearance-dark");
+    const light = document.querySelector(".appearance-light");
+    light.append(...Array.from(dark.children, part => part.cloneNode(true)));
+    light.querySelector(".portrait-row .meta").textContent = light.getAttribute("aria-label");
+  </script>
+</body>
+</html>
