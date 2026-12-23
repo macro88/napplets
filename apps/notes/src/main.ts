@@ -1,33 +1,16 @@
-import { identity, intent, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
+import { identity, intent, themeGet, themeOnChanged } from '@napplet/sdk';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Session } from './session.js';
 import { hexKey } from './model.js';
 import { btn, glyph, scrollOwner, state } from './view.js';
+import '@napplets/family-kit/family.css';
+import { applyTheme } from '@napplets/family-kit/theme';
 import './styles.css';
 let current: Session | undefined,
   activeKey: string | undefined,
   epoch = 0;
 let pendingNote: string | undefined;
 const stream = document.querySelector<HTMLElement>('#stream')!;
-function apply(t: Theme) {
-  const css = document.documentElement.style;
-  for (const [token, value] of Object.entries({
-    '--bg': t.colors.background,
-    '--ink': t.colors.text,
-    '--accent': t.colors.primary,
-  }))
-    if (value && CSS.supports('color', value)) css.setProperty(token, value);
-  const hex = t.colors.primary?.match(/^#([a-f0-9]{6})$/i);
-  if (hex) {
-    const n = parseInt(hex[1]!, 16);
-    css.setProperty(
-      '--on-accent',
-      (n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 > 145
-        ? '#211f1d'
-        : '#fff',
-    );
-  }
-}
 async function change(key: string, force = false) {
   if (key === activeKey && !force) return;
   const thread = current?.selectedThread();
@@ -81,10 +64,14 @@ document
   .querySelector('#back')!
   .addEventListener('click', () => current?.closeDetail());
 if (runtimeHasDomain('theme')) {
+  let changed = false;
+  themeOnChanged(theme => {
+    changed = true;
+    applyTheme(theme);
+  });
   void themeGet()
-    .then(apply)
+    .then(theme => { if (!changed) applyTheme(theme); })
     .catch(() => {});
-  themeOnChanged(apply);
 }
 async function boot() {
   try {

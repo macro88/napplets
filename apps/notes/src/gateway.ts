@@ -149,7 +149,7 @@ export class Sources {
   }
   portrait(key: string) {
     const person = this.people.get(key);
-    const portrait = el('span', 'portrait');
+    const portrait = el('span', 'mini-avatar');
     portrait.setAttribute('aria-hidden', 'true');
     portrait.dataset.initial = person ? Array.from(person.name)[0] ?? '' : '';
     if (person?.picture && runtimeHasDomain('resource')) {
