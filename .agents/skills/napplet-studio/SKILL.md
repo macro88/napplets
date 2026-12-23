@@ -23,7 +23,7 @@ Before merging, verify that the [Playable gallery workflow](../../../.github/wor
 
 ## First-party visual design
 
-Read [the Studio family direction](family-design.md) and the guest brief before choosing artwork. Bring a distinct subject and icon to each napplet. For new guests, major visual changes or requested reviews, show original studies of the key journeys and family icon in context. Explain how the research and rubric informed the choices. Obtain design approval before development. Record the selected direction in the brief.
+Read [the Studio family design rules](family-design.md) and the guest brief before designing, choosing artwork or building any interface. Those rules take precedence over the pinned upstream UI skill where the two differ. Take colours, type and shared components from the family kit in `packages/family-kit`. Bring a distinct subject and icon to each napplet. For new guests, major visual changes or requested reviews, show original studies of the key journeys and family icon in context. Explain how the research and rubric informed the choices. Obtain design approval before development. Record the selected direction in the brief.
 
 For a Discover release, include an icon and at least one screenshot of the working guest. Verify the actual Discover feed and detail views with the candidate event, including small-screen cropping and a failed media fetch. During the release dry run check the media declarations and byte hashes. Before relay publication, download and verify the HTML and every referenced artwork blob from at least one common mirror.
 
