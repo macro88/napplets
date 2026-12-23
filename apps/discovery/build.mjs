@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const base = new URL('.', import.meta.url);
-const [template, css, notices, regular, semibold, morning, night, bundle] = await Promise.all([
+const [template, family, css, notices, regular, semibold, morning, night, bundle] = await Promise.all([
   readFile(new URL('index.template.html', base), 'utf8'),
+  readFile(new URL(import.meta.resolve('@napplets/family-kit/family.css')), 'utf8'),
   readFile(new URL('src/style.css', base), 'utf8'),
   readFile(new URL('THIRD_PARTY_NOTICES.txt', base), 'utf8'),
   readFile(new URL('fonts/Barlow-Regular.woff2', base)),
@@ -30,7 +31,7 @@ if (notices.includes('-->')) throw new Error('Third-party notices contain an HTM
 const face = (weight, font) => `@font-face { font-family: Barlow; font-weight: ${weight}; font-display: swap; src: url(data:font/woff2;base64,${font.toString('base64')}) format("woff2"); }`;
 const icon = await readFile(new URL('artwork/discover.webp', base));
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const artifact = template.replace('ICON_DATA', 'data:image/webp;base64,' + icon.toString('base64')).replace('/* CSS */', () => [face(400, regular), face(600, semibold), css].join('\n'))
+const artifact = template.replace('ICON_DATA', 'data:image/webp;base64,' + icon.toString('base64')).replace('/* CSS */', () => [face(400, regular), face(600, semibold), family, css].join('\n'))
   .replace('LAUNCH_MORNING', () => 'data:image/jpeg;base64,' + morning.toString('base64'))
   .replace('LAUNCH_NIGHT', () => 'data:image/jpeg;base64,' + night.toString('base64'))
   .replace('<!-- THIRD_PARTY_NOTICES -->', () => `<!--
@@ -48,8 +49,8 @@ await writeFile(new URL('dist/index.html', base), bytes);
 const artifactHash = createHash('sha256').update(bytes).digest('hex');
 const screenshots = [];
 for (const [file, alt] of [
-  ['directory.png', 'Discover showing search, categories and a recommended napplet'],
-  ['details.png', 'Pocket Almanac listing with its cover, description and access requirements'],
+  ['directory.png', 'Discover showing search, categories and a recommendation for Profile'],
+  ['details.png', 'Pocket Almanac listing with its launch photograph, access requirements and publication details'],
 ]) {
   const bytes = await readFile(new URL('artwork/' + file, base));
   const hash = digest(bytes);
