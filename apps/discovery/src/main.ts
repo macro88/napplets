@@ -17,7 +17,7 @@ const template = find<HTMLTemplateElement>('directory-template');
 find('catalog').replaceChildren(template.content);
 template.remove();
 
-const listing = find('listing'), detail = find('detail'), heading = find('heading');
+const listing = find('listing'), detail = find('detail'), searchHeader = find('search-header');
 const search = find<HTMLInputElement>('query'), back = find<HTMLButtonElement>('search-back');
 const clear = find<HTMLButtonElement>('clear');
 const browseControls = find('browse-controls'), feedHeading = find('feed-heading');
@@ -88,10 +88,7 @@ function focus(element: HTMLElement): void {
 function enterSearch(): void {
   if (homeFilters) return;
   homeFilters = { category: selectedCategory, scroll: window.scrollY };
-  heading.textContent = 'Search results';
-  find('eyebrow').textContent = 'Search results';
-  back.hidden = false;
-  listing.classList.add('search-mode');
+  searchHeader.hidden = false;
 }
 
 function leaveSearch(): void {
@@ -101,10 +98,7 @@ function leaveSearch(): void {
   homeFilters = undefined;
   selectedCategory = previous.category;
   search.value = '';
-  heading.textContent = 'Discover';
-  find('eyebrow').textContent = 'Napplet directory';
-  back.hidden = true;
-  listing.classList.remove('search-mode');
+  searchHeader.hidden = true;
   restoringFeed = true;
   renderList();
   window.scrollTo(0, previous.scroll);
@@ -320,7 +314,7 @@ function closeDetail(): void {
   renderList();
   window.scrollTo(0, previous.scroll);
   const restored = [...results.querySelectorAll<HTMLElement>('[data-row]')].find(control => control.dataset.row === returnKey);
-  focus((returnCommunity ? community.returnTarget(returnCommunity) : restored) ?? heading);
+  focus((returnCommunity ? community.returnTarget(returnCommunity) : restored) ?? search);
   restoringFeed = false;
 }
 

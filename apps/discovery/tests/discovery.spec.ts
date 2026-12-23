@@ -1,3 +1,4 @@
+import { accentFills, contrastOf } from '@napplets/family-kit/testing';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import {finalizeEvent} from 'nostr-tools/pure';
@@ -24,7 +25,7 @@ const profiles = [
   { ...profile(2, clock - 1, '{"display_name":"Spoof Studio"}'), sig: '0'.repeat(128) },
 ];
 
-async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pending?: boolean; legacyBrowser?: boolean; pendingProfiles?: boolean; fullHost?: boolean; partialOutbox?: boolean; rejectOutbox?: boolean; embedded?: boolean; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; holdArtwork?: boolean; failArtwork?: boolean } = {},
+async function boot(page: Page, options: { noTheme?: boolean; relay?: boolean; direct?: boolean; pending?: boolean; legacyBrowser?: boolean; pendingProfiles?: boolean; fullHost?: boolean; partialOutbox?: boolean; rejectOutbox?: boolean; embedded?: boolean; community?: 'populated' | 'held' | 'invalid'; holdRecommenderProfile?: boolean; holdArtwork?: boolean; failArtwork?: boolean } = {},
   feed?: ReturnType<typeof manifest>[], exactOnly: ReturnType<typeof manifest>[] = [], profileRecords = profiles) {
   const external: string[] = [];
   await page.route(/^https?:/, route => {
@@ -122,7 +123,7 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pe
         supported: async () => [{kind: 30267, type: 'app collections', addressable: true, supportedItemTypes: ['address']}],
         add: async (...args: unknown[]) => {fixture.listCalls.push(args); return fixture.listResult;},
       } : undefined,
-      theme: {
+      theme: options.noTheme ? undefined : {
         get: async () => ({ colors: { background: '#ffffff' } }),
         onChanged: (listener: (theme: unknown) => void) => {
           fixture.theme = listener;
@@ -145,9 +146,47 @@ async function boot(page: Page, options: { relay?: boolean; direct?: boolean; pe
   return external;
 }
 
+async function setAppearance(page: Page, theme: string) {
+  const background = theme === 'dark' ? '#211e1d' : '#f5f2e9';
+  await page.evaluate(background => (window as any).fixture.theme({ colors: { background } }), background);
+}
+
+test('only the detail action fills with the shell accent, including live changes', async ({page}) => {
+  await boot(page, { community: 'populated', fullHost: true });
+  await expect(page.locator('.community-app')).toBeVisible();
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  expect(await page.evaluate(accentFills)).toEqual([]);
+  await page.getByRole('searchbox').fill('Grid');
+  expect(await page.evaluate(accentFills)).toEqual([]);
+  await page.getByRole('button', {name: 'Details for Grid Game'}).click();
+  const open = page.getByRole('button', {name: 'Open Napplet', exact: true});
+  await expect(open).toBeVisible();
+  for (const primary of ['rgb(28, 64, 122)', 'rgb(231, 220, 185)']) {
+    await page.evaluate(primary => (window as any).fixture.theme({
+      colors: { background: '#151515', text: '#ffffff', primary },
+    }), primary);
+    expect(await page.evaluate(accentFills)).toEqual(['Open Napplet']);
+    await expect(open).toHaveCSS('background-color', primary);
+    const foreground = await open.evaluate(el => getComputedStyle(el).color);
+    expect(contrastOf(foreground, primary)).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test('without Theme, system appearance switches the directory and fallback photograph', async ({page}) => {
+  await boot(page, {noTheme: true}, [tool]);
+  await page.getByRole('button', {name: 'Details for Relay Tool'}).click();
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({colorScheme});
+    const dark = colorScheme === 'dark';
+    await expect(page.locator('.launch-cover img:visible')).toHaveClass(dark ? 'launch-night' : 'launch-morning');
+    await expect(page.locator('body')).toHaveCSS('color', dark ? 'rgb(247, 239, 230)' : 'rgb(37, 44, 41)');
+    expect(await page.evaluate(accentFills)).toEqual(['Open Napplet']);
+  }
+});
+
 test('browse, search signed metadata, inspect details and restore keyboard position in both themes', async ({ page }, info) => {
   const external = await boot(page);
-  await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search Napplets' })).toBeVisible();
   const first = page.getByRole('button', { name: 'Details for Relay Tool' });
   const second = page.getByRole('button', { name: 'Details for Grid Game' });
   await expect(first).toBeVisible();
@@ -158,6 +197,7 @@ test('browse, search signed metadata, inspect details and restore keyboard posit
   await page.screenshot({ path: info.outputPath('home-light.png') });
   await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#0b141d' } }));
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('body')).toHaveCSS('color', 'rgb(247, 239, 230)');
   await page.screenshot({ path: info.outputPath('home-dark.png') });
   await page.evaluate(() => (window as any).fixture.theme({ colors: { background: '#fdfdfd' } }));
 
@@ -492,7 +532,7 @@ test('detail keeps the theme’s launch cover separate from missing publisher me
   await expect(page.locator('#publisher-name')).toContainText('npub');
   await page.setViewportSize({width: 350, height: 720});
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    await setAppearance(page, theme);
     const cover = page.locator('.launch-cover img:visible');
     await expect(cover).toHaveCount(1);
     await expect(cover).toHaveClass(theme === 'dark' ? 'launch-night' : 'launch-morning');
@@ -563,12 +603,12 @@ test('compact phone feed keeps search, publisher, age and touch actions visible 
   await expect(first.locator('.row-age')).toHaveAttribute('datetime', /T/);
   for (const width of [320, 390]) {
     await page.setViewportSize({width, height: 844});
-    await expect(page.getByRole('heading', {name: 'Discover', exact: true})).toBeInViewport();
+    await expect(page.getByRole('heading', {name: 'Discover', exact: true})).toHaveCount(0);
     await expect(page.getByRole('searchbox', {name: 'Search Napplets'})).toBeInViewport();
     expect(await page.locator('#browse-controls').evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(65);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     for (const theme of ['light', 'dark']) {
-      await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      await setAppearance(page, theme);
       await page.screenshot({path: info.outputPath(`feed-community-${width}-${theme}.png`)});
     }
   }
@@ -700,7 +740,7 @@ test('same-publisher apps have legible title initials and stable distinct colour
   const initial = await colours();
   expect(initial[0]!.background).not.toBe(initial[1]!.background);
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+    await setAppearance(page, theme);
     expect(await colours()).toEqual(initial);
     await page.screenshot({path: info.outputPath(`initials-${theme}.png`)});
     for (const colour of initial) {
@@ -790,13 +830,13 @@ for (const [theme, width] of [['light', 320], ['dark', 390]] as const) {
     await page.setViewportSize({width, height: 620});
     await page.emulateMedia({reducedMotion: 'reduce'});
     await boot(page, {pending: true});
-    await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
+    await setAppearance(page, theme);
     const open = page.getByRole('button', {name: 'Open Grid Game', exact: true});
     await expect(open).toBeVisible();
     await expect(open.locator('.open-label')).toBeVisible();
     await expect(open.locator('.open-spinner')).toBeHidden();
     const before = (await open.boundingBox())!;
-    expect([before.width, before.height]).toEqual([64, 44]);
+    expect([before.width, before.height]).toEqual([64, 48]);
     await open.click();
     const busy = page.getByRole('button', {name: 'Opening Grid Game…', exact: true});
     await expect(busy).toHaveAttribute('aria-busy', 'true');
