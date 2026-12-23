@@ -450,7 +450,7 @@ test('clears completed row feedback when the user changes the list context', asy
 
   await opened();
   await search.fill('No matching body');
-  await expect(page.getByText('No matches in the loaded results.')).toBeVisible();
+  await expect(page.getByText('No matches in the publications your relays returned.')).toBeVisible();
   await cleared();
   await page.getByRole('button', {name: 'Clear search'}).click();
   await opened();
@@ -505,6 +505,69 @@ for (const status of ['opened', 'denied'] as const) {
     expect(await page.evaluate(() => (window as any).fixture.opens)).toHaveLength(2);
   });
 }
+
+const searchFeed = (length: number, titles: Record<number, string>) => Array.from({length}, (_, index) => manifest({
+  d: 'search-' + index, title: titles[index] ?? 'Filler ' + index, timestamp: clock - index,
+  extra: titles[index] ? [['t', 'tool']] : [],
+}));
+
+test('a search with few matches keeps reading older pages and stops once it has enough', async ({page}) => {
+  const titles = Object.fromEntries([25, 26, 27, 28, 29, 58].map(index => [index, 'Calendar ' + index]));
+  await boot(page, {}, searchFeed(60, titles));
+  await expect(page.getByRole('listitem')).toHaveCount(8);
+  await page.getByRole('searchbox', {name: 'Search Napplets'}).fill('calendar');
+  await expect(page.locator('#notice')).toHaveText('Searching…');
+  await expect(page.locator('#empty')).toBeHidden();
+  await expect(page.getByRole('listitem')).toHaveCount(5);
+  await expect(page.locator('#notice')).toBeHidden();
+  const more = page.getByRole('button', {name: 'Search more', exact: true});
+  await expect(more).toHaveClass('secondary');
+  await expect(page.getByRole('button', {name: 'Details for Calendar 58'})).toHaveCount(0);
+  await more.click();
+  await expect(page.getByRole('button', {name: 'Details for Calendar 58'})).toBeVisible();
+  await expect(more).toBeHidden();
+});
+
+test('a category with few matches reads older pages, and browsing without a filter does not', async ({page}) => {
+  await boot(page, {}, searchFeed(40, {30: 'Late tool'}));
+  await expect(page.getByRole('listitem')).toHaveCount(8);
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('listitem')).toHaveCount(8);
+  await page.getByRole('button', {name: 'Tools', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Details for Late tool'})).toBeVisible();
+});
+
+test('an interrupted search says not found yet and Search more resumes it', async ({page}, info) => {
+  await boot(page, {}, searchFeed(40, {30: 'Calendar'}));
+  await expect(page.getByRole('listitem')).toHaveCount(8);
+  await page.evaluate(() => { (window as any).fixture.fail = true; });
+  await page.getByRole('searchbox', {name: 'Search Napplets'}).fill('calendar');
+  await expect(page.getByText('Not found yet.', {exact: true})).toBeVisible();
+  const more = page.getByRole('button', {name: 'Search more', exact: true});
+  await expect(more).toHaveClass('primary');
+  await page.screenshot({path: info.outputPath('not-found-yet.png')});
+  await page.evaluate(() => { (window as any).fixture.fail = false; });
+  await more.click();
+  await expect(page.getByRole('button', {name: 'Details for Calendar', exact: true})).toBeVisible();
+});
+
+test('a search stops at the read limit and says what it left out', async ({page}) => {
+  await boot(page, {}, searchFeed(200, {190: 'Calendar'}));
+  await expect(page.getByRole('listitem')).toHaveCount(8);
+  await page.getByRole('searchbox', {name: 'Search Napplets'}).fill('calendar');
+  await expect(page.getByText(/^No matches. Discover reached its search limit/)).toBeVisible({timeout: 20_000});
+  await expect(page.getByRole('button', {name: 'Search more', exact: true})).toBeHidden();
+  await expect(page.locator('#coverage')).toContainText('Directory limit reached');
+});
+
+test('clearing the search stops it reading older pages', async ({page}) => {
+  await boot(page, {}, searchFeed(60, {}));
+  const search = page.getByRole('searchbox', {name: 'Search Napplets'});
+  await search.fill('calendar');
+  await search.fill('');
+  await page.waitForTimeout(500);
+  await expect(page.locator('#coverage')).toContainText('8 verified publications');
+});
 
 test('detail uses signed metadata and keeps opening reachable at narrow widths', async ({ page }) => {
   await boot(page, { direct: true });
