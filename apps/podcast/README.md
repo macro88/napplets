@@ -1,8 +1,8 @@
 # Podcast
 
-Try an episode on Nostr, bring a public RSS feed, or resume the one you left. If you try another episode, open **Queue** and choose **Resume at** to return to the one you left. Tap its title for full details. Choose **Edit** to reorder or remove episodes. A bookmark is private. Share moment opens a separate preview of the exact public post and asks the shell for approval. [Playable Studio preview](https://macro88.github.io/napplets/podcast/)
+Try an episode on Nostr, bring a public RSS feed, or resume the one you left. If you try another episode, open **Queue** and choose **Resume** to return to the one you left. Tap its title for full details. Choose **Edit** to reorder or remove episodes. A bookmark is private. **Share this moment** opens a separate preview of the exact public post and asks the shell for approval. [Playable Studio preview](https://macro88.github.io/napplets/podcast/)
 
-Select **Play episode** to hear an original 24-second harbour sound study. Tap **Bookmark**, try another episode, and open **Queue** to see where playback will return. To try RSS in the gallery, paste `https://fieldnotes.example/feed.xml`. The gallery contains three fictional shows, resets its library on reload, and declines public posting. A compatible shell supplies real events, public resources, scoped storage and the player.
+Select Play beside **The harbour after dark** to hear an original 24-second harbour sound study. Tap **Bookmark**, try another episode, and open **Queue** to see where playback will return. To try RSS in the gallery, paste `https://fieldnotes.example/feed.xml`. The gallery contains three fictional shows, resets its library on reload, and declines public posting. A compatible shell supplies real events, public resources, scoped storage and the player.
 
 ![Podcast playing the harbour study](artwork/podcast-playing.png)
 
@@ -12,10 +12,22 @@ Select **Play episode** to hear an original 24-second harbour sound study. Tap *
 | --- | --- |
 | MEDIA and STORAGE, required | A shell-owned finite player reports available controls, position and natural completion. One scoped library record persists the queue, return episode, progress, follows, private bookmarks and Wi-Fi preference. A storage refusal leaves the last saved plan available. |
 | OUTBOX, optional | Read kind 54 episodes and kind 10154 show information. An unavailable relay leaves the saved library usable. A public timestamp post needs a reviewed kind 1 publication. Unconfirmed delivery disables retry on that draft. |
+| IDENTITY, optional | Read the active public key and follows to show shares. Changing identity clears the previous results. |
+| LINK, optional | Ask the shell to open a show’s public website. |
 | RESOURCE, optional | Read approved podcast artwork, public RSS/Atom XML, chapter JSON, plain transcripts, SRT and WebVTT. Missing extras leave the episode playable. The guest sends no direct network requests. |
 | THEME and KEYS, optional | Host colors and registered play/pause, rewind and bookmark actions. The standalone controls also support keyboard navigation and system light/dark appearance. |
 
-## Podcast 0.2.0
+## Podcast 0.3.0
+
+Home offers the last unfinished episode, new episodes from shows you follow and a starter when available. The library upgrades in place on its next save. Completed episodes appear as Played. Use Search to find a show, or add a public feed in Explore. The player keeps chapters, timed transcripts and show notes together. Up next shows where playback will return before the rest of the queue.
+
+The optional Shared tab shows resolved podcast references in recent public posts by people you follow. Listening and following stay private. A show or moment can be posted only after you review its public text and approve it in the shell.
+
+### Starter selection blocks release
+
+The release bundle is an empty placeholder. Until the publisher chooses and signs a set, the release build opens with Add RSS feed and recent episodes. The separate fixture build uses fictional data and must never be distributed. Run `pnpm starters check` from the repository root to verify the signed set before preparing a release. Rebuild and verify the guest after selection.
+
+### Shell support
 
 In Hypergolic v0.6.1, review a new audio source before playback. For compatible files, choose **Save offline** at approval. The speaker menu offers playback speed, a sleep timer and removal of saved audio. The player manages these files. Podcast cannot enumerate them or schedule Wi-Fi transfers through the standard interface. A transition to a new episode can require another approval.
 

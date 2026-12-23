@@ -1,0 +1,148 @@
+.show-link, .times, .transport, .player-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.show-link .link {
+  font-weight: 650;
+  text-align: start;
+}
+.show-link .link::after {
+  content: "›";
+}
+.playerState {
+  margin-block: 4px;
+  font-size: 0.86em;
+}
+.seek {
+  margin: 0;
+  position: relative;
+}
+.track {
+  position: absolute;
+  inset: 50% 9px auto;
+  transform: translateY(-50%);
+  display: flex;
+  pointer-events: none;
+}
+.segment {
+  width: var(--value);
+  padding-inline: 1px;
+}
+.segment .progress {
+  height: 6px;
+}
+#scrub {
+  position: relative;
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  height: 48px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+#scrub::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--ink);
+}
+#scrub::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--ink);
+}
+#scrub:disabled { cursor: default; }
+.seek + .times { margin-top: -6px; }
+.chapter-line {
+  font-size: 0.9em;
+  text-align: center;
+}
+.transport {
+  justify-content: center;
+  gap: clamp(10px, 6vw, 36px);
+  margin: 10px 0 14px;
+}
+.skip {
+  position: relative;
+  font-size: 0.72em;
+  font-weight: 700;
+  padding: 0.35em 0 0;
+}
+.skip .icon {
+  position: absolute;
+  width: max(32px, 2.75em);
+  height: max(32px, 2.75em);
+  stroke-width: 1.45;
+  inset: 0;
+  margin: auto;
+}
+.transport .heroControl {
+  width: 74px;
+  height: 74px;
+  padding: 0;
+  border-radius: 30%;
+}
+.heroControl .icon {
+  width: 25px;
+  height: 25px;
+}
+.heroControl[aria-label="Pause"] .icon {
+  stroke-width: 4px;
+  stroke-linecap: butt;
+}
+.player-tools {
+  gap: 8px;
+  align-items: stretch;
+}
+.player-tools button {
+  flex: 1 1 0;
+  padding: 6px 4px;
+  gap: 4px;
+  font-size: 0.92em;
+}
+.passage {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  width: 100%;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  line-height: 1.5;
+}
+.passage mark {
+  background: var(--tint);
+  color: var(--ink);
+  font-weight: 700;
+}
+.passage .cue {
+  color: var(--muted);
+  flex-shrink: 0;
+  font-size: 0.9em;
+}
+.passage[aria-current], .passage[aria-current] .cue {
+  color: var(--accent);
+  font-weight: 650;
+}
+@container (max-width: 22rem) {
+  .player-tools button { flex-direction: column; }
+}
+@container (max-width: 19rem) {
+  .player-tools button { flex: 1 1 5em; }
+  .transport { gap: 10px; }
+  .transport .heroControl { width: 62px; height: 62px; }
+  .passage { flex-wrap: wrap; gap: 4px; }
+  .skip .icon { width: 48px; height: 48px; }
+}
+@media (max-height: 399px) {
+  .player .artwork { margin-bottom: 0; }
+  .player .transport { margin: 4px 0; }
+  .player h1 { font-size: 1.35em; }
+}

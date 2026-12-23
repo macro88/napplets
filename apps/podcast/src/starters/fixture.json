@@ -1,0 +1,178 @@
+{
+  "set": {
+    "kind": 30004,
+    "created_at": 1700000300,
+    "tags": [
+      [
+        "d",
+        "podcast-starters"
+      ],
+      [
+        "e",
+        "677b2ac601dcb4fa632789eec385cf06735528127479bdc2025769afe7c74f6d",
+        "wss://relay.example"
+      ],
+      [
+        "e",
+        "dafd033ba6e34d6cfe33175ddca97bf48583a590597e43ca8f05d96cf2591aa2",
+        "wss://relay.example"
+      ],
+      [
+        "e",
+        "b39a97192892d78f2cfae271f54c8f004b63a68ab60a1d1b5391babaabc49dac",
+        "wss://relay.example"
+      ]
+    ],
+    "content": "",
+    "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "id": "fc1cdcf5cbfcc47ed6aed44f19135945609a1e45ff5335575935d84a46b16f79",
+    "sig": "d0b9e2bb8a969883f245d1774e6e48721839d01cfbc2351f49ce7d9a0a35545f5273be9d8f09dcfd39364f0dbc0d227effbf107b16fd0923dd5894ff60661df2"
+  },
+  "episodes": [
+    {
+      "kind": 54,
+      "created_at": 1700000250,
+      "tags": [
+        [
+          "audio",
+          "https://fieldnotes.example/harbour.m4a",
+          "audio/mp4"
+        ],
+        [
+          "title",
+          "Why satellites fall slowly"
+        ],
+        [
+          "description",
+          "What keeps a satellite in orbit?"
+        ],
+        [
+          "image",
+          "https://fieldnotes.example/cover.jpg"
+        ],
+        [
+          "duration",
+          "24"
+        ],
+        [
+          "chapters",
+          "https://fieldnotes.example/chapters.json"
+        ],
+        [
+          "transcript",
+          "https://fieldnotes.example/transcript.vtt"
+        ]
+      ],
+      "content": "",
+      "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "id": "677b2ac601dcb4fa632789eec385cf06735528127479bdc2025769afe7c74f6d",
+      "sig": "5e3ec3edd3a4448dd5c074c42e68bb21bdefe843432fad87f21c3c51f76efa7cdbbbc64021f24f2a8f428eddc4f4254b2d3f90c1e1102937983b8ad1bca451ec"
+    },
+    {
+      "kind": 54,
+      "created_at": 1700000260,
+      "tags": [
+        [
+          "audio",
+          "https://fieldnotes.example/city.m4a",
+          "audio/mp4"
+        ],
+        [
+          "title",
+          "How to follow a river through an unfamiliar city using only the sound of its bridges and the birds on its banks"
+        ],
+        [
+          "description",
+          "A walk through the city by ear."
+        ]
+      ],
+      "content": "",
+      "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+      "id": "dafd033ba6e34d6cfe33175ddca97bf48583a590597e43ca8f05d96cf2591aa2",
+      "sig": "7e6859a2a7dffc7ee0f6ea3312bbc76a6551d2fc88d7a7ba58aae7281743de3fdd8363a1aceb00565bfde6796a55f426cb30ac14babba6f4b2934d4d27d47349"
+    },
+    {
+      "kind": 54,
+      "created_at": 1700000240,
+      "tags": [
+        [
+          "audio",
+          "https://fieldnotes.example/clay.m4a",
+          "audio/mp4"
+        ],
+        [
+          "title",
+          "Who owns a crater?"
+        ],
+        [
+          "description",
+          "How lunar features get their names."
+        ],
+        [
+          "image",
+          "https://fieldnotes.example/cover.jpg"
+        ]
+      ],
+      "content": "",
+      "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "id": "b39a97192892d78f2cfae271f54c8f004b63a68ab60a1d1b5391babaabc49dac",
+      "sig": "46d328a1505c7a6dc45c3a7467d1a1e71c58249fe6b05abd00dd44ec2e9793fef343d378e507dc0c08d595c033fbf9db225a5ced8ad947b60dbc69a009a8fc21"
+    }
+  ],
+  "shows": [
+    {
+      "kind": 10154,
+      "created_at": 1700000200,
+      "tags": [
+        [
+          "title",
+          "Low Orbit"
+        ],
+        [
+          "description",
+          "Space, explained at walking pace."
+        ],
+        [
+          "website",
+          "https://loworbit.example/"
+        ],
+        [
+          "image",
+          "https://fieldnotes.example/cover.jpg"
+        ],
+        [
+          "p",
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host"
+        ]
+      ],
+      "content": "",
+      "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "id": "79c34903067492cefdb5cf9927d65cd0f8578a82e6a9f0400f2ba1878d663404",
+      "sig": "92f849ccca04e9fedde229bd1d63a8c730d6d4371f3905aab41578a48bf6098d03cabfa7719222cda207aa3455de65b3c14a9d9301baead39aafe8e0556ecb73"
+    },
+    {
+      "kind": 10154,
+      "created_at": 1700000201,
+      "tags": [
+        [
+          "title",
+          "Field Notes"
+        ],
+        [
+          "description",
+          "Sounds from the field."
+        ],
+        [
+          "p",
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "host"
+        ]
+      ],
+      "content": "",
+      "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+      "id": "25abb92956be67eff85af5ccf20b3bb5a043de506245ec8a22f983551d7d371a",
+      "sig": "ea632e0f9ac6d85917eb842d7cf5425e1e19f07ab7b07bd3afa85a6109206c24972e741654d4d8fe5eabd96b952c6b5908d42d73ceb22ff6805b064a50db8311"
+    }
+  ]
+}

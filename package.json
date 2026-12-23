@@ -12,6 +12,7 @@
     "guests:quality": "node studio/scripts/guest-quality.mjs",
     "family:check": "node studio/scripts/family-check.mjs",
     "studio:test": "node --test studio/scripts/*.test.mjs",
+    "starters": "node studio/scripts/podcast-starters.mjs",
     "release:prepare": "node studio/scripts/prepare-release.mjs",
     "release:local": "node studio/scripts/publish-release.mjs"
   },

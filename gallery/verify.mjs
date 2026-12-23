@@ -238,6 +238,7 @@ try {
   await notes.locator("#content .body").filter({hasText:"Which route did you take?"}).waitFor();
   await page.getByRole("link", {name: "All napplets"}).click();
   await page.getByRole("link", {name: "Try Podcast"}).click();
+  if (process.env.PODCAST_SHOTS) await page.setViewportSize({ width: 1240, height: 1206 });
   const podcast = page.frameLocator("iframe");
   const control = (name) => podcast.getByRole("button", { name, exact: true });
   const podcastShot = async (name) => {
@@ -248,17 +249,17 @@ try {
   const podcastManifest = await (await page.request.get(new URL("unsigned-manifest.json", page.url()).href)).json();
   assert(podcastManifest.tags.some(([k,v]) => k === "x" && v === sampleHash));
   await page.emulateMedia({colorScheme: "dark"});
-  await podcast.locator(".feature img").waitFor();
+  await podcast.locator("[data-main] .episodeRow img").first().waitFor();
   await shot("podcast-playground");
   await podcastShot("home");
-  await control("Play episode").click();
+  await control("Play The harbour after dark").click();
   await control("Pause").waitFor();
   await podcast.locator("#scrub").fill("8");
   await podcast.getByText("0:08", {exact:true}).first().waitFor();
   await podcastShot("player");
   await control("Bookmark this moment").click();
   await podcast.getByRole("status").getByText(/Saved at/).waitFor();
-  await control("Share moment").click();
+  await control("Share this moment").click();
   await podcast.getByText("Public on Nostr", {exact:true}).waitFor();
   await podcastShot("share");
   await control("Cancel").click();

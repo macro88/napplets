@@ -29,6 +29,9 @@ export interface Feed {
   id: string;
   title: string;
   episodes: Episode[];
+  image?: string;
+  description?: string;
+  website?: string;
 }
 export const formatTime = (seconds: number) => {
   const value = Math.max(0, Math.floor(seconds || 0));
@@ -229,6 +232,20 @@ export function parseFeed(raw: string, url: string, imported: boolean | "private
     title: show,
     episodes: [],
   };
+  if (!local) {
+    feed.description = clean(simple(channel, "description") || simple(channel, "subtitle"), 1500)
+      .replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() || undefined;
+  }
+  // Only a fetched public feed may supply links or remote artwork for a show.
+  if (!imported) {
+    const art = child(channel, "image") ?? child(channel, "logo");
+    if (art) feed.image = resolve(art, art.getAttribute("href") || simple(art, "url") || art.textContent);
+    const page = Array.from(channel.children).find(
+      el => el.localName === "link" && [null, "alternate"].includes(el.getAttribute("rel")),
+    );
+    const website = resolve(page, page?.getAttribute("href") || page?.textContent);
+    if (website && website !== url) feed.website = publicUrl(website);
+  }
   const seen = new Set<string>();
   for (const item of Array.from(channel.children)
     .filter((c) => ["item", "entry"].includes(c.localName))
@@ -334,12 +351,41 @@ function shareableRelay(value: string): boolean {
   }
 }
 const eventKey = /^nostr:([a-f0-9]{64})$/;
+export type ShowInfo = {
+  id: string;
+  title: string;
+  image?: string;
+  description?: string;
+  website?: string;
+  hosts: string[];
+};
+
+function label(ev: NostrEvent, key: string) {
+  return clean(ev.tags.find(tag => tag[0] === key)?.[1], 2048);
+}
+
+export function showInfo(ev: NostrEvent): ShowInfo {
+  const hosts = new Set<string>();
+  let website: string | undefined;
+  for (const [key, value, role] of ev.tags) {
+    if (!value) continue;
+    if (key === "website") website ??= publicUrl(value);
+    if (key === "p" && role === "host" && /^[a-f0-9]{64}$/.test(value)) hosts.add(value);
+  }
+  return {
+    id: "nostr:" + ev.pubkey,
+    title: label(ev, "title") || "Nostr podcast",
+    image: https(label(ev, "image")),
+    description: label(ev, "description") || undefined,
+    website,
+    hosts: [...hosts],
+  };
+}
+
 export function nostrEpisodes(
   events: RelayEventResult[],
   shows: NostrEvent[],
 ): Episode[] {
-  const label = (ev: NostrEvent, key: string) =>
-    clean(ev.tags.find((t) => t[0] === key)?.[1], 2048);
   const names = new Map<string, NostrEvent>();
   for (const s of [...shows]
     .filter((s) => s.kind === 10154)

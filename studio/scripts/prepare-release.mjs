@@ -8,6 +8,8 @@ const [guest, version, run] = process.argv.slice(2);
 assert(/^[a-z][a-z0-9-]+$/.test(guest ?? '') && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version ?? '') && /^\d+$/.test(run ?? ''),
   'Usage: node studio/scripts/prepare-release.mjs shortwave 0.1.0-alpha.1 RUN_ID');
 const policy = JSON.parse(await readFile(`studio/releases/${guest}.json`));
+const starters = guest === 'podcast' ? await import('./podcast-starters.mjs') : null;
+const bundle = await starters?.checkPodcastRelease();
 const gh = (...args) => execFileSync('gh', [...args, '--repo', 'macro88/napplets'], { encoding: 'utf8' });
 const source = JSON.parse(gh('run', 'view', run, '--json', 'workflowName,headSha,headBranch,event,conclusion,url'));
 assert(source.workflowName === 'Playable gallery' && source.headBranch === 'main' &&
@@ -21,6 +23,7 @@ try {
   gh('run', 'download', run, '--name', policy.artifact, '--dir', dist);
   const manifest = JSON.parse(await readFile(path.join(dist, '.nip5a-manifest.json')));
   const bytes = await readFile(path.join(dist, 'index.html'));
+  if (starters) starters.checkCandidate(bytes, bundle);
   const hash = createHash('sha256').update(bytes).digest('hex');
   assert.equal(manifest.artifactHash, hash);
   for (const [key, value] of [['d', policy.app], ['x', hash]]) {

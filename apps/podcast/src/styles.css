@@ -1,131 +1,11 @@
-:root {
-  color-scheme: light dark;
-  --bg: #f7f4ed;
-  --ink: #242725;
-  --accent: #aa4708;
-  --on: #fff9ed;
-  --line: color-mix(in srgb, var(--ink) 20%, var(--bg));
-  --muted: color-mix(in srgb, var(--ink) 73%, var(--bg));
-  --well: color-mix(in srgb, var(--ink) 6%, var(--bg));
-  --tint: color-mix(in srgb, var(--accent) 12%, var(--bg));
-  font:
-    clamp(0.875rem, 0.84rem + 0.13vw, 1rem)/1.42 system-ui,
-    sans-serif;
-  color: var(--ink);
-  background: var(--bg);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1b1e20;
-    --ink: #f6f2e8;
-    --accent: #f5a04b;
-    --on: #21180f;
-  }
-}
-* {
-  box-sizing: border-box;
-}
-html,
-body,
-#app,
-.layout {
+@import "./home.css";
+@import "./player.css";
+@import "./show.css";
+
+html, body, #app, .layout {
   height: 100%;
   margin: 0;
   background: var(--bg);
-}
-button,
-textarea,
-input {
-  font: inherit;
-  color: inherit;
-}
-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  min-height: 40px;
-  padding: 0.42rem 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-button:disabled {
-  opacity: 0.48;
-  cursor: default;
-}
-button:focus-visible,
-textarea:focus-visible,
-input:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-}
-button:hover:enabled {
-  background: var(--well);
-}
-button.primary,
-button.heroControl {
-  background: var(--accent);
-  color: var(--on);
-  border-color: transparent;
-}
-button.primary:hover:enabled,
-button.heroControl:hover:enabled {
-  background: var(--accent);
-  filter: brightness(0.92);
-}
-h1,
-h2,
-h3,
-p {
-  margin: 0;
-}
-h1,
-h2,
-.episodeTitle,
-.titleLink {
-  font-family: Georgia, "Times New Roman", serif;
-  font-weight: 400;
-  line-height: 1.18;
-}
-h1 {
-  font-size: 1.5rem;
-  overflow-wrap: break-word;
-  text-wrap: balance;
-}
-h2 {
-  font-size: 1.4rem;
-  margin-block: 0.85rem 0.65rem;
-}
-h3 {
-  font-size: 0.96rem;
-  margin: 1.3rem 0 0.45rem;
-}
-h1:focus {
-  outline: 0;
-}
-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 48px;
-  margin-bottom: 12px;
-}
-header h1 {
-  flex: 1;
-  min-width: 0;
-}
-header:has(.homeAdd, > [data-action="feed"]),
-.homeAdd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-header:has(.homeAdd, > [data-action="feed"]) h1 {
-  flex-basis: max-content;
 }
 #app {
   container-type: inline-size;
@@ -133,6 +13,7 @@ header:has(.homeAdd, > [data-action="feed"]) h1 {
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 .center {
   min-width: 0;
@@ -140,9 +21,8 @@ header:has(.homeAdd, > [data-action="feed"]) h1 {
   display: flex;
   flex-direction: column;
 }
-[data-main],
-aside {
-  padding: 12px 16px 18px;
+[data-main], aside {
+  padding: 12px var(--pad) 18px;
   min-width: 0;
   overflow: auto;
   scrollbar-width: thin;
@@ -150,65 +30,71 @@ aside {
 [data-main] {
   flex: 1;
 }
-.browse,
-.asideQueue,
-.tiny {
+[data-main]:has(> .top, > .player, > .show) {
+  padding-top: 0;
+}
+.browse, .asideQueue, .tiny {
   display: none;
 }
-.feature {
-  padding: 0 0 15px;
-  border-bottom: 1px solid var(--line);
+button[data-action] {
+  min-block-size: 48px;
+  min-inline-size: 48px;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
-.featureWords {
-  padding-top: 0.8rem;
+button.icon-button {
+  width: 48px;
+  margin: 0;
 }
-.feature h2 {
-  margin: 0.3rem 0 0.7rem;
+button[aria-pressed="true"].secondary {
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--accent);
+  font-weight: 650;
 }
-.titleLink {
-  font-size: clamp(1.6rem, 3.5vw, 2.15rem);
-  text-align: start;
-  justify-content: start;
-  padding: 0;
-  border: 0;
-  border-radius: 3px;
+button:is([data-action^="play"]:not([data-action="player"]), [data-action="queued"], [data-action="resume"], [data-action="return"]) .icon,
+button[data-action="toggle"]:not([aria-label="Pause"]) .icon {
+  fill: currentColor;
+}
+h2 {
+  margin-block: 0.85rem 0.65rem;
+}
+h1:focus {
+  outline: 0;
+}
+.toolbar {
+  min-height: 48px;
+  margin-bottom: 12px;
+}
+.toolbar h1 {
+  flex: 1;
+  min-width: 0;
+}
+.toolbar:has(> [data-action="feed"]) {
+  flex-wrap: wrap;
+}
+.toolbar:has(> [data-action="feed"]) h1 {
+  flex-basis: max-content;
+}
+.tabs {
+  margin-inline: 0;
+}
+.actions {
+  margin-block: 12px;
+}
+.actions > * {
+  flex: 1 1 auto;
+  max-width: 100%;
+  padding-inline: 0.6rem;
 }
 .episodeTitle {
-  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  font: 700 clamp(1.6rem, 4vw, 2.2rem)/1.12 var(--serif);
+  letter-spacing: -0.045em;
   margin: 0.45rem 0;
 }
-.cover {
-  display: grid;
+.cover, .mini-avatar, .portrait {
   position: relative;
-  place-content: center;
-  isolation: isolate;
-  overflow: hidden;
-  aspect-ratio: 1;
-  width: 44px;
-  flex: none;
-  border-radius: 6px;
-  color: var(--art-ink);
-  background:
-    repeating-radial-gradient(
-      ellipse at 78% 116%,
-      transparent 0 6px,
-      var(--art-line) 6px 8px,
-      transparent 8px 13px
-    ),
-    var(--art-bg);
 }
-.cover span {
-  font:
-    italic 1.1rem Georgia,
-    serif;
-  background: var(--art-bg);
-  border-radius: 50%;
-  padding: 0.12em;
-}
-.cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.cover img, .mini-avatar img, .portrait img {
   position: absolute;
   inset: 0;
 }
@@ -216,273 +102,78 @@ aside {
   width: 100%;
   aspect-ratio: 2.22;
   max-height: 255px;
-  border-radius: 10px;
+  border-radius: 1rem;
 }
 .cover.large span {
   font-size: clamp(2rem, 6vw, 5rem);
 }
-.palette-0 {
-  --art-bg: #283e48;
-  --art-ink: #f6ede3;
-  --art-line: #668995;
-}
-.palette-1 {
-  --art-bg: #a94830;
-  --art-ink: #ffead4;
-  --art-line: #df9274;
-}
-.palette-2 {
-  --art-bg: #475b49;
-  --art-ink: #edf1dc;
-  --art-line: #839e85;
-}
-.palette-3 {
-  --art-bg: #454356;
-  --art-ink: #f5e9d8;
-  --art-line: #827e96;
-}
-.sub,
-.empty,
-.playerState,
-.times {
+.sub, .times {
   color: var(--muted);
-}
-.sub,
-.times {
-  font-size: 0.86rem;
+  font-size: 0.86em;
 }
 .sub {
   display: block;
-  overflow-wrap: anywhere;
 }
 .empty {
   padding: 0.85rem 0;
   max-width: 58ch;
 }
-.glyph {
-  height: 1.25rem;
-  width: 1.25rem;
-  flex: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.row-title {
+  line-height: 1.25;
+  width: 100%;
 }
-.filled {
-  fill: currentColor;
-  stroke-width: 1;
-}
-.episodeRow {
-  padding: 8px 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 65px;
-  border-bottom: 1px solid var(--line);
-}
-.rowWords {
-  flex: 1;
-  min-width: 0;
-}
-.rowTitle,
-.quiet,
-.inline,
-.cue,
-.listLink {
-  border: 0;
-  background: transparent;
-}
-.rowTitle {
-  justify-content: start;
-  padding: 0;
-  min-height: unset;
-  font-weight: 650;
-  text-align: left;
+.row-words {
   line-height: 1.35;
 }
-.quiet,
-.circle {
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  flex: none;
+.row-words .row-title:has(+ .meta) {
+  align-items: end;
+  padding-bottom: 0.15rem;
 }
-.circle {
-  border-radius: 50%;
-}
-.rowActions,
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.actions {
-  margin: 12px 0;
-}
-.rowActions .actions {
-  margin: 0;
-  gap: 0;
+.row:has([data-action="moment"]) {
+  grid-template-columns: auto minmax(0, 1fr);
 }
 .rowActions:has([data-action="moment"]) {
-  max-width: 50%;
-}
-.rowActions .quiet {
-  width: 32px;
-  min-height: 36px;
-}
-/* The queue's play, move and remove controls share a separate row. */
-.episodeRow:has([data-action="unqueue"]) {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  row-gap: 4px;
-}
-.rowActions:has([data-action="unqueue"]) {
   grid-column: 1 / -1;
-  display: block;
-  max-width: none;
 }
-.rowActions .actions:has([data-action="unqueue"]) {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(48px, 1fr));
-  gap: 4px;
-}
-.rowActions .actions:has([data-action="unqueue"]) .quiet {
-  width: 100%;
-  min-height: 48px;
-  background: var(--well);
-}
-.rowActions .actions:has([data-action="unqueue"]) [data-action="queued"] {
+.playing .row-title {
   color: var(--accent);
-  background: var(--tint);
 }
-nav,
-.mini {
-  display: flex;
-  gap: 4px;
+.eq {
+  display: inline-flex;
+  gap: 3px;
   align-items: center;
-  border-top: 1px solid var(--line);
-  background: var(--bg);
-  padding: 4px 8px;
-  flex: none;
+  height: 20px;
 }
-nav {
-  padding-block-end: max(4px, env(safe-area-inset-bottom, 0px));
+.eq span {
+  width: 3px;
+  height: 14px;
+  background: currentColor;
+  border-radius: 3px;
 }
-nav button {
-  flex: 1;
-  min-width: 0;
-  padding: 0.24rem;
-  border: none;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.77rem;
-  color: var(--muted);
+.eq.moving span {
+  animation: level 0.65s ease-in-out infinite alternate;
 }
-nav [aria-current] {
-  color: var(--accent);
-  background: var(--tint);
+.eq span:nth-child(2) { animation-delay: -0.38s; }
+.eq span:nth-child(3) { animation-delay: -0.16s; }
+@keyframes level {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1.25); }
 }
-.mini .rowTitle {
-  flex: 1;
-  min-width: 48px;
-  min-height: 48px;
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mini .time,
-.times,
-.cue {
-  font-variant-numeric: tabular-nums;
-}
-.mini {
-  background: var(--well);
-  min-height: 48px;
-}
-.return,
-.setting,
-.shareBody {
+.setting, .shareBody {
   margin: 14px 0;
   padding: 14px 16px;
   border-radius: 8px;
-  background: var(--well);
-}
-.return {
-  border-inline-start: 3px solid var(--accent);
-  background: var(--tint);
-}
-.cue,
-.inline {
-  color: var(--accent);
-}
-.inline {
-  min-height: 32px;
-  padding: 0;
-}
-.transport,
-.times {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.transport {
-  justify-content: center;
-  gap: clamp(8px, 5vw, 32px);
-  margin: 14px 0;
-}
-.transport button {
-  border: 0;
-  flex-direction: column;
-}
-.transport .heroControl {
-  width: 60px;
-  height: 60px;
-  border-radius: 50%;
-  flex: none;
-}
-.heroControl .glyph {
-  width: 24px;
-  height: 24px;
-}
-.seek {
-  display: block;
-  margin: 8px 0 0;
-}
-.seek input {
-  width: 100%;
-  accent-color: var(--accent);
-  padding: 0;
-}
-.times {
-  font-family: ui-monospace, monospace;
-}
-.playerState {
-  margin: 0.6rem 0;
-}
-.reading,
-.passage p {
-  line-height: 1.55;
-  max-width: 65ch;
-  overflow-wrap: anywhere;
+  background: var(--surface);
 }
 .reading {
   margin: 1rem 0;
+  line-height: 1.55;
+  max-width: 65ch;
 }
 label {
   display: block;
   font-weight: 600;
   margin: 0.5rem 0;
-}
-textarea,
-input:not([type="range"]):not([type="checkbox"]) {
-  font-size: max(16px, 1rem, 1em);
-  width: 100%;
-  padding: 0.68rem 0.8rem;
-  background: var(--well);
-  border: 1px solid var(--line);
-  border-radius: 8px;
 }
 .feedForm .sub {
   margin: 0.65rem 0 1.1rem;
@@ -491,43 +182,29 @@ input:not([type="range"]):not([type="checkbox"]) {
   min-height: 48px;
 }
 .feedForm textarea {
-  display: block;
+  height: clamp(88px, 18vh, 160px);
   resize: vertical;
 }
-.feedForm + h2,
-.feedForm input + button {
+.feedForm .secondary, .feedForm .primary {
+  margin-block: 0.5rem;
+}
+.feedForm + h2, .feedForm input + button {
   margin-top: 1rem;
 }
 .shareBody {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
   line-height: 1.7;
 }
-.passage {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-.passage p {
-  font-family: Georgia, serif;
-  font-size: 1.1rem;
-}
-.cue {
-  padding: 0;
-  min-height: 36px;
-}
 .listLink {
-  min-height: 48px;
   display: block;
-  text-align: left;
+  text-align: start;
   width: 100%;
   border-bottom: 1px solid var(--line);
-  border-radius: 0;
 }
 .statusLine:not(:empty) {
   flex: none;
   max-block-size: min(4em, 15vh);
   overflow: auto;
-  overflow-wrap: anywhere;
   padding: 0.5rem 0.9rem;
   background: var(--ink);
   color: var(--bg);
@@ -540,21 +217,13 @@ input:not([type="range"]):not([type="checkbox"]) {
   overflow: hidden;
   clip-path: inset(50%);
 }
-@media (any-pointer: coarse) {
-  button[data-action],
-  .rowActions .quiet {
-    min-height: 48px;
-    min-width: 48px;
-  }
-  .rowActions:has([data-action="moment"]) {
-    max-width: 52%;
-  }
+textarea {
+  scroll-margin-block: 12px;
 }
-@container (min-width:560px) {
-  .homeAdd [data-action="feed"],
-  .homeFeed {
-    display: none;
-  }
+.center:has(textarea:focus) .mini {
+  display: none;
+}
+@container (min-width: 560px) {
   .layout {
     grid-template-columns: minmax(160px, 0.68fr) minmax(280px, 1.32fr);
   }
@@ -562,35 +231,29 @@ input:not([type="range"]):not([type="checkbox"]) {
     display: block;
     border-right: 1px solid var(--line);
   }
-  .browse h2,
-  .asideQueue h2 {
+  .browse, .asideQueue {
+    --pad: clamp(10px, 2vw, 22px);
+  }
+  .browse h2, .asideQueue h2 {
     margin-top: 0.48rem;
   }
-  .browse .episodeRow {
-    flex-wrap: wrap;
+  aside .episodeRow, aside .return .row {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
-  .browse .rowActions {
-    margin-left: auto;
+  aside .cover {
+    display: none;
   }
 }
-@container (min-width:901px) {
+@container (min-width: 901px) {
   .layout {
-    grid-template-columns: minmax(180px, 0.83fr) minmax(320px, 1.4fr) minmax(
-        210px,
-        0.85fr
-      );
+    grid-template-columns: minmax(180px, 0.83fr) minmax(320px, 1.4fr) minmax(210px, 0.85fr);
   }
   .asideQueue {
     display: block;
     border-left: 1px solid var(--line);
   }
-  .feature .cover.large,
   [data-main] > .cover.large {
-    aspect-ratio: 2.3;
     max-height: 360px;
-  }
-  .asideQueue .episodeRow {
-    flex-wrap: wrap;
   }
 }
 @media (max-width: 239px) {
@@ -599,11 +262,10 @@ input:not([type="range"]):not([type="checkbox"]) {
     width: auto;
     height: auto;
     clip-path: none;
-    overflow-wrap: anywhere;
     padding: 10px;
   }
 }
-@container (max-width:239px) {
+@container (max-width: 239px) {
   .tiny {
     display: block;
     padding: 10px;
@@ -618,234 +280,45 @@ input:not([type="range"]):not([type="checkbox"]) {
   .layout.feedOpen {
     display: grid;
   }
-  .tiny:has(+ .feedOpen) {
-    display: none;
-  }
-  .feedOpen nav {
+  .tiny:has(+ .feedOpen), .feedOpen nav[aria-label="Main"] {
     display: none;
   }
 }
-/* When the shell or keyboard shortens the viewport, keep every control reachable. */
 @media (max-height: 400px) {
-  .center {
-    overflow: auto;
-  }
+  .center { overflow: auto; }
   [data-main] {
     flex: none;
     overflow: visible;
   }
 }
 @media (max-height: 245px) {
-  .cover.large {
-    display: none;
-  }
-  header {
-    margin: 0;
-  }
-  nav button {
-    flex-direction: row;
-  }
-  .mini {
-    min-height: 32px;
-  }
-  .featureWords {
-    padding-top: 0;
-  }
+  .cover.large { display: none; }
+  .toolbar { margin: 0; }
 }
-
-/* In touch WebKit, let Dynamic Type supply the root size used by rem. */
 @supports (font: -apple-system-body) {
   @media (pointer: coarse) {
     :root {
       font: -apple-system-body;
       line-height: 1.42;
     }
-    h2,
-    h3,
-    .empty,
-    .playerState,
-    .mini .time {
-      overflow-wrap: anywhere;
+    .layout {
+      font-size: min(1rem, 34px);
     }
-    .glyph {
+    .icon {
       width: min(1.25rem, 36px);
       height: min(1.25rem, 36px);
     }
-    .transport,
-    .times {
-      flex-wrap: wrap;
-    }
-    nav button span {
-      max-inline-size: 100%;
-    }
-    @container (max-width: 14rem) {
-      /* Keep controls outside the episode scroll area. At the largest
-         settings allow twice the standard 17pt body and heading sizes. */
-      .layout {
-        grid-template-rows: minmax(0, 1fr);
-        font-size: min(1rem, 34px);
-        line-height: 1.22;
-      }
-      [data-main] {
-        flex: 1 1 0;
-        min-block-size: 0;
-        overflow: auto;
-        padding: 8px 12px 16px;
-      }
-      header,
-      header:has(.homeAdd),
-      .homeAdd,
-      button {
-        gap: 6px;
-      }
-      header {
-        margin-bottom: 6px;
-      }
-      h1,
-      h2,
-      .titleLink,
-      .episodeTitle {
-        text-wrap: balance;
-        line-height: 1.1;
-      }
-      h1 {
-        font-size: min(1.5rem, 51px);
-      }
-      h2 {
-        font-size: min(1.4rem, 48px);
-      }
-      h3,
-      .reading,
-      .passage p {
-        font-size: 1em;
-      }
-      .titleLink,
-      .episodeTitle {
-        font-size: min(1.6rem, 55px);
-      }
-      .sub,
-      .times {
-        font-size: 0.86em;
-      }
-      h2,
-      h3,
-      .feature h2,
-      .actions,
-      .playerState,
-      .reading {
-        margin-block: 6px;
-      }
-      .cover.large,
-      nav .glyph,
-      .homeAdd .glyph {
-        display: none;
-      }
-      .featureWords {
-        padding-top: 0;
-      }
-      .glyph {
-        width: 26px;
-        height: 26px;
-      }
-      button:not(.quiet, .circle, .rowTitle, .titleLink) {
-        padding: 4px 6px;
-      }
-      nav button {
-        font-size: 0.77em;
-        line-height: 1.1;
-      }
-      .statusLine:not(:empty) {
-        padding: 4px 8px;
-      }
-    }
   }
 }
-
-.passage mark {
-  background: color-mix(in srgb, var(--accent) 24%, var(--bg));
-  color: var(--ink);
-  font-weight: 700;
-}
-.trackInfo {
-  display: grid;
-  grid-template-columns: clamp(48px, 18vw, 90px) minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-}
-.trackInfo .cover {
-  width: 100%;
-  aspect-ratio: 1;
-  height: auto;
-}
-.trackInfo .episodeTitle {
-  margin: 0.2rem 0;
-  font-size: 1.3rem;
-  line-height: 1.18;
-  overflow-wrap: anywhere;
-}
-[data-route="player-"] .transport {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) 60px minmax(0,1fr);
-  gap: 4px;
-  margin: 8px 0;
-}
-.transport button:not(.heroControl) {
-  padding-inline: 2px;
-  overflow-wrap: anywhere;
-}
-@media (max-height: 540px) {
-  .trackInfo { display: block; }
-  .trackInfo .cover { display: none; }
-  .trackInfo .episodeTitle { font-size: 1.12rem; }
-  .playerState { margin-block: 0.3rem; }
-}
-
-.trackInfo ~ .actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  gap: 8px;
-}
-.trackInfo ~ .actions button,
-.trackInfo ~ [data-action="controls"] {
-  width: 100%;
-  height: auto;
-  min-height: 48px;
-  overflow-wrap: anywhere;
-  padding-inline: 6px;
-}
-.trackInfo ~ [data-action="controls"] {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-/* Leave room to reach Paste above the keyboard with a paused episode. */
-.center:has(textarea:focus) .mini {
-  display: none;
-}
-textarea {
-  scroll-margin-block: 12px;
-}
-.feedForm textarea {
-  height: clamp(88px, 18vh, 160px);
-}
-
 @container (max-width: 19rem) {
-  /* Use the full line for the episode and keep the transport within reach. */
-  [data-route="player-"] h1 {
-    font-size: 1.1em;
-    line-height: 1.12;
+  .layout { line-height: 1.25; }
+  .actions > * {
+    flex-basis: 100%;
+    padding-inline: 6px;
   }
-  .trackInfo { display: block; }
-  .trackInfo .cover { display: none; }
-  .trackInfo .episodeTitle {
-    font: 650 1.05em/1.18 system-ui, sans-serif;
-    text-wrap: balance;
-    margin-block: 4px;
-  }
-  .trackInfo + .playerState { margin-block: 4px; }
-  .trackInfo ~ [data-action="controls"] {
-    font-size: .86em;
-    font-weight: 400;
-    line-height: 1.18;
-    border: none;
-  }
+  .episodeRow { gap: 7px; }
+  .episodeRow .rowActions { align-self: start; }
+  .tabs button { font-size: 0.8em; }
+  .layout nav[aria-label="Main"] button { font-size: 0.66em; }
+  .statusLine:not(:empty) { padding: 4px 8px; }
 }

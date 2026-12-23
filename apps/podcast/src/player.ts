@@ -10,11 +10,11 @@ import {
   type Subscription,
 } from "@napplet/sdk";
 import type { Episode } from "./catalog.ts";
-import { LibraryStore, markCurrentCopy, reconcileDownload, reviewedEpisode } from "./library.ts";
+import { LibraryStore, markCurrentCopy, markFinished, reconcileDownload, reviewedEpisode } from "./library.ts";
 
 import { advancePlan, plan, preview, sequence, type DownloadStatus, type Snapshot } from "./listening.ts";
 
-export type PlayMode = "discover" | "queue" | "next";
+export type PlayMode = "discover" | "shared" | "queue" | "next";
 export type PlayReviewOutcome = "cancelled" | "playing";
 type PlayReview = (outcome: PlayReviewOutcome) => void;
 export class Player {
@@ -90,7 +90,8 @@ export class Player {
   private async start(ep: Episode, mode: PlayMode, from?: number, onReview?: PlayReview) {
     if (!this.alive) return;
     if (this.transfer) throw Error("Finish or cancel the download before playing.");
-    if (this.id && this.episode === ep.id && this.status !== "Ended") {
+    if (this.id && this.episode === ep.id && this.status !== "Ended" &&
+        (mode !== "shared" || this.actions.includes("seek"))) {
       if (from !== undefined) this.seek(from);
       if (this.status !== "Playing") this.resume();
       return;
@@ -109,7 +110,7 @@ export class Player {
         startAt = from ?? (this.retryPoint?.id === ep.id ? this.retryPoint.time : undefined)
           ?? l.positions[ep.id] ?? 0;
         const prev = l.current;
-        if (prev && prev !== ep.id && !l.returning && mode === "discover")
+        if (prev && prev !== ep.id && !l.returning && (mode === "discover" || mode === "shared"))
           l.returning = prev;
         if (ep.id === l.returning || mode === "queue") l.returning = null;
         l.current = ep.id;
@@ -118,7 +119,8 @@ export class Player {
         delete l.recovery;
         if (this.preview) {
           episodes = sequence(l, ep);
-          request = plan(l, episodes, "play", startAt);
+          // A shared timestamp must wait for this source to advertise seek.
+          request = plan(l, episodes, "play", mode === "shared" ? 0 : startAt);
           if (this.preview.recover)
             l.recovery = {revision: request.revision, ids: episodes.map(item => item.id), index: 0};
         }
@@ -177,6 +179,7 @@ export class Player {
       requestedPlay = false;
     this.hadPlayback = false;
     let index = 0;
+    let capabilitiesKnown = false;
     const live = () => this.alive && this.id === session;
     const settleReview = (outcome: PlayReviewOutcome) => {
       const callback = onReview;
@@ -198,6 +201,7 @@ export class Player {
         this.detach(true);
         await this.lib.change((l) => {
           delete l.positions[ep.id];
+          markFinished(l, ep.id);
           l.current = null;
         });
         const l = this.lib.data;
@@ -211,6 +215,12 @@ export class Player {
       });
     };
     const seekWhenReady = () => {
+      if (mode === "shared" && index === 0 && this.hadPlayback && !this.sentSeek &&
+          this.pendingSeek !== undefined &&
+          ((capabilitiesKnown && !this.actions.includes("seek")) ||
+           (this.duration > 0 && this.pendingSeek >= this.duration))) {
+        this.pendingSeek = undefined;
+      }
       if (
         live() &&
         this.pendingSeek !== undefined &&
@@ -229,7 +239,10 @@ export class Player {
         return;
       }
       if (s.status === "playing") this.hadPlayback = true;
-      if (s.duration && Number.isFinite(s.duration)) this.duration = s.duration;
+      if (s.duration && s.duration > 0 && Number.isFinite(s.duration)) {
+        if (!this.duration && !ep.duration) this.rememberDuration(ep, s.duration);
+        this.duration = s.duration;
+      }
       if (
         s.position !== undefined &&
         Number.isFinite(s.position) &&
@@ -243,11 +256,12 @@ export class Player {
           // A suspended guest can miss the initial seek and see only a later
           // pause. Accept progress from the matching native plan. A manual
           // seek still needs confirmation near the requested position.
-          const resumed = request && !this.sentSeek && this.listening?.revision === request.revision &&
+          const nativeResume = mode === "shared" && index === 0 ? undefined : request;
+          const resumed = nativeResume && !this.sentSeek && this.listening?.revision === nativeResume.revision &&
             (s.status === "playing" || (s.status === "paused" &&
               (s.reason === "user" || s.reason === "focus-lost" || this.listening.ready))) &&
             s.position > this.pendingSeek - 5;
-          if (resumed || ((this.sentSeek || (request && s.status === "playing")) &&
+          if (resumed || ((this.sentSeek || (nativeResume && s.status === "playing")) &&
               Math.abs(s.position - this.pendingSeek) < 5)) {
             this.pendingSeek = undefined;
             if (resumed) this.hadPlayback = true;
@@ -318,6 +332,7 @@ export class Player {
       mediaOnCapabilities(session, (actions) => {
         if (!live() || completed) return;
         this.actions = actions;
+        capabilitiesKnown = true;
         seekWhenReady();
         if (!requestedPlay && !this.hadPlayback && actions.includes("play")) {
           requestedPlay = true;
@@ -347,6 +362,15 @@ export class Player {
       }),
     );
     this.update();
+  }
+  private rememberDuration(ep: Episode, duration: number) {
+    void this.lib.change(l => {
+      const saved = l.episodes[ep.id];
+      if (!saved || saved.duration || saved.audio !== ep.audio) return false;
+      saved.duration = duration;
+    }).catch(() => {
+      if (this.alive) this.notify("Could not save the episode length.");
+    });
   }
   checkpoint() {
     const id = this.episode,

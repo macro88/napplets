@@ -1,7 +1,21 @@
 // Gallery-only host. Original sound studies and all state stay inside this preview.
 export function installPodcastHost(sample) {
   const saved = new Map(),
-    sessions = new Map();
+    sessions = new Map(),
+    changes = new Set();
+  let account = sample.identity;
+  const now = Math.floor(Date.now() / 1000);
+  // Keep the offline preview's recent posts within the two-week feed window.
+  const events = sample.events.map(event => event.kind === 1 && sample.sampleTime
+    ? { ...event, created_at: now - (sample.sampleTime - event.created_at) }
+    : event);
+  function matches(e, f) {
+    return (!f.kinds || f.kinds.includes(e.kind)) &&
+      (!f.authors || f.authors.includes(e.pubkey)) &&
+      (!f.ids || f.ids.includes(e.id)) &&
+      (!f["#d"] || e.tags.some(([k, v]) => k === "d" && f["#d"].includes(v))) &&
+      e.created_at >= (f.since ?? 0) && e.created_at <= (f.until ?? Infinity);
+  }
   let next = 0;
   function decode(data, type) {
     return new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], {
@@ -51,17 +65,15 @@ export function installPodcastHost(sample) {
     },
     outbox: {
       async query(filters) {
-        return {
-          events: sample.events
-            .filter((e) =>
-              filters.some(
-                (f) =>
-                  f.kinds.includes(e.kind) &&
-                  (!f.authors || f.authors.includes(e.pubkey)),
-              ),
-            )
-            .map((event) => ({ event })),
-        };
+        const found = new Map();
+        for (const filter of filters) {
+          const rows = events.filter(event => matches(event, filter))
+            .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+          for (const event of rows.slice(0, filter.limit ?? rows.length)) {
+            found.set(event.id, { event });
+          }
+        }
+        return { events: [...found.values()] };
       },
       async publish() {
         return {
@@ -131,4 +143,20 @@ export function installPodcastHost(sample) {
       destroySession: (id) => close(id, "destroyed"),
     },
   };
+  if (account) {
+    window.napplet.identity = {
+      getPublicKey: async () => account?.pubkey ?? "",
+      getFollows: async () => [...(account?.follows ?? [])],
+      onChanged(fn) {
+        changes.add(fn);
+        return { close: () => changes.delete(fn) };
+      },
+    };
+    window.podcastDemo = {
+      setIdentity(identity) {
+        account = identity;
+        for (const fn of changes) fn(account?.pubkey ?? "");
+      },
+    };
+  }
 }
