@@ -34,7 +34,7 @@ await mkdir(out, { recursive: true });
 await cp(path.join(root, "gallery/assets"), path.join(out, "assets"), {
   recursive: true,
 });
-for (const name of ["style.css", "preview.js", "profile-host.js", "shortwave-host.js", "notes-host.js", "podcast-host.js"])
+for (const name of ["style.css", "preview.js", "profile-host.js", "shortwave-host.js", "notes-host.js", "people-host.js", "podcast-host.js"])
   await cp(path.join(root, "gallery", name), path.join(out, name));
 const cards = [];
 const catalog = [];
@@ -73,7 +73,7 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
     );
     player = `<a class="action" href="${escape(url)}">Try in RocketShell</a><details><summary>Release details</summary><p>Nostr address</p><code>${escape(release.address)}</code><p><button data-copy="${escape(release.address)}">Copy Nostr address</button></p><p>Reviewed event</p><code>${release.signed.event.id}</code><p>Artifact SHA-256</p><code>${release.artifactHash}</code></details>`;
   }
-  if (["discovery", "profile", "nearby-group-chat", "notes", "podcast"].includes(slug) && meta.preview === slug) {
+  if (["discovery", "profile", "nearby-group-chat", "notes", "people", "podcast"].includes(slug) && meta.preview === slug) {
     if (!process.argv.includes("--use-built-guests")) {
       execFileSync("pnpm", ["run", "build"], {
         cwd: path.join(root, dir),
@@ -102,6 +102,12 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
       );
       player +=
         '<p class="hint">Try a sample account. Changes last until you reload.</p><label class="demo-account">Demo profile <select disabled id="demo-profile"><option value="owner">Your profile</option><option value="visitor">Visiting Mira</option></select></label>';
+    } else if (slug === "people") {
+      await cp(path.join(root, dir, "artwork/members.png"), path.join(out, "assets/people.png"));
+      await writeFile(path.join(target, "sample.json"), "{}");
+      await cp(path.join(root, dir, "design/coast-journal.png"), path.join(target, "sample-art.png"));
+      await cp(path.join(root, dir, "dist/.nip5a-manifest.json"), path.join(target, "unsigned-manifest.json"));
+      player += '<p class="hint">Open Discover and try Coastal photographers. This offline account simulates approvals. Changes last until reload.</p>';
     } else if (slug === "notes") {
       await cp(path.join(root,dir,"artwork/following.webp"),path.join(out,"assets/notes.webp"));
       await writeFile(path.join(target, "sample.json"), JSON.stringify({arrivals:true}));
