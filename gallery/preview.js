@@ -1,3 +1,4 @@
+import { installActivityHost, activityPhotos } from "./activity-host.js";
 import { installPeopleHost, peoplePhotos } from "./people-host.js";
 import { installPodcastHost } from "./podcast-host.js";
 import { installProfileHost, samplePhotos } from "./profile-host.js";
@@ -57,7 +58,9 @@ async function launch(frame) {
   if (profile) Object.assign(events.resources, await samplePhotos());
   if (frame.dataset.preview === "notes") events.images = await notesPhotos();
   if (frame.dataset.preview === "people") events.images = await peoplePhotos();
+  if (frame.dataset.preview === "activity") events.images = await activityPhotos();
   const hosts = {
+    activity: installActivityHost,
     people: installPeopleHost,
     notes: installNotesHost,
     podcast: installPodcastHost,
