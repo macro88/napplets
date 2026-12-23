@@ -1,0 +1,42 @@
+.show .byline {
+  margin-top: 0.45rem;
+}
+.show-description {
+  display: flex;
+  gap: 0.45em;
+  align-items: end;
+  margin-top: 0.65rem;
+}
+.show .link {
+  text-align: start;
+}
+.show-description .link {
+  align-items: end;
+  justify-content: center;
+  line-height: 1.5;
+}
+.unfollow {
+  padding: 0.75rem;
+}
+.unfollow h2 {
+  margin-top: 0;
+}
+.show .show-episode {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.show-episode .row-title {
+  margin-block: 0.15em;
+  line-height: 1.25;
+}
+.show-episode .summary {
+  color: var(--muted);
+}
+.show-episode .remaining {
+  flex-direction: column;
+  align-items: start;
+  gap: 0.3rem;
+}
+.show-episode .progress {
+  flex: none;
+  width: 100%;
+}

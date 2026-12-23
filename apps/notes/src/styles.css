@@ -1,26 +1,3 @@
-:root {
-  color-scheme: light dark;
-  --bg: #f8f5ef;
-  --ink: #24221f;
-  --accent: #aa4708;
-  --on-accent: white;
-  font:
-    100%/1.45 -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #211f1d;
-    --ink: #f6f1e7;
-    --accent: #f5a04b;
-    --on-accent: #211f1d;
-  }
-}
-* {
-  box-sizing: border-box;
-}
 html,
 body,
 #app {
@@ -33,9 +10,6 @@ body,
   container-type: inline-size;
   position: relative;
   display: flex;
-  --muted: color-mix(in srgb, var(--ink) 72%, var(--bg));
-  --line: color-mix(in srgb, var(--ink) 18%, var(--bg));
-  --panel: color-mix(in srgb, var(--ink) 5%, var(--bg));
 }
 section {
   flex: 1;
@@ -52,34 +26,25 @@ textarea {
   font: inherit;
 }
 button {
-  min-height: 44px;
+  min-height: 48px;
   border: 0;
   background: transparent;
   cursor: pointer;
   border-radius: 9px;
   padding: 6px 10px;
 }
-button:focus-visible,
-textarea:focus-visible,
 article:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
 }
-button:hover {
-  background: var(--panel);
+button:not(.primary):hover {
+  background: var(--surface);
 }
-button:disabled {
-  opacity: 0.65;
-  cursor: default;
-}
-.primary {
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 650;
-  padding-inline: 15px;
-}
-.primary:hover {
-  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
+/* The two-pane layout has a single primary action in the active pane. */
+#app.detail-open #compose {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
 }
 .bar {
   display: flex;
@@ -87,14 +52,12 @@ button:disabled {
   overflow-wrap: anywhere;
   align-items: center;
   gap: 5px;
-  padding: 6px 12px;
+  padding: 6px var(--pad);
   border-bottom: 1px solid var(--line);
 }
 .bar h1,
 .bar h2 {
-  font:
-    600 clamp(1.15rem, 5cqw, 1.65rem)/1.15 Georgia,
-    serif;
+  font-size: clamp(1rem, 5cqw, 1.25rem);
   margin: 0;
 }
 .bar h1 {
@@ -111,7 +74,7 @@ button:disabled {
   --cue-lines: 1;
   font-size: 0.9375rem;
   line-height: 1.25;
-  min-block-size: max(46px, calc(var(--cue-lines) * 1lh + 8px));
+  min-block-size: max(52px, calc(var(--cue-lines) * 1lh + 8px));
   display: grid;
   place-items: center;
 }
@@ -119,7 +82,7 @@ button:disabled {
   border: 1px solid var(--accent);
   color: var(--accent);
   padding: 3px 13px;
-  min-height: 44px;
+  min-height: 48px;
   border-radius: 16px;
   font-weight: 650;
 }
@@ -142,7 +105,7 @@ button:disabled {
   scrollbar-gutter: stable;
 }
 .note {
-  padding: 12px 16px 2px;
+  padding: 12px var(--pad) 2px;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
@@ -151,22 +114,22 @@ button:disabled {
   gap: 10px;
   align-items: center;
 }
-.portrait {
+.mini-avatar {
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: 24%;
   flex-shrink: 0;
-  background: var(--panel);
+  background: var(--surface);
   display: grid;
   place-items: center;
   overflow: hidden;
   color: var(--muted);
   font-weight: 650;
 }
-.portrait:empty::before {
+.mini-avatar:empty::before {
   content: attr(data-initial);
 }
-.portrait img {
+.mini-avatar img {
   height: 100%;
   width: 100%;
   object-fit: cover;
@@ -192,8 +155,8 @@ button:disabled {
 .body {
   white-space: pre-wrap;
   margin: 10px 0;
-  font-size: 1.05rem;
-  line-height: 1.48;
+  font-size: 1rem;
+  line-height: 1.5;
   cursor: pointer;
 }
 .attachment {
@@ -201,19 +164,20 @@ button:disabled {
   width: 100%;
   aspect-ratio: 2.05;
   object-fit: cover;
-  border-radius: 12px;
-  background: var(--panel);
+  border-radius: 0.65rem;
+  background: var(--surface);
 }
 .actions {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0;
+  margin-top: 0;
   flex-wrap: wrap;
 }
 .actions button,
 #bookmarks {
-  min-width: 44px;
+  min-width: 48px;
   display: grid;
   place-items: center;
 }
@@ -238,9 +202,9 @@ button[aria-pressed='true'] svg {
 .pack {
   margin: 12px;
   padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 0.8rem;
+  background: var(--surface);
   overflow-wrap: anywhere;
 }
 .editor {
@@ -255,19 +219,14 @@ textarea {
   width: 100%;
   resize: vertical;
   min-height: 5em;
-  border: 0;
-  border-top: 1px solid var(--line);
-  background: transparent;
-  padding: 10px 0;
+  background: var(--bg);
 }
 .label {
   font-weight: 600;
   font-size: 0.94rem;
 }
 .packs-title {
-  font:
-    600 1.15rem Georgia,
-    serif;
+  font: 700 1.15rem/1.25 var(--sans);
   margin: 16px;
 }
 .pack {
@@ -314,7 +273,7 @@ dialog {
   max-width: 94%;
 }
 dialog::backdrop {
-  background: #0006;
+  background: color-mix(in srgb, var(--letterbox) 40%, transparent);
 }
 .picker-actions {
   display: flex;
@@ -357,7 +316,7 @@ dialog::backdrop {
     width: 25%;
     padding: 4px;
   }
-  .portrait {
+  .mini-avatar {
     width: 30px;
     height: 30px;
   }
@@ -392,7 +351,7 @@ dialog::backdrop {
 
 button { touch-action: manipulation; }
 .byline, button.body, .image-link { text-align: start; padding: 0; max-width: 100%; overflow-wrap: anywhere; }
-button.body { display: block; width: 100%; min-height: 44px; }
+button.body { display: block; width: 100%; min-height: 48px; }
 .byline > div { min-width: 0; }
 .image-link { display: block; width: 100%; }
 .full-image { display: block; max-width: 100%; height: auto; margin: auto; }
@@ -409,5 +368,5 @@ button.body { display: block; width: 100%; min-height: 44px; }
 }
 video, audio { max-width: 100%; }
 @supports (font: -apple-system-body) {
-  :root { font: -apple-system-body; line-height: 1.45; }
+  :root { font: -apple-system-body; line-height: 1.5; }
 }

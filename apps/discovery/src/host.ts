@@ -1,3 +1,4 @@
+import { applyTheme } from '@napplets/family-kit/theme';
 import { linkOpen, outboxQuery, relay, type NostrFilter, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
 import type { Publication } from './catalog.ts';
 import { PAGE_DEADLINE_MS, type Preview } from './pager.ts';
@@ -43,7 +44,9 @@ export function queryCatalog(filters: NostrFilter[], expiresAt = performance.now
   // A nonresponsive host may never settle its SDK promise, even after a
   // manual retry chooses a different time window.
   if (pending.size >= 2) return Promise.reject(new Error('Previous directory reads still pending'));
-  const request = readCatalog(filters, expiresAt).finally(() => pending.delete(key));
+  const request = readCatalog(filters, expiresAt).finally(() => {
+    if (pending.get(key) === request) pending.delete(key);
+  });
   pending.set(key, request);
   return request;
 }
@@ -64,7 +67,8 @@ async function readCatalog(filters: NostrFilter[], expiresAt: number): Promise<u
   if (performance.now() >= expiresAt) throw new Error('Page deadline reached');
   return query(filters);
 }
-export const canRead = () => Boolean(surface.napplet?.relay);
+export const relayGrant = () => surface.napplet?.relay;
+export const clearPendingCatalog = () => pending.clear();
 export const canReadResource = () => Boolean(surface.napplet?.resource);
 export const canOpen = () => typeof surface.napplet?.link?.open === 'function';
 
@@ -75,7 +79,7 @@ export async function openPublication(publication: Publication): Promise<string>
     if (result?.status === 'denied') {
       if ('error' in result && result.error === 'unsupported-scheme') return 'This shell does not handle napplet links. The publication address is in Details.';
       if ('error' in result && result.error === 'user-denied') return 'Opening cancelled.';
-      return 'Your shell declined this link.';
+      return 'The napplet couldn’t be opened. Follow any notice from your shell, or find the address in Details.';
     }
   } catch {
     // An unavailable or interrupted link handler cannot confirm a handoff.
@@ -85,12 +89,10 @@ export async function openPublication(publication: Publication): Promise<string>
 
 function setTheme(theme: Theme): boolean {
   const background = theme?.colors?.background;
-  if (typeof background !== 'string' || !/^#(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(background)) return false;
-  const hex = background.length === 4 ? background.slice(1).replace(/./g, '$&$&') : background.slice(1);
-  const red = parseInt(hex.slice(0, 2), 16);
-  const green = parseInt(hex.slice(2, 4), 16);
-  const blue = parseInt(hex.slice(4, 6), 16);
-  document.documentElement.dataset.theme = 0.2126 * red + 0.7152 * green + 0.0722 * blue >= 140 ? 'light' : 'dark';
+  if (typeof background !== 'string' || !CSS.supports('color', background)) return false;
+  const root = document.documentElement;
+  applyTheme(theme);
+  root.dataset.theme = root.classList.contains('appearance-dark') ? 'dark' : 'light';
   return true;
 }
 

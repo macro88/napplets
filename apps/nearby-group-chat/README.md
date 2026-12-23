@@ -28,11 +28,14 @@ Use Node 24.20.0 and pnpm 10.34.5. From the workspace root run:
 pnpm install --frozen-lockfile
 pnpm --filter @napplets/nearby-group-chat build
 pnpm --filter @napplets/nearby-group-chat verify
+pnpm family:check
 pnpm guests:verify
 pnpm guests:quality
 pnpm gallery:build --use-built-guests
 pnpm gallery:verify
 ```
+
+The build includes the [Studio family kit](../../packages/family-kit/README.md), the coastal photographs and the room artwork. Theme changes leave the conversation and any draft in place. The browser suite covers the conversation, room creation and invitation sheets at phone and split widths.
 
 The independently buildable guest produces `dist/index.html` and an unsigned manifest. The stable identifier is `nearby-group-chat`. ExoSquare published [0.1.0-alpha.1](releases/0.1.0-alpha.1/receipt.json) for field testing. In Hypergolic v0.4.0, paste the receipt’s `naddr` under **Settings → Open a napplet → Verify and open**. The tagged v0.4.0 verifier accepted the [signed manifest](releases/0.1.0-alpha.1/signed-event.json) and all 27,371 HTML bytes. Both configured relays returned the event. Primal serves the verified HTML. The nostr.build mirror rejected its content type. Physical acceptance and shell bundling are unconfirmed.
 

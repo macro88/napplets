@@ -2,8 +2,7 @@ import { test, expect, type Page, type Locator } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { bech32 } from "@scure/base";
 import { createHash } from "node:crypto";
-import { podcastSample } from "../../../gallery/podcast-sample.mjs";
-import { installPodcastHost } from "../../../gallery/podcast-host.js";
+import { open, controlled, data } from "./support.ts";
 import traces from "./model-traces.json" with { type: "json" };
 
 const html = readFileSync(
@@ -16,54 +15,9 @@ const manifest = JSON.parse(
     "utf8",
   ),
 );
-const data = await podcastSample();
 const A = "The harbour after dark",
   B = "A city tuned by ear",
   C = "What clay remembers";
-async function open(page: Page, setup = "", saved: string | null = null) {
-  const script =
-    "(" +
-    installPodcastHost.toString() +
-    ")(" +
-    JSON.stringify(data).replaceAll("<", "\\u003c") +
-    ");" +
-    (saved
-      ? 'window.napplet.storage.setItem("podcast.library.v1",' +
-        JSON.stringify(saved).replaceAll("<", "\\u003c") +
-        ");"
-      : "") +
-    setup;
-  const inside = html.replace(
-    "<head>",
-    () =>
-      '<head><meta http-equiv="Content-Security-Policy" content="default-src ' +
-      "'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; form-action 'none'" +
-      '"><script>' +
-      script +
-      "</script>",
-  );
-  await page.setContent(
-    '<iframe title="Podcast" sandbox="allow-scripts" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>',
-  );
-  await page.locator("iframe").evaluate((el: HTMLIFrameElement, src) => {
-    el.srcdoc = src;
-  }, inside);
-  return page.frameLocator("iframe");
-}
-const controlled = `
- const media=window.napplet.media;let n=0,cur,st=new Map(),caps=new Map(),ends=new Map();
- window.commands=[];window.opens=[];
- media.createSession=async opts=>{cur="s"+ ++n;window.opens.push(opts);return {sessionId:cur,owner:"shell"}};
- media.onState=(id,fn)=>{st.set(id,fn);return {close(){st.delete(id)}}};
- media.onCapabilities=(id,fn)=>{caps.set(id,fn);fn(["play","pause","seek","stop"]);return {close(){caps.delete(id)}}};
- media.onEnded=(id,fn)=>{ends.set(id,fn);return {close(){ends.delete(id)}}};
- media.sendCommand=(id,action,value)=>{window.commands.push({id,action,value});if(action==="play" || action==="seek")st.get(id)?.({status:"playing",position:action==="seek"?value:0,duration:4700});if(action==="pause")st.get(id)?.({status:"paused",duration:4700})};
- media.destroySession=(id)=>ends.get(id)?.({sessionId:id,reason:"destroyed"});
- window.tick=(position)=>st.get(cur)?.({status:"playing",position,duration:4700});
- window.errorSample=()=>st.get(cur)?.({status:"stopped",position:0,reason:"error"});
- window.finish=()=>st.get(cur)?.({status:"stopped",position:4700,duration:4700,reason:"ended"});
- window.retire=(reason)=>ends.get(cur)?.({sessionId:cur,reason});
-`;
 test("the unsigned manifest addresses the exact standalone guest", () => {
   expect(manifest.sig).toBeUndefined();
   expect(manifest.tags).toContainEqual([
@@ -82,7 +36,7 @@ test("a discovery completes, resumes A at 20 minutes then moves through the edit
   page,
 }) => {
   const f = await open(page, controlled);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + A, exact: true }).click();
   const body = f.locator("body");
   await body.evaluate(() => window.tick(1200));
   await f.getByRole("button", { name: "Home", exact: true }).click();
@@ -114,7 +68,7 @@ test("private moment restores after relaunch and explicit public sharing disting
   page,
 }) => {
   let f = await open(page, controlled);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + A, exact: true }).click();
   await f.locator("body").evaluate(() => window.tick(1122));
   await f.getByRole("button", { name: "Bookmark this moment" }).click();
   await expect(f.getByRole("status")).toHaveText("Saved at 18:42");
@@ -125,11 +79,11 @@ test("private moment restores after relaunch and explicit public sharing disting
   await f.getByRole("button", { name: "Library", exact: true }).click();
   await f.getByRole("button", { name: "Bookmarks", exact: true }).click();
   await f.getByRole("button", { name: "Play at 18:42" }).click();
-  await f.getByRole("button", { name: "Share moment", exact: true }).click();
+  await f.getByRole("button", { name: "Share this moment", exact: true }).click();
   await expect(f.getByText(/Start at 18:42/)).toBeVisible();
   await f.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(f.getByRole("heading", { name: "Now playing" })).toBeVisible();
-  await f.getByRole("button", { name: "Share moment", exact: true }).click();
+  await expect(f.getByRole("heading", { name: A })).toBeVisible();
+  await f.getByRole("button", { name: "Share this moment", exact: true }).click();
   await f.getByRole("button", { name: "Review post in shell" }).click();
   await expect(f.getByRole("status")).toContainText("declined");
   await f.locator("body").evaluate((_el, result) => {
@@ -158,27 +112,27 @@ test("public RSS, chapter navigation, timed search and refused feed recovery", a
   await expect(
     f.getByRole("heading", { name: "Harbour Sound Journal" }),
   ).toBeVisible();
-  await f.getByRole("button", { name: "Follow show", exact: true }).click();
+  await f.getByRole("button", { name: "Follow", exact: true }).click();
   await f.getByRole("button", { name: "Open The last crossing" }).click();
   await f.getByRole("button", { name: "Transcript", exact: true }).click();
   await f.getByLabel("Find a phrase").fill("higher");
   await expect(f.getByText("A higher horn answers the first.")).toBeVisible();
   await f.getByRole("button", { name: "Play from 0:08" }).click();
   await f.getByRole("button", { name: "Chapters", exact: true }).click();
-  await expect(f.getByText("Between two shores")).toBeVisible();
+  await expect(f.getByText("Between two shores", { exact: true })).toBeVisible();
 });
 test("a destroyed session does not complete an episode and missing download support stays explicit", async ({
   page,
 }) => {
   const f = await open(page, controlled);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + A, exact: true }).click();
   await f
     .locator("body")
     .evaluate((_el, reason) => window.retire(reason), traces.retirement.reason);
   await expect
     .poll(() => f.locator("body").evaluate(() => window.opens.length))
     .toBe(1);
-  await f.getByRole("button", { name: "Back", exact: true }).click();
+  await f.getByRole("button", { name: "Close player", exact: true }).click();
   await f.getByRole("button", { name: "Library", exact: true }).click();
   await f.getByRole("button", { name: "Downloads", exact: true }).click();
   await expect(f.getByRole("checkbox")).toHaveCount(0);
@@ -189,7 +143,7 @@ test("real gallery audio decodes, advances and responds to pause", async ({
   page,
 }) => {
   const f = await open(page);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + A, exact: true }).click();
   const fallback = f.getByLabel("Gallery audio player");
   if (await fallback.isVisible())
     await fallback.evaluate((el: HTMLAudioElement) => el.play());
@@ -235,7 +189,7 @@ test("a mixed queue survives relaunch and can be reordered with the relay offlin
     .locator("body")
     .evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
   f = await open(page, controlled + ";delete window.napplet.outbox;", snapshot);
-  await f.getByRole("button", { name: "Queue", exact: true }).click();
+  await f.getByRole("button", { name: "Open queue", exact: true }).click();
   const list = f.locator("[data-main] .queueList .rowTitle > span:first-child");
   await expect(list).toHaveText([C, "The last crossing"]);
   await expect(f.getByRole("button", { name: "Open " + C })).toHaveAccessibleDescription(/Queued #1/);
@@ -249,7 +203,7 @@ test("a mixed queue survives relaunch and can be reordered with the relay offlin
   await f
     .getByRole("button", { name: "Play The last crossing", exact: true })
     .click();
-  await expect(f.locator(".episodeTitle")).toHaveText("The last crossing");
+  await expect(f.locator(".player h1")).toHaveText("The last crossing");
 });
 
 test("a queued RSS episode reopens with the refreshed audio and its saved position", async ({
@@ -272,7 +226,7 @@ test("a queued RSS episode reopens with the refreshed audio and its saved positi
       .evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
 
   await previewFeed();
-  await button("Follow show").click();
+  await button("Follow").click();
   await button("Open The last crossing").click();
   await button("Play episode").click();
   await f.locator("body").evaluate(() => window.tick(8));
@@ -282,7 +236,7 @@ test("a queued RSS episode reopens with the refreshed audio and its saved positi
     await button("Open " + title).click();
     await button("Add last").click();
   }
-  await button("Queue").click();
+  await button("Open queue").click();
   await button("Play " + B).click();
   await previewFeed();
   await button("Open The last crossing").click();
@@ -343,14 +297,14 @@ test("a queued RSS episode reopens with the refreshed audio and its saved positi
   `,
     snapshot,
   );
-  await button("Queue").click();
+  await button("Open queue").click();
   await expect(f.locator("[data-main] .queueList .rowTitle > span:first-child")).toHaveText([
     B,
     C,
     "The last crossing",
   ]);
   await button("Play The last crossing").click();
-  await expect(f.locator(".episodeTitle")).toHaveText("The last crossing");
+  await expect(f.locator(".player h1")).toHaveText("The last crossing");
   expect(await f.locator("body").evaluate(() => window.sources)).toEqual([
     { url: newAudio, mimeType: "audio/mpeg" },
   ]);
@@ -361,12 +315,13 @@ test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, viewport: { width: 352, height: 526 } });
   test("large text keeps Play beside the full featured title", async ({ page }) => {
     const f = await open(page, controlled);
-    const title = f.getByRole("button", { name: A, exact: true });
+    const title = f.getByRole("button", { name: "Open " + A, exact: true });
     await title.evaluate((el) => {
       el.ownerDocument.documentElement.style.fontSize = "34px";
       el.textContent = "A long episode title that needs several lines at the largest text size";
     });
-    const play = f.getByRole("button", { name: "Play episode", exact: true });
+    const play = f.getByRole("button", { name: "Play " + A, exact: true });
+    await title.scrollIntoViewIfNeeded();
     await expect(play).toBeInViewport({ ratio: 1 });
     const t = (await title.boundingBox())!;
     const p = (await play.boundingBox())!;
@@ -400,19 +355,19 @@ test.describe("on a touch screen", () => {
     };
 
     const search = button("Search");
-    const feed = f.locator(".homeAdd [data-action=feed]");
+    const feed = f.locator(".add-feed [data-action=feed]");
     await checkTarget(search);
     await checkTarget(feed);
-    const bounds = await Promise.all([search.boundingBox(), feed.boundingBox()]);
+    const bounds = await Promise.all([search.boundingBox(), button("Home").boundingBox()]);
     expect(bounds[0]!.y).toBeCloseTo(bounds[1]!.y, 0);
     expect(bounds[0]!.height).toBeCloseTo(bounds[1]!.height, 0);
-    await checkTarget(button(A));
+    await checkTarget(button("Open " + A));
     await checkTarget(button("Open " + C));
     await button("Open " + C).tap({ position: { x: 6, y: 44 } });
     await button("Add last").tap();
     await button("Home").tap();
-    await button("Play episode").tap();
-    const info = button("Speed and sleep timer");
+    await button("Play " + A).tap();
+    const info = button("Speed");
     await checkTarget(info);
     expect(await info.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
     await button("Open queue").tap();
@@ -420,7 +375,7 @@ test.describe("on a touch screen", () => {
     await checkTarget(button("Play " + C));
     await checkTarget(button("Open player for " + A));
     await button("Open player for " + A).tap({ position: { x: 6, y: 44 } });
-    await expect(f.getByRole("heading", { name: "Now playing" })).toBeVisible();
+    await expect(f.getByRole("heading", { name: A })).toBeVisible();
   });
 });
 
@@ -428,7 +383,7 @@ test("a failed library write or refused source keeps the original episode and it
   page,
 }) => {
   const f = await open(page, controlled);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + A, exact: true }).click();
   const body = f.locator("body");
   await body.evaluate(() => window.tick(1142));
   await f.getByRole("button", { name: "Home", exact: true }).click();
@@ -462,7 +417,7 @@ test("bookmarks and shares use the saved time until the shell confirms resume", 
 }) => {
   let f = await open(page, controlled);
   const button = (name: string) => f.getByRole("button", { name, exact: true });
-  await button("Play episode").click();
+  await button("Play " + A).click();
   await f.locator("body").evaluate(() => window.tick(53));
   const snapshot = await f
     .locator("body")
@@ -501,7 +456,7 @@ test("bookmarks and shares use the saved time until the shell confirms resume", 
     { id: saved.current, time: 68 },
     { id: saved.current, time: 53 },
   ]);
-  await button("Share moment").click();
+  await button("Share this moment").click();
   await expect(f.locator(".shareBody")).toContainText("Start at 1:08");
 });
 
@@ -509,7 +464,7 @@ test("native Play approval and a non-seekable stream preserve the recorded resum
   page,
 }) => {
   let f = await open(page, controlled);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + A, exact: true }).click();
   await f.locator("body").evaluate(() => window.tick(3722));
   const snapshot = await f
     .locator("body")
@@ -529,7 +484,7 @@ test("native Play approval and a non-seekable stream preserve the recorded resum
   await expect(f.getByRole("slider")).toBeDisabled();
   await f.getByRole("button", { name: "Bookmark this moment" }).click();
   await expect(f.getByRole("status")).toContainText("Saved at 0:02");
-  await f.getByRole("button", { name: "Share moment" }).click();
+  await f.getByRole("button", { name: "Share this moment" }).click();
   await expect(f.locator(".shareBody")).toContainText("Start at 0:02");
   expect(await f.locator("body").evaluate(() => window.commands)).toEqual([]);
 });
@@ -553,11 +508,11 @@ test("publisher markup stays readable text and an uncertain delivery cannot be r
   `,
   );
   await expect(
-    f.getByRole("heading", { name: "A <em>literal</em> title", exact: true }),
+    f.getByRole("button", { name: "Open A <em>literal</em> title", exact: true }).first(),
   ).toBeVisible();
-  await expect(f.locator(".feature em")).toHaveCount(0);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
-  await f.getByRole("button", { name: "Share moment", exact: true }).click();
+  await expect(f.locator(".episodeRow em")).toHaveCount(0);
+  await f.getByRole("button", { name: "Play A <em>literal</em> title", exact: true }).first().click();
+  await f.getByRole("button", { name: "Share this moment", exact: true }).click();
   await f.getByRole("button", { name: "Review post in shell" }).click();
   await expect(f.getByRole("status")).toContainText("unconfirmed");
   await expect(
@@ -642,10 +597,10 @@ for (const entry of ["recent", "followed show", "RSS"]) {
     const body = f.locator("body");
     await body.evaluate(() => window.tick(1122));
     await button("Bookmark this moment").click();
-    await button("Share moment").click();
+    await button("Share this moment").click();
     await button("Cancel").click();
     expect(await body.evaluate(() => window.reviewed)).toEqual([]);
-    await button("Share moment").click();
+    await button("Share this moment").click();
     const content =
       (entry === "RSS" ? "The last crossing" : B) +
       "\nStart at 18:42 (seek manually if needed)\n" +
@@ -701,7 +656,7 @@ test("search the singular show name and play a publisher's audio note", async ({
     .click();
   await f.getByRole("button", { name: "Play episode", exact: true }).click();
   await expect(
-    f.getByRole("heading", { name: "Now playing", exact: true }),
+    f.locator(".player h1"),
   ).toBeVisible();
 });
 
@@ -744,7 +699,7 @@ test("late relay results do not move a visible episode under a tap", async ({
   await expect(f.getByRole("heading", { name: "30: Napplets w/ Sandwich" })).toBeVisible();
   await f.getByRole("button", { name: "Play episode", exact: true }).click();
   await expect(
-    f.getByRole("heading", { name: "Now playing", exact: true }),
+    f.locator(".player h1"),
   ).toBeVisible();
 });
 
@@ -793,8 +748,8 @@ test("membership XML stays local through follow and manual Atom refresh", async 
   await expect(f.locator("#importProblem")).toContainText("public HTTPS");
   await body.evaluate(() => { window.calls = []; });
   await button("Import privately").click();
-  await button("Follow show").click();
-  await expect(button("Unfollow show")).toBeVisible();
+  await button("Follow").click();
+  await expect(button("Following")).toBeVisible();
   const before = await saved();
   expect(JSON.stringify(before)).not.toContain("FAKE");
   const [show] = Object.keys(before.followed);
@@ -820,7 +775,7 @@ test("membership XML stays local through follow and manual Atom refresh", async 
   const source = await body.evaluate(() => window.opens.at(-1).source);
   expect(source).toEqual({ url: audio, mimeType: "audio/mp4" });
   expect(JSON.stringify(await body.evaluate(() => window.opens))).not.toMatch(/FAKE|import:private:/);
-  await expect(button("Share moment")).toHaveCount(0);
+  await expect(button("Share this moment")).toHaveCount(0);
   await body.evaluate(() => window.tick(13));
   await button("Bookmark this moment").click();
   await button("Library").click();
@@ -830,12 +785,12 @@ test("membership XML stays local through follow and manual Atom refresh", async 
   await button("Home").click();
   await button("Play " + B).click();
   await body.evaluate(() => window.tick(45));
-  await button("Share moment").click();
+  await button("Share this moment").click();
   await expect(f.locator(".shareBody")).toContainText(B);
   await button("Cancel").click();
   expect(await body.evaluate(() => window.reviewed)).toEqual([]);
   // CI host only. Capture and decline the full template before signing.
-  await button("Share moment").click();
+  await button("Share this moment").click();
   await button("Review post in shell").click();
   await expect.poll(() => body.evaluate(() => window.reviewed.length)).toBe(1);
   const [review] = await body.evaluate(() => window.reviewed);
@@ -850,7 +805,7 @@ test("membership XML stays local through follow and manual Atom refresh", async 
 
 test("immediate reconnect waits for the last good position after a decoder error", async ({ page }) => {
   const f = await open(page, controlled);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + A, exact: true }).click();
   const body = f.locator("body");
   await body.evaluate(() => {
     const store = window.napplet.storage, write = store.setItem.bind(store);
@@ -877,7 +832,7 @@ test("immediate reconnect waits for the last good position after a decoder error
 test("removing a bookmark leaves focus on a safe action", async ({ page }) => {
   const f = await open(page, controlled);
   const button = (name: string) => f.getByRole("button", { name, exact: true });
-  await button("Play episode").click();
+  await button("Play " + A).click();
   for (const time of [19, 62]) {
     await f.locator("body").evaluate((_, time) => window.tick(time), time);
     await button("Bookmark this moment").click();
@@ -892,7 +847,7 @@ test("removing a bookmark leaves focus on a safe action", async ({ page }) => {
 
 test("retiring before a delayed final save refreshes both the stopped clock and Home", async ({ page }) => {
   const f = await open(page, controlled);
-  await f.getByRole("button", { name: "Play episode", exact: true }).click();
+  await f.getByRole("button", { name: "Play " + A, exact: true }).click();
   const body = f.locator("body");
   await body.evaluate(() => window.tick(22));
   const clock = f.locator("[data-main] [data-position]");
@@ -916,7 +871,7 @@ test("retiring before a delayed final save refreshes both the stopped clock and 
 test("sampling twice preserves both the original return and the intermediate resume after relaunch", async ({ page }) => {
   let f = await open(page, controlled);
   const button = (name: string) => f.getByRole("button", { name, exact: true });
-  await button("Play episode").click();
+  await button("Play " + A).click();
   await f.locator("body").evaluate(() => window.tick(81));
   await button("Home").click();
   await button("Play " + B).click();
@@ -1035,7 +990,7 @@ test.describe("native playback review focus", () => {
     test(`Cancel returns to Resume in the ${surface} while a real error remains visible`, async ({page}) => {
       const {button, body, notice} = await openPlaybackReview(page, surface === "Downloads mini player");
       // The trusted review has closed and the platform has returned focus to Back.
-      await button("Back").focus();
+      await button(surface === "full player" ? "Close player" : "Back").focus();
       await body.evaluate(() => window.retire("user"));
       await expect(notice).toBeEmpty();
       await expect(button("Resume")).toBeFocused();
@@ -1051,15 +1006,15 @@ test.describe("native playback review focus", () => {
 
   test("confirmed Playing focuses Pause once, without moving focus on later progress", async ({page}) => {
     const {button, body, frame, notice} = await openPlaybackReview(page);
-    await button("Back").focus();
+    await button("Close player").focus();
     await body.evaluate(() => window.approvePlayback());
-    await expect(button("Back")).toBeFocused();
+    await expect(button("Close player")).toBeFocused();
     await body.evaluate(() => window.tick(67));
     await expect(button("Pause")).toBeFocused();
-    await button("Back").focus();
+    await button("Close player").focus();
     await body.evaluate(() => window.tick(71));
     await expect(frame.locator(".times [data-position]")).toHaveText("1:11");
-    await expect(button("Back")).toBeFocused();
+    await expect(button("Close player")).toBeFocused();
     await body.evaluate(() => window.retire("user"));
     await expect(frame.getByText("Playback stopped. Resume to reconnect.")).toBeVisible();
     await expect(notice).toBeEmpty();
@@ -1068,10 +1023,10 @@ test.describe("native playback review focus", () => {
   for (const context of ["navigation", "backgrounding", "an unrelated control"]) {
     test(`late Playing leaves focus alone after ${context}`, async ({page}) => {
       const {frame, button, body} = await openPlaybackReview(page, context === "an unrelated control");
-      let focused = button("Back");
+      let focused = button("Close player");
       if (context === "navigation") {
-        await button("Queue").click();
-        focused = frame.getByRole("heading", {name: "Queue", exact: true});
+        await button("Open queue").click();
+        focused = frame.getByRole("heading", {name: "Up next", exact: true});
       } else if (context === "backgrounding") {
         // Deliver Playing after the foreground returns, as a real host may do.
         await body.evaluate(() => {
@@ -1189,7 +1144,7 @@ test("a public feed redirect supplies a directory without changing the subscript
   await f.getByRole("button",{name:"Add RSS feed"}).click();
   await f.getByLabel("Public feed URL").fill(feed.source);
   await f.getByRole("button",{name:"Preview feed"}).click();
-  await f.getByRole("button",{name:"Follow show",exact:true}).click();
+  await f.getByRole("button",{name:"Follow",exact:true}).click();
   await f.getByRole("button",{name:"Play First",exact:true}).click();
   const body = f.locator("body");
   await expect.poll(() => body.evaluate(() => (window as any).opens[0]?.source?.url)).toBe(feed.directory + "audio/ep.mp3");
@@ -1245,9 +1200,9 @@ test("native resume receives the saved point and per-show rate once, including a
   let f = await open(page,previewHost);
   const button = (name:string) => f.getByRole("button",{name,exact:true});
   const body = () => f.locator("body");
-  await button("Play episode").click();
+  await button("Play " + A).click();
   await body().evaluate(() => (window as any).receipt({ready:true, fast:true}));
-  await button("Playback controls").click();
+  await button("Speed").click();
   await button("1.5×").click();
   await button("Return to player").click();
   await body().evaluate(() => {window.tick(3722);window.retire("destroyed");});
@@ -1284,7 +1239,7 @@ test("a refreshed GUID keeps its queue and subscription while old audio remains 
     await expect(button("Open The last crossing")).toBeVisible();
   };
   await feed();
-  await button("Follow show").click();
+  await button("Follow").click();
   await button("Open The last crossing").click();
   await button("Add last").click();
   await button("Download").click();
@@ -1323,7 +1278,7 @@ test("a cold launch recovers only the matching reviewed queue and never starts s
   let f = await open(page,host);
   const button = (name:string) => f.getByRole("button",{name,exact:true});
   const data = () => f.locator("body").evaluate(() => window.napplet.storage.getItem("podcast.library.v1"));
-  await button("Play episode").click();
+  await button("Play " + A).click();
   await f.locator("body").evaluate(() => window.tick(5));
   await button("Home").click();
   await button("Play " + B).click();
@@ -1350,7 +1305,7 @@ test("waking on a paused queue item saves its advanced native position without r
   const button = (name:string) => f.getByRole("button",{name,exact:true});
   const body = f.locator("body");
   const read = async () => JSON.parse(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
-  await button("Play episode").click();
+  await button("Play " + A).click();
   await body.evaluate(() => window.tick(61.488));
   await button("Home").click();
   await button("Play " + B).click();
@@ -1374,7 +1329,7 @@ test("a cumulative queue receipt cannot write the next position to the interrupt
   const button = (name:string) => f.getByRole("button",{name,exact:true});
   const body = f.locator("body");
   const read = async () => JSON.parse(await body.evaluate(() => window.napplet.storage.getItem("podcast.library.v1")));
-  await button("Play episode").click();
+  await button("Play " + A).click();
   await body.evaluate(() => window.tick(1200));
   await button("Home").click();
   await button("Open " + C).click();
@@ -1555,7 +1510,7 @@ for (const colorScheme of ["light", "dark"] as const) test("small phone and enla
   await button("Home").click();
   await button("Open " + B).click();
   await button("Add last").click();
-  await button("Queue").click();
+  await button("Open queue").click();
   await button("Edit").click();
   await expect(button("Remove " + B)).toBeEnabled();
   await fit();

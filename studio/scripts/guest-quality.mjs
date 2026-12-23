@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const args = ["exec", "aislop", "scan", ".", "--json"];
 for (const base of ["apps/*", "packages/*"]) {
   args.push("--include", base + "/**");
-  for (const dir of ["dist", "node_modules", "test-results", "playwright-report"]) {
+  for (const dir of ["dist", "dist-fixture", "node_modules", "test-results", "playwright-report"]) {
     args.push("--exclude", base + "/" + dir + "/**");
   }
 }

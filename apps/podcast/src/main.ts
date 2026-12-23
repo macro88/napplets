@@ -2,14 +2,16 @@ import { parseSharedMoment, resolveMoment } from "./shared-moment.ts";
 import { loadTranscripts, localTranscript, storeTranscript } from "./transcripts.ts";
 import {
   outbox,
+  link,
   keys,
   themeGet,
   themeOnChanged,
-  type Theme,
   type Subscription,
   type NostrEvent,
   type RelayEventResult,
 } from "@napplet/sdk";
+import { Discovery, enrichShow, prepareShow } from "./discovery.ts";
+import { fetchFeed } from "./shelves.ts";
 import { runtimeHasDomain } from "./domain-availability.ts";
 import {
   formatTime,
@@ -21,7 +23,7 @@ import {
   publicReferenceTags,
   type Episode,
 } from "./catalog.ts";
-import { LibraryStore, lineUp, move, retainImport } from "./library.ts";
+import { LibraryStore, isStarted, lineUp, move, retainImport } from "./library.ts";
 import { Player, type PlayMode, type PlayReviewOutcome } from "./player.ts";
 import {
   button as btn,
@@ -34,6 +36,7 @@ import {
 import { readText, Covers } from "./material.ts";
 import {
   nav,
+  updatePlayback,
   content,
   marks,
   queueView,
@@ -43,6 +46,8 @@ import {
   type Route,
   type ShareDraft,
 } from "./views.ts";
+import "@napplets/family-kit/family.css";
+import { applyTheme } from "@napplets/family-kit/theme";
 import "./styles.css";
 import "./queue.css";
 import "./discovery.css";
@@ -56,6 +61,8 @@ let route: Route = { view: "home" },
   history: Route[] = [],
   recent: Episode[] = [],
   catalog = new Map<string, Episode>();
+const discovery = new Discovery(lib, catalog, render);
+let miniObserver: IntersectionObserver | undefined;
 let catalogStatus = "Looking for recent episodes…",
   feedUrl = "",
   feedError = "",
@@ -89,8 +96,13 @@ function say(text: string, kind?: "bookmark") {
   messageTimer = window.setTimeout(() => setNotice(""), 5500);
 }
 const player = new Player(lib, playerUpdate, say);
-const find = (id?: string | null) =>
-  id ? (catalog.get(id) ?? lib.data.episodes[id]) : undefined;
+function find(id?: string | null) {
+  if (!id) return;
+  const stored = lib.data.episodes[id];
+  const ep = catalog.get(id);
+  if (ep && !ep.duration && stored?.duration && ep.audio === stored.audio) ep.duration = stored.duration;
+  return ep ?? stored;
+}
 const current = () => find(lib.data.current);
 const where = () =>
   player.connected
@@ -119,8 +131,9 @@ function go(view: View | Show, id?: string, tab = false, reading?: Route["readin
   const next: Route = typeof view === "string"
     ? { view, id, reading }
     : { view: "show", id, show: view };
+  if (next.show) prepareShow(next.show);
   if (tab) history = [];
-  else if (route.view !== next.view || route.id !== next.id) history.push(route);
+  else if (route.view !== next.view || (next.view !== "player" && route.id !== next.id)) history.push(route);
   route = next;
   render();
   root
@@ -182,6 +195,7 @@ function playerUpdate() {
   const slider = root.querySelector<HTMLInputElement>("#scrub");
   if (slider && slider !== document.activeElement)
     slider.value = String(where());
+  updatePlayback(root, viewState());
 }
 let showTerm = "",
   searchStatus = "",
@@ -255,6 +269,12 @@ function viewState(): ScreenState {
   return {
     route,
     recent,
+    starters: discovery.starters,
+    followedNew: discovery.followedNew.filter(ep => !isStarted(lib.data, ep.id)),
+    shared: discovery.shared,
+    profiles: discovery.profiles,
+    homeTab: discovery.homeTab,
+    showAll: discovery.showAll,
     catalogStatus,
     showTerm,
     showMatches,
@@ -275,8 +295,18 @@ function viewState(): ScreenState {
   };
 }
 function render() {
-  const state = viewState();
   if (disposed) return;
+  miniObserver?.disconnect();
+  if (route.view === "home" && initialized) discovery.shown();
+  if (route.view === "player" && route.id !== current()?.id) {
+    const ep = current();
+    route.id = ep?.id;
+    route.chapters = undefined;
+    route.reading = undefined;
+    route.playerTab = "details";
+    if (ep?.chapters || ep?.embeddedChapters?.length) void readExtra(ep, "chapters", true);
+  }
+  const state = viewState();
   const before = root.querySelector<HTMLElement>("[data-main]");
   const scroll = before?.scrollTop ?? 0;
   const panelScroll = before?.parentElement?.scrollTop ?? 0;
@@ -309,14 +339,14 @@ function render() {
     );
     return;
   }
-  const tiny = current() ?? recent[0];
+  const tiny = current() ?? discovery.starters[0] ?? recent[0];
   mountView(
     root,
     `<div class="tiny">${tiny ? `<div class="sub">${current() ? "Continue listening" : esc(tiny.show)}</div><h2>${esc(tiny.title)}</h2>${btn(current() ? "toggle" : "play", player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", { id: tiny.id, icon: player.status === "Playing" ? "pause" : "play", text: player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", style: "primary" })}` : route.view === "feed" ? "" : btn("feed", "Add RSS feed")}</div>
-  <div class="layout ${["feed", "show", "episode"].includes(route.view) ? "feedOpen" : ""}"><aside class="browse"><h2>Recent on Nostr</h2>${btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" })}${recent.map((e) => row(e)).join("")}${catalogStatus ? empty(catalogStatus) + btn("refresh", "Refresh episodes") : ""}</aside>
+  <div class="layout ${["feed", "show", "episode"].includes(route.view) ? "feedOpen" : ""}"><aside class="browse"><h2>Recent on Nostr</h2>${btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" })}${recent.map((e) => row(e, undefined, undefined, lib.data.finished.includes(e.id))).join("")}${catalogStatus ? empty(catalogStatus) + btn("refresh", "Refresh episodes") : ""}</aside>
   <section class="center">
     <div data-main data-route="${esc(routeKey)}">${content(state)}</div>
-    <div class="statusLine" aria-hidden="true">${esc(visibleNotice())}</div>
+    <div class="message statusLine" aria-hidden="true">${esc(visibleNotice())}</div>
     ${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}
     ${nav(state)}
   </section>
@@ -346,6 +376,15 @@ function render() {
     target?.focus({ preventScroll: true });
     if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && restore.start !== null)
       target.setSelectionRange(restore.start, restore.start);
+  }
+  const top = main.querySelector<HTMLElement>("section.top");
+  const bar = root.querySelector<HTMLElement>(".mini");
+  if (top && bar && top.dataset.id === lib.data.current) {
+    bar.hidden = top.getBoundingClientRect().bottom > main.getBoundingClientRect().top;
+    miniObserver = new IntersectionObserver(([entry]) => {
+      if (entry && bar.isConnected) bar.hidden = entry.isIntersecting;
+    }, { root: main });
+    miniObserver.observe(top);
   }
   covers.refresh();
 }
@@ -418,7 +457,12 @@ function openNostrShow(id: string) {
   for (const e of show.episodes) catalog.set(e.id, e);
   go(show, id);
   // Network reads must not hold the click lock while the listener navigates.
-  if (show.loading) void loadShowEpisodes(show, route);
+  if (show.loading) {
+    void loadShowEpisodes(show, route);
+    void enrichShow(show, () => {
+      if (route.show === show) render();
+    }).catch(() => { /* Keep the cached title if show metadata is unavailable. */ });
+  }
 }
 
 async function loadShowEpisodes(show: Show, owner: Route) {
@@ -569,10 +613,7 @@ async function openFeed(input: string) {
   let failure =
     "Could not read this public feed. Check the URL and try again. Some shells restrict RSS files.";
   try {
-    const xml = await readText(url);
-    if (!stillOpen()) return;
-    const directory = await player.preview?.feedBase?.(url).catch(() => null);
-    const parsed = parseFeed(xml, url, false, directory);
+    const parsed = await fetchFeed(url);
     if (!stillOpen()) return;
     failure =
       "Could not save the updated episodes to your library. Try opening the feed again.";
@@ -588,14 +629,20 @@ async function openFeed(input: string) {
     if (stillOpen()) render();
   }
 }
-async function readExtra(e: Episode, kind: "transcript" | "chapters") {
+async function readExtra(e: Episode, kind: "transcript" | "chapters", inline = false) {
   const reading: NonNullable<Route["reading"]> = {passages: [], status: "", search: ""};
   const text = kind === "transcript" && localTranscript(e.id);
-  if (text) reading.passages = parsePassages(text, "transcript");
+  const owner = route;
+  if (inline && kind === "chapters" && owner.chapters) reading.passages = owner.chapters;
+  else if (text) reading.passages = parsePassages(text, "transcript");
   else if (kind === "chapters" && e.embeddedChapters?.length)
     reading.passages = e.embeddedChapters;
   else reading.status = "Opening publisher text…";
-  go(kind, e.id, false, reading);
+  if (inline) {
+    owner.playerTab = kind;
+    owner.reading = reading;
+    if (kind === "chapters" && !reading.status) owner.chapters = reading.passages;
+  } else go(kind, e.id, false, reading);
   if (!reading.status) return;
   try {
     const url = e[kind];
@@ -605,7 +652,9 @@ async function readExtra(e: Episode, kind: "transcript" | "chapters") {
   } catch {
     reading.status = "Could not open the publisher’s text. Return to the episode to try again.";
   } finally {
-    if (!disposed && route.reading === reading) render();
+    const chapters = inline && kind === "chapters" && owner.id === e.id;
+    if (chapters && reading.passages.length) owner.chapters = reading.passages;
+    if (!disposed && (route.reading === reading || (chapters && owner === route))) render();
   }
 }
 async function saveQueue() {
@@ -616,6 +665,58 @@ async function saveQueue() {
 async function handle(action: string, id: string) {
   const ep = find(id);
   switch (action) {
+    case "home-tab":
+      await discovery.select(id);
+      return;
+    case "see-all":
+      discovery.showAll = true;
+      break;
+    case "show-tab":
+      if (id === "episodes" || id === "about" || id === "shared") route.showTab = id;
+      break;
+    case "more-show":
+      route.more = !route.more;
+      break;
+    case "play-newest": {
+      const newest = route.show?.episodes.slice().sort((a,b) => b.published - a.published)[0];
+      if (newest) await playInPlayer(newest);
+      return;
+    }
+    case "website": {
+      const site = route.show?.website;
+      if (!site) return;
+      if (!runtimeHasDomain("link")) say("This shell cannot open websites.");
+      else if ((await link.open(site, {label: route.show?.title})).status !== "opened")
+        say("Website was not opened.");
+      return;
+    }
+    case "share-show":
+      if (!route.show?.shareText) return;
+      if (!runtimeHasDomain("outbox")) {
+        say("This shell has not granted public posting.");
+        return;
+      }
+      draft = { shareShow: true, time: 0, content: route.show.shareText, tags: [], state: "ready" };
+      go("share");
+      return;
+    case "play-shared": {
+      const post = discovery.shared.find(item => item.id === id);
+      const episode = find(post?.episodeId);
+      if (post && episode) await playInPlayer(episode, "shared", post.startAt ?? 0);
+      return;
+    }
+    case "player-tab": {
+      const playing = current();
+      if (!playing || route.view !== "player") return;
+      if (id === "details") {
+        route.playerTab = id;
+        route.reading = undefined;
+      } else if (id === "chapters" || id === "transcript") void readExtra(playing, id, true);
+      break;
+    }
+    case "forward":
+      if (player.actions.includes("seek")) player.seek(where() + 30);
+      return;
     case "finish-queue":
       route.editingQueue = false;
       render();
@@ -812,11 +913,21 @@ async function handle(action: string, id: string) {
       }
       return;
     }
+    case "keep-following":
+      route.confirmUnfollow = false;
+      break;
     case "follow":
+    case "confirm-unfollow":
     case "follow-show": {
-      const showId = action === "follow-show" ? route.show?.id : ep?.showId,
-        title = action === "follow-show" ? route.show?.title : ep?.show;
+      const showId = action === "follow" ? ep?.showId : route.show?.id,
+        title = action === "follow" ? ep?.show : route.show?.title;
       if (!showId || !title) return;
+      if (action === "follow-show" && lib.data.followed[showId]) {
+        route.confirmUnfollow = true;
+        break;
+      }
+      if (action === "confirm-unfollow" && (!route.confirmUnfollow || !lib.data.followed[showId])) return;
+      route.confirmUnfollow = false;
       await lib.change((l) => {
         if (l.followed[showId]) {
           delete l.followed[showId];
@@ -825,6 +936,7 @@ async function handle(action: string, id: string) {
           retainImport(l, importedShow(showId, ep));
         } else l.followed[showId] = title;
       });
+      discovery.refreshFollowing();
       say(
         lib.data.followed[showId]
           ? "Show followed privately."
@@ -912,7 +1024,9 @@ async function handle(action: string, id: string) {
       const e = find(route.id),
         p = route.reading?.passages[Number(id)];
       if (e && p?.time !== undefined) {
-        await playInPlayer(e, "discover", p.time);
+        if (route.view === "player") {
+          if (player.actions.includes("seek")) player.seek(p.time);
+        } else await playInPlayer(e, "discover", p.time);
       }
       return;
     }
@@ -974,7 +1088,7 @@ async function handle(action: string, id: string) {
             say("Delivery is unconfirmed.");
           }
         } else {
-          say("Moment shared on Nostr.");
+          say(item.shareShow ? "Show shared on Nostr." : "Moment shared on Nostr.");
           if (draft === item) {
             draft = undefined;
             back();
@@ -1060,45 +1174,12 @@ root.addEventListener("change", (e) => {
       .finally(render);
   }
 });
-function applyTheme(t: Theme) {
-  if (disposed || !t.colors) return;
-  for (const [key, v] of Object.entries({
-    bg: t.colors.background,
-    ink: t.colors.text,
-    accent: t.colors.primary,
-  })) {
-    if (typeof v === "string" && CSS.supports("color", v))
-      document.documentElement.style.setProperty("--" + key, v);
-  }
-  if (
-    typeof t.colors.primary === "string" &&
-    CSS.supports("color", t.colors.primary)
-  ) {
-    const ctx = document.createElement("canvas").getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = getComputedStyle(
-        document.documentElement,
-      ).backgroundColor;
-      ctx.fillRect(0, 0, 1, 1);
-      ctx.fillStyle = t.colors.primary;
-      ctx.fillRect(0, 0, 1, 1);
-      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (v) => {
-        const n = v / 255;
-        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
-      });
-      const light = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-      document.documentElement.style.setProperty(
-        "--on",
-        light > 0.179 ? "#000" : "#fff",
-      );
-    }
-  }
-}
 async function init() {
   try {
     await lib.load();
     await player.recover().catch(() => say("Could not restore background progress. Your last saved position is still available."));
     await loadTranscripts().catch(() => say("Saved transcripts could not be opened."));
+    discovery.start(subs);
     initialized = true;
     render();
     void player.recoverDownload().catch(() => say("Could not check download progress."));
@@ -1110,11 +1191,18 @@ async function init() {
   }
 }
 if (runtimeHasDomain("theme")) {
+  const receiveTheme = (theme: Parameters<typeof applyTheme>[0]) => {
+    if (!disposed) applyTheme(theme);
+  };
+  let changed = false;
   void themeGet()
-    .then(applyTheme)
+    .then(theme => { if (!changed) receiveTheme(theme); })
     .catch(() => {});
   try {
-    subs.push(themeOnChanged(applyTheme));
+    subs.push(themeOnChanged(theme => {
+      changed = true;
+      receiveTheme(theme);
+    }));
   } catch {
     /* local theme fallback */
   }
@@ -1161,6 +1249,8 @@ window.addEventListener(
     player.checkpoint();
     if (e.persisted) return;
     disposed = true;
+    miniObserver?.disconnect();
+    discovery.close();
     player.close();
     covers.close();
     for (const s of subs) s.close();

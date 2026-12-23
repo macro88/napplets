@@ -66,6 +66,9 @@ importers:
       '@napplet/sdk':
         specifier: 0.27.2
         version: 0.27.2
+      '@napplets/family-kit':
+        specifier: workspace:*
+        version: link:../../packages/family-kit
       '@noble/hashes':
         specifier: 2.4.0
         version: 2.4.0
@@ -83,11 +86,36 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
+  apps/long-form:
+    dependencies:
+      '@napplets/family-kit':
+        specifier: workspace:*
+        version: link:../../packages/family-kit
+    devDependencies:
+      '@napplet/sdk':
+        specifier: 0.39.0
+        version: 0.39.0(typescript@6.0.3)
+      '@napplet/vite-plugin':
+        specifier: 0.18.0
+        version: 0.18.0(typescript@6.0.3)(vite@6.4.6(jiti@2.7.0)(yaml@2.9.1))
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vite:
+        specifier: 6.4.6
+        version: 6.4.6(jiti@2.7.0)(yaml@2.9.1)
+
   apps/nearby-group-chat:
     dependencies:
       '@napplet/sdk':
         specifier: 0.39.0
         version: 0.39.0(typescript@6.0.3)
+      '@napplets/family-kit':
+        specifier: workspace:*
+        version: link:../../packages/family-kit
     devDependencies:
       '@napplet/vite-plugin':
         specifier: 0.18.0
@@ -107,6 +135,31 @@ importers:
       '@napplet/sdk':
         specifier: 0.39.0
         version: 0.39.0(typescript@6.0.3)
+      '@napplets/family-kit':
+        specifier: workspace:*
+        version: link:../../packages/family-kit
+    devDependencies:
+      '@napplet/vite-plugin':
+        specifier: 0.18.0
+        version: 0.18.0(typescript@6.0.3)(vite@6.4.6(jiti@2.7.0)(yaml@2.9.1))
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vite:
+        specifier: 6.4.6
+        version: 6.4.6(jiti@2.7.0)(yaml@2.9.1)
+
+  apps/people:
+    dependencies:
+      '@napplet/sdk':
+        specifier: 0.39.0
+        version: 0.39.0(typescript@6.0.3)
+      '@napplets/family-kit':
+        specifier: workspace:*
+        version: link:../../packages/family-kit
     devDependencies:
       '@napplet/vite-plugin':
         specifier: 0.18.0
@@ -126,9 +179,15 @@ importers:
       '@napplet/sdk':
         specifier: 0.39.0
         version: 0.39.0(typescript@6.0.3)
+      '@napplets/family-kit':
+        specifier: workspace:*
+        version: link:../../packages/family-kit
       '@scure/base':
         specifier: 2.0.0
         version: 2.0.0
+      nostr-tools:
+        specifier: 2.24.0
+        version: 2.24.0(typescript@6.0.3)
     devDependencies:
       '@napplet/vite-plugin':
         specifier: 0.18.0

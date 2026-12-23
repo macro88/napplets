@@ -1,9 +1,10 @@
+import '@napplets/family-kit/family.css';
 import './styles.css';
+import { applyTheme } from '@napplets/family-kit/theme';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Chat } from './chat.ts';
 import { injected, keyPattern, type Host } from './host.ts';
 import { View } from './view.ts';
-import type { Theme } from '@napplet/sdk';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const services = injected();
@@ -21,19 +22,12 @@ function state(text: string, retry?: () => void) {
   if (retry) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'action';
+    button.className = 'primary';
     button.textContent = 'Try again';
     button.onclick = retry;
     box.append(button);
   }
   app.replaceChildren(box);
-}
-function paint(theme: Theme) {
-  const color = theme?.colors?.background;
-  if (!color || !/^#[a-f0-9]{6}$/i.test(color)) return;
-  const parts = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
-  document.documentElement.dataset.theme =
-    parts[0]! * 0.2126 + parts[1]! * 0.7152 + parts[2]! * 0.0722 > 140 ? 'light' : 'dark';
 }
 async function load(key: string) {
   const id = ++generation;
@@ -80,13 +74,13 @@ function start() {
     let revision = 0;
     const sub = services.theme.onChanged?.((theme) => {
       revision++;
-      paint(theme);
+      applyTheme(theme);
     });
     if (sub) close.push(() => sub.close());
     void services.theme
       .get()
       .then((theme) => {
-        if (!revision) paint(theme);
+        if (!revision) applyTheme(theme);
       })
       .catch(() => {});
   }

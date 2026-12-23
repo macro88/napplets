@@ -2,6 +2,8 @@
 
 11 December 2026 · Studio design handoff · [Confirmed first-release brief](brief.md)
 
+The [family redesign of 15 December](family-redesign.md) replaces this document's screen studies, its Home description and the visual parts of its layout section. The playback, state, build, host and accessibility rules below still apply.
+
 A listener can try an episode they just discovered, hear something worth keeping, and return to the exact place they left in their own queue. A compact row pairs the interrupted episode with **Resume at** and its saved time. Tap the title to read it in full. Numbered episodes show what follows. That sequence is the organizing idea for the player.
 
 ## Screen studies
