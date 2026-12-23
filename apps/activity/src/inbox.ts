@@ -7,7 +7,7 @@ import { Review } from './review.js';
 import { Data } from './data.js';
 import { Store, type Audience } from './store.js';
 import { type Row } from './model.js';
-import { View, el, button, select } from './view.js';
+import { View, el, button, select, icon } from './view.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) =>
   document.querySelector<T>(s)!;
@@ -342,19 +342,18 @@ export class Inbox {
     const v = ++this.formVersion;
     detail.hidden = false;
     if (wide()) this.render();
-    const header = el('header'),
+    const header = el('header', 'toolbar'),
       pane = el('div'),
       info = el('div'),
       form = el('div');
     pane.id = 'exchange';
     info.id = 'reader';
     form.id = 'editor';
-    header.append(
-      button('‹ ' + (this.all ? 'All' : 'Conversations'), () => this.back()),
-      this.reader(row),
-    );
+    const back = button(this.all ? 'All' : 'Conversations', () => this.back());
+    back.prepend(icon('back'));
+    header.append(back, this.reader(row));
     if (row.target) pane.append(this.view.source(row.target, 'full'));
-    const question = el('article');
+    const question = el('article', 'note');
     question.tabIndex = -1;
     question.dataset.review = row.id;
     question.append(
@@ -379,7 +378,7 @@ export class Inbox {
         pane.append(
           el(
             'h3',
-            '',
+            'screen-title',
             'More on this ' + (row.target.kind === 30023 ? 'article' : 'post'),
           ),
         );

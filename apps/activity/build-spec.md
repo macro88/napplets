@@ -15,7 +15,7 @@ optional domains and fallbacks:
   common: Keep undecoded references as text and qualify only independently verified mentions.
   relay: Omit dependent Common features where required by the host.
   resource: Show initials and text.
-  theme: Use local paper or charcoal palette.
+  theme: Follow the system appearance using the family kit.
   intent: Keep the exchange inline.
 SDK helpers:
   identity: [getPublicKey, onChanged, getRelays, getFollows, getMutes, getZaps]
@@ -32,10 +32,10 @@ interop: Outbound reader handoff only
 archetype metadata: none
 INC topics: none
 intent dispatch: Shell-reviewed open for the exact selected question when a matching reader contract exists
-density: Compact controls with scalable 17 px reading text on phones
+density: 48 px touch targets with scalable 16 px reading text on phones
 tiers: Tiny stacked, compact single pane, regular text and context, wide list and exchange, short height scrolls controls away
 minimum size: none
-theme: "Optional. Paper #F8F5EE / ink #25241F / rust #AA4708. Charcoal #22211F / ivory #F8F5EE / orange #F5A04B."
+theme: "Optional. The family kit supplies Coast Journal and Two Horizons."
 states: "Loading replies… | No public replies found on the relays checked | Some replies may be missing · Retry | Connect an account in your shell · Retry"
 ```
 
@@ -85,7 +85,7 @@ Keep **Reply** and **Open thread** distinct. Save editable text on change with o
 
 ## Layout and input
 
-Use a system sans for messages, metadata and controls, with serif headings for article titles and dates. No app masthead. Map theme background, foreground and primary colours through html, body, root, surfaces, separators, selection, focus and status tokens. Check contrast for both themes. Use the approved [orange bell](design/activity-icon.png). Keep the full opaque square and test actual Discover masks and crops with the working guest.
+Use a system sans for messages, metadata and controls, with tabular dates and a serif heading for the full article title. No app masthead. Map theme background, foreground and primary colours through html, body, root, surfaces, separators, selection, focus and status tokens. Check contrast for both themes. Use the approved [orange bell](design/activity-icon.png). Keep the full opaque square and test actual Discover masks and crops with the working guest.
 
 | Available space | Behaviour |
 | --- | --- |
@@ -95,7 +95,7 @@ Use a system sans for messages, metadata and controls, with serif headings for a
 | Above 900 px | Independently scrolling list and selected exchange. Preserve list position while editing. Collapse to one pane when enlarged text needs the space. |
 | Short height or keyboard visible | Scroll the active pane including controls. Keep the caret, selected question and Send reachable. Respect safe areas. |
 
-Use semantic tabs, buttons, expandable lists and a labelled audience sheet with focus return. Allow 44 px touch areas and visible focus. Pair New with text and announce a single summary per burst. Keep standard text editing, keyboard traversal and activation. No custom shortcuts. Check 200% text, reduced motion, image denial, TalkBack and VoiceOver.
+Use semantic tabs, buttons, expandable lists and a labelled audience sheet with focus return. Allow 48 px touch areas and visible focus. Pair New with text and announce a single summary per burst. Keep standard text editing, keyboard traversal and activation. No custom shortcuts. Check 200% text, reduced motion, image denial, TalkBack and VoiceOver.
 
 ## Evidence required after visual approval
 

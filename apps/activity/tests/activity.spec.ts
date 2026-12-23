@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { accentFills, contrastOf } from '@napplets/family-kit/testing';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installNotesHost } from '../../../gallery/notes-host.js';
@@ -326,6 +327,87 @@ test('pinned identity and publication trace at SDK boundary', async ({
   await send(page);
   await expect(page.locator('.receipt')).toContainText('Published');
 });
+test('only sending a reply gets the accent fill', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#stream article')).toHaveCount(3);
+  await run(page, 'd.arrive()');
+  await expect(page.locator('#cue button')).toBeVisible();
+  expect(await page.evaluate(accentFills)).toEqual([]);
+  await page.locator('#controls > button').first().click();
+  await expect(page.locator('dialog')).toBeVisible();
+  expect(await page.evaluate(accentFills)).toEqual([]);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('#all').click();
+  await expect(page.locator('.group').first()).toBeVisible();
+  expect(await page.evaluate(accentFills)).toEqual([]);
+  await page.locator('#talk').click();
+  await reply(page);
+  await page.locator('textarea').fill('Thanks for asking!');
+  expect(await page.evaluate(accentFills)).toEqual(['Send reply ↑']);
+  await send(page);
+  await expect(page.locator('.receipt')).toContainText('Published');
+  expect(await page.evaluate(accentFills)).toEqual([]);
+});
+
+test('a live theme change preserves the draft and contrasts the field and Send label', async ({ page }) => {
+  await open(page, `napplet.theme = {
+    get: async () => ({colors:{background:'#ffffff',text:'#202124',primary:'#293562'}}),
+    onChanged(fn) { d.changeTheme = fn; return {close(){}}; }
+  };`);
+  await reply(page);
+  const input = page.locator('textarea');
+  await input.fill('A saved draft');
+  const button = page.locator('form button');
+  await expect(button).toHaveCSS('background-color', 'rgb(41, 53, 98)');
+  await expect(button).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await run(page, "d.changeTheme({colors:{background:'#152037',text:'#fefefe',primary:'#ffd364'}})");
+  await expect(input).toHaveValue('A saved draft');
+  await expect(input).toHaveCSS('outline-width', '3px');
+  await expect(input).toHaveCSS('outline-offset', '3px');
+  await expect(input).toHaveCSS('background-color', 'rgb(21, 32, 55)');
+  await expect(button).toHaveCSS('color', 'rgb(0, 0, 0)');
+  const [label, accent] = await button.evaluate(el =>
+    [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
+  expect(contrastOf(label, accent)).toBeGreaterThanOrEqual(4.5);
+  const [border, surface] = await input.evaluate(el =>
+    [getComputedStyle(el).borderColor, getComputedStyle(el.closest('form')!).backgroundColor]);
+  expect(contrastOf(border, surface)).toBeGreaterThanOrEqual(3);
+});
+
+test('an unavailable theme keeps the inbox readable', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await open(page, `napplet.theme = {
+    get() { throw Error('declined'); },
+    onChanged() { throw Error('declined'); }
+  };`);
+  await expect(page.locator('#stream article')).toHaveCount(3);
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(33, 30, 29)');
+  await reply(page);
+  await expect(page.locator('textarea')).toBeEditable();
+});
+
+test('system appearances and phone targets when the shell provides no theme', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#stream article')).toHaveCount(3);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('body')).toHaveCSS('background-color',
+      colorScheme === 'light' ? 'rgb(245, 242, 233)' : 'rgb(33, 30, 29)');
+    for (const width of [320, 390]) {
+      await page.setViewportSize({width, height: 844});
+      const sizes = await page.locator('#inbox button:visible').evaluateAll(buttons =>
+        buttons.map(b => b.getBoundingClientRect()).map(b => Math.min(b.width, b.height)));
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(48);
+      const lines = await page.locator('#talk').evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
+      expect(lines).toBe(1);
+    }
+  }
+});
+
 test('small and large frames, both appearances, gallery capture', async ({
   page,
   browserName,

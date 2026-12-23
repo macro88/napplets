@@ -9,16 +9,16 @@
   <body>
     <main id="app" aria-label="Activity">
       <section id="inbox" aria-label="Public activity">
-        <header>
-          <nav aria-label="Activity views">
+        <header class="toolbar">
+          <nav class="tabs" aria-label="Activity views">
             <button id="talk" aria-pressed="true">Conversations</button
             ><button id="all" aria-pressed="false">All</button>
           </nav>
-          <button id="more" aria-label="More actions" aria-haspopup="dialog">
+          <button id="more" class="icon-button" aria-label="More actions" aria-haspopup="dialog">
             •••
           </button>
         </header>
-        <div id="controls"></div>
+        <div id="controls" class="toolbar"></div>
         <div id="notice" role="status"></div>
         <div id="stream" tabindex="-1">Loading replies…</div>
       </section>

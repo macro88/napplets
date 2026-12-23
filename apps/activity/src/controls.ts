@@ -54,7 +54,7 @@ export class Controls {
     sheet.showModal();
   }
   private audience() {
-    sheet.replaceChildren(el('h3', '', 'Who appears in Conversations'));
+    sheet.replaceChildren(el('h3', 'screen-title', 'Who appears in Conversations'));
     const options: Record<Audience, string> = {
       Everyone: 'All public conversations addressed to you.',
       Following: 'People you follow.',
@@ -99,14 +99,14 @@ export class Controls {
       controls.append(button(this.scope + ' ⌄', () => this.audience()));
     else
       controls.append(
-        el('h3', '', 'All activity'),
+        el('h3', 'screen-title', 'All activity'),
         button('✓✓  Mark all as read', () => {
           this.actions.mark(this.actions.visible().map((r) => r.id));
           this.actions.anchor();
           this.actions.render();
         }),
       );
-    const cue = el('div');
+    const cue = el('div', 'tabular');
     cue.id = 'cue';
     cue.setAttribute('aria-live', 'polite');
     if (pending.length) {
@@ -139,6 +139,7 @@ export class Controls {
             this.actions.anchor();
             void this.store.persist();
           },
+          'secondary',
         ),
       );
     }

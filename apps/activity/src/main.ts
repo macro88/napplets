@@ -1,7 +1,9 @@
-import { identity, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
+import { identity, themeGet, themeOnChanged } from '@napplet/sdk';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Inbox } from './inbox.js';
 import { button } from './view.js';
+import { applyTheme } from '@napplets/family-kit/theme';
+import '@napplets/family-kit/family.css';
 import './styles.css';
 
 const stream = document.querySelector<HTMLElement>('#stream')!;
@@ -35,31 +37,22 @@ async function boot() {
     if (id === generation) change('');
   }
 }
-function apply(theme: Theme) {
-  const css = document.documentElement.style;
-  const { background, text, primary } = theme.colors;
-  for (const [key, color] of Object.entries({
-    '--bg': background,
-    '--ink': text,
-    '--accent': primary,
-  })) {
-    if (color && CSS.supports('color', color)) css.setProperty(key, color);
-  }
-  if (/^#[0-9a-f]{6}$/i.test(primary)) {
-    const c = parseInt(primary.slice(1), 16);
-    css.setProperty(
-      '--on',
-      0.299 * (c >> 16) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255) > 145
-        ? '#211f1d'
-        : 'white',
-    );
-  }
-}
 if (runtimeHasDomain('theme')) {
-  void themeGet()
-    .then(apply)
+  let changed = false;
+  void Promise.resolve()
+    .then(themeGet)
+    .then(theme => {
+      if (!changed) applyTheme(theme);
+    })
     .catch(() => {});
-  themeOnChanged(apply);
+  try {
+    themeOnChanged(theme => {
+      changed = true;
+      applyTheme(theme);
+    });
+  } catch {
+    // A shell can still provide its initial appearance without live updates.
+  }
 }
 if (runtimeHasDomain('identity')) identity.onChanged((key) => change(key));
 window.addEventListener('pagehide', () => {

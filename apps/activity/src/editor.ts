@@ -58,7 +58,7 @@ export class ReplyEditor {
     if (this.data.closed || this.selected() !== row.id) return;
     const name = this.data.name(row.actor);
     if (draft.status) {
-      const receipt = el('div', 'receipt');
+      const receipt = el('div', 'card receipt');
       receipt.append(
         el(
           'strong',
@@ -97,7 +97,7 @@ export class ReplyEditor {
       container.replaceChildren(receipt);
       return;
     }
-    const form = el('form'),
+    const form = el('form', 'card'),
       top = el('div', 'line'),
       input = el('textarea'),
       footer = el('div', 'compose');

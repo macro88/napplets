@@ -32,4 +32,6 @@ These examples map to the eight dimensions of the Activity research benchmark v0
 
 **Failures and limits.** Retain loaded rows and position on refresh failure and offer Retry. A missing parent leaves the child readable. Keep drafts and read state local and account-specific. Defer individual Mark unread, cross-device sync and device push. No shell privilege, hardcoded peer, wallet management or general notification aggregation.
 
+**Shared design.** Activity uses the [family kit](../../packages/family-kit/README.md) for both appearances, buttons, tabs, avatars, attachment previews and the editor. The full article title is the only serif heading. **Send reply** is the only filled action. A shell theme can change while a draft stays open.
+
 **Approved visual direction.** Two Horizons and Coast Journal, warm orange bell, a coastal photography story with fictional authors. Proposed listing capture after development is the working Conversations view with two public questions, a source preview and the new-replies cue. Release approval remains separate.

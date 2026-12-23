@@ -1,3 +1,4 @@
+import { iconPaths } from '@napplets/family-kit/icons';
 import type { NostrEvent } from '@napplet/sdk';
 import { kindLabel, tag, type Row } from './model.js';
 import type { Data } from './data.js';
@@ -12,7 +13,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   if (text) node.textContent = text;
   return node;
 }
-export function button(text: string, click: () => void, cls = '') {
+export function button(text: string, click: () => void, cls = 'link') {
   const node = el('button', cls, text);
   node.type = 'button';
   node.onclick = click;
@@ -29,6 +30,7 @@ export function select(text: string, cls = '') {
   return n;
 }
 const paths = {
+  back: iconPaths.back,
   reply: 'M10 5 3 11l7 6v-4c5 0 8 1 11 6 0-7-4-10-11-10Z',
   open: 'M10 5H5v14h14v-5 M13 3h8v8 M21 3 10 14',
   heart: 'M12 21C-6 9 6-2 12 6 18-2 30 9 12 21Z',
@@ -38,13 +40,10 @@ export function icon(name: keyof typeof paths) {
   const ns = 'http://www.w3.org/2000/svg',
     s = document.createElementNS(ns, 'svg'),
     p = document.createElementNS(ns, 'path');
+  s.setAttribute('class', 'icon');
   s.setAttribute('viewBox', '0 0 24 24');
   s.setAttribute('aria-hidden', 'true');
   p.setAttribute('d', paths[name]);
-  p.setAttribute('fill', 'none');
-  p.setAttribute('stroke', 'currentColor');
-  p.setAttribute('stroke-width', '1.8');
-  p.setAttribute('stroke-linejoin', 'round');
   s.append(p);
   return s;
 }
@@ -52,7 +51,7 @@ export function when(ts: number) {
   const age = Math.max(0, Math.floor(Date.now() / 1000) - ts);
   const n = el(
     'time',
-    '',
+    'tabular',
     age < 60
       ? 'now'
       : age < 3600
@@ -70,7 +69,7 @@ export class View {
   photo(actor: string, url?: string, large = false) {
     const p = el(
       'span',
-      large ? 'banner' : 'pic',
+      large ? 'banner' : 'mini-avatar',
       large
         ? ''
         : this.data
@@ -119,7 +118,7 @@ export class View {
       if (e.kind === 1111 || e.kind === 1) c.append(select(e.content));
       return c;
     }
-    const n = el('div', 'source');
+    const n = el('div', 'attachment source');
     if (url) n.append(this.photo(e.pubkey, url));
     n.append(join(el('small', '', label), el('b', '', title)));
     return n;
@@ -136,7 +135,7 @@ export class View {
     }
   }
   by(r: Row, unread: boolean) {
-    const h = el('div', 'by'),
+    const h = el('div', 'note-head'),
       line = el('div', 'line');
     const actor = el('strong', '', this.data.name(r.actor));
     actor.title = r.actor;

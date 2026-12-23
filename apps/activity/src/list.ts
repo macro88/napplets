@@ -59,7 +59,7 @@ export class ActivityList {
   entry(r: Row, short: boolean) {
     const item = el(
       'article',
-      this.actions.selected() === r.id ? 'selected' : '',
+      this.actions.selected() === r.id ? 'note selected' : 'note',
     );
     item.dataset.id = r.id;
     item.dataset.review = r.id;
@@ -92,7 +92,7 @@ export class ActivityList {
   }
   private group(key: string, rows: Row[], duplicate: boolean) {
     const row = rows[0],
-      n = el('div', 'bundle'),
+      n = el('div', 'note bundle'),
       limit = this.expanded.get(key) ?? 0;
     n.dataset.id = row.id;
     if (!duplicate) n.append(this.view.source(row.target!, 'compact'));
