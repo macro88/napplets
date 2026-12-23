@@ -265,8 +265,11 @@ function read(event: NostrEvent, mark?: Bookmark) {
             mark.inset,
         );
     });
+  let opening = false;
   if (canVisit)
     author.onclick = async () => {
+      if (opening) return;
+      opening = true;
       const line = top();
       const index = Math.max(
         0,
@@ -279,9 +282,13 @@ function read(event: NostrEvent, mark?: Bookmark) {
         paragraph: index,
         inset: (paragraphs[index]?.getBoundingClientRect().top ?? line) - line,
       };
-      void api?.storage?.instance
-        ?.setItem(bookmarkKey, JSON.stringify(bookmark))
-        .catch(() => {});
+      // The shell may unmount this reader as soon as the intent opens.
+      try {
+        await api?.storage?.instance?.setItem(bookmarkKey, JSON.stringify(bookmark));
+      } catch {
+        // Storage is optional. The live reader still holds its position.
+      }
+      if (generation !== version) return;
       try {
         const result = await api!.intent!.invoke("napplet:profile/open", {
           payload: { pubkey: event.pubkey },
@@ -294,6 +301,8 @@ function read(event: NostrEvent, mark?: Bookmark) {
               : "Profile did not open.";
       } catch {
         note.textContent = "Profile did not open.";
+      } finally {
+        opening = false;
       }
     };
 }

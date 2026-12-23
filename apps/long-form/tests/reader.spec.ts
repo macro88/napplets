@@ -37,11 +37,16 @@ test("opens the author and restores the same paragraph and inset after remount",
 }) => {
   let saved: string | null = null;
   let delivery: unknown;
+  let savedAtDispatch: string | null = null;
   await page.exposeFunction("getPosition", () => saved);
-  await page.exposeFunction("setPosition", (_key: string, value: string) => {
+  let finishSave!: () => void;
+  const pending = new Promise<void>(resolve => { finishSave = resolve; });
+  await page.exposeFunction("setPosition", async (_key: string, value: string) => {
+    await pending;
     saved = value;
   });
   await page.exposeFunction("dispatch", (uri: string, options: unknown) => {
+    savedAtDispatch = saved;
     delivery = { uri, options };
     return { ok: true };
   });
@@ -75,13 +80,17 @@ test("opens the author and restores the same paragraph and inset after remount",
   );
   const before = (await paragraph.boundingBox())!.y;
   await byline.click();
+  // Opening the profile can immediately unmount the reader.
+  await byline.click();
+  expect(delivery).toBeUndefined();
+  finishSave();
   await expect
     .poll(() => delivery)
     .toEqual({
       uri: "napplet:profile/open",
       options: { payload: { pubkey: author }, behavior: { focus: true } },
     });
-  expect(JSON.parse(saved!)).toMatchObject({
+  expect(JSON.parse(savedAtDispatch!)).toMatchObject({
     id: articleId,
     author,
     slug: "headland",
@@ -93,7 +102,7 @@ test("opens the author and restores the same paragraph and inset after remount",
     .toBeLessThan(2);
 });
 
-test("a declined handoff preserves the current reading position", async ({
+test("a declined handoff preserves the current reading position even when storage fails", async ({
   page,
 }) => {
   await page.addInitScript(
@@ -104,6 +113,10 @@ test("a declined handoff preserves the current reading position", async ({
             events: [{ event: f.kinds.includes(30023) ? article : person }],
           }),
         },
+        storage: { instance: {
+          getItem: async () => null,
+          setItem: async () => { throw Error("Storage denied"); },
+        } },
         intent: { invoke: async () => ({ ok: false, error: "no-handler" }) },
       };
     },
