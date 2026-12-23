@@ -1,3 +1,5 @@
+import { parseSharedMoment, resolveMoment } from "./shared-moment.ts";
+import { loadTranscripts, localTranscript, storeTranscript } from "./transcripts.ts";
 import {
   outbox,
   keys,
@@ -6,22 +8,21 @@ import {
   type Theme,
   type Subscription,
   type NostrEvent,
+  type RelayEventResult,
 } from "@napplet/sdk";
 import { runtimeHasDomain } from "./domain-availability.ts";
 import {
   formatTime,
-  https,
+  publicFeedUrl,
   nostrEpisodes,
   parseFeed,
   parsePassages,
   shareRef,
   publicReferenceTags,
   type Episode,
-  type Feed,
-  type Passage,
 } from "./catalog.ts";
-import { LibraryStore, lineUp, move } from "./library.ts";
-import { Player } from "./player.ts";
+import { LibraryStore, lineUp, move, retainImport } from "./library.ts";
+import { Player, type PlayMode, type PlayReviewOutcome } from "./player.ts";
 import {
   button as btn,
   empty,
@@ -37,11 +38,14 @@ import {
   marks,
   queueView,
   type ScreenState,
+  type Show,
   type View,
   type Route,
   type ShareDraft,
 } from "./views.ts";
 import "./styles.css";
+import "./queue.css";
+import "./discovery.css";
 
 const root = document.getElementById("app")!,
   notice = document.getElementById("notice")!;
@@ -51,16 +55,11 @@ const subs: Subscription[] = [];
 let route: Route = { view: "home" },
   history: Route[] = [],
   recent: Episode[] = [],
-  catalog = new Map<string, Episode>(),
-  feed: Feed | undefined;
+  catalog = new Map<string, Episode>();
 let catalogStatus = "Looking for recent episodes…",
   feedUrl = "",
   feedError = "",
-  feedLoading = false,
-  passages: Passage[] = [],
-  readingStatus = "",
-  search = "",
-  readingRequest = 0;
+  feedLoading = false;
 let draft: ShareDraft | undefined;
 let initialized = false,
   disposed = false,
@@ -68,10 +67,26 @@ let initialized = false,
   initFailure = "",
   lastSignature = "",
   messageTimer = 0;
-function say(text: string) {
+let noticeKind: "bookmark" | undefined;
+let playbackFocusRevision = 0;
+// Keep the live region mounted across renders. Its visible copy takes up
+// space above the mini-player so messages never cover playback controls.
+function visibleNotice() {
+  return (route.view === "share" && noticeKind === "bookmark") ||
+    (route.view === "player" && player.status === "Not started" && notice.textContent?.startsWith("Playback didn’t start"))
+    ? ""
+    : (notice.textContent ?? "");
+}
+function setNotice(text: string, kind?: "bookmark") {
+  noticeKind = kind;
   notice.textContent = text;
+  const line = root.querySelector(".statusLine");
+  if (line) line.textContent = visibleNotice();
+}
+function say(text: string, kind?: "bookmark") {
+  setNotice(text, kind);
   clearTimeout(messageTimer);
-  messageTimer = window.setTimeout(() => (notice.textContent = ""), 5500);
+  messageTimer = window.setTimeout(() => setNotice(""), 5500);
 }
 const player = new Player(lib, playerUpdate, say);
 const find = (id?: string | null) =>
@@ -81,25 +96,78 @@ const where = () =>
   player.connected
     ? player.position
     : (lib.data.positions[lib.data.current ?? ""] ?? 0);
+const momentTime = () => Math.floor(player.pendingMoment ?? where());
+function resetFeed() {
+  feedRequest++;
+  feedLoading = false;
+  feedError = "";
+  feedUrl = "";
+}
 const back = () => {
+  if (route.view === "feed") resetFeed();
+  const showId = route.view === "show" ? route.id : undefined;
   route = history.pop() ?? { view: "home" };
   render();
+  const source = showId && Array.from(
+    root.querySelectorAll<HTMLElement>('[data-main] [data-action="open-show"]'),
+  ).find((button) => button.dataset.id === showId);
+  if (source) source.focus();
+  else root.querySelector<HTMLElement>("[data-main] h1")?.focus({ preventScroll: true });
 };
-function go(view: View, id?: string, tab = false) {
+function go(view: View | Show, id?: string, tab = false, reading?: Route["reading"]) {
+  if (view === "feed" || route.view === "feed") resetFeed();
+  const next: Route = typeof view === "string"
+    ? { view, id, reading }
+    : { view: "show", id, show: view };
   if (tab) history = [];
-  else if (route.view !== view || route.id !== id) history.push(route);
-  route = { view, id };
+  else if (route.view !== next.view || route.id !== next.id) history.push(route);
+  route = next;
   render();
   root
     .querySelector<HTMLElement>("[data-main] h1")
     ?.focus({ preventScroll: true });
 }
+function focusPlaybackControl(outcome: PlayReviewOutcome, revision: number) {
+  if (document.hidden || revision !== playbackFocusRevision) return;
+  if (notice.textContent?.startsWith("Playback didn’t start")) setNotice("");
+  const active = document.activeElement;
+  if (outcome === "playing" && active?.matches('button:not([data-action="back"], [data-action="toggle"]), input, textarea, select, a[href]')) return;
+  const label = outcome === "playing" ? "Pause" : "Resume";
+  for (const control of root.querySelectorAll<HTMLButtonElement>(`button[data-action="toggle"][aria-label="${label}"]:not(:disabled)`)) {
+    if (!control.getClientRects().length) continue;
+    control.focus();
+    return;
+  }
+}
+async function playInPlayer(ep: Episode, mode: PlayMode = "discover", position?: number) {
+  const focusRevision = playbackFocusRevision;
+  let playerRoute: Route | undefined;
+  let result: PlayReviewOutcome | undefined;
+  await player.play(ep, mode, position, outcome => {
+    result = outcome;
+    if (route === playerRoute) focusPlaybackControl(outcome, focusRevision);
+  });
+  go("player");
+  playerRoute = route;
+  if (result) focusPlaybackControl(result, focusRevision);
+}
 function playerUpdate() {
   const signature = [
     player.status,
     player.connected,
+    player.connected ? "" : where(),
     player.restoringPosition,
+    player.pendingMoment,
     player.actions.join(),
+    player.listening?.ready,
+    player.listening?.fast,
+    player.listening?.rate,
+    player.listening?.sleep,
+    player.downloadStatus,
+    player.downloading,
+    lib.data.offline?.join(),
+    lib.data.pendingDownloads?.join(),
+    lib.data.previousCopies?.length,
     lib.data.current,
     Math.ceil(player.duration),
   ].join("/");
@@ -115,23 +183,93 @@ function playerUpdate() {
   if (slider && slider !== document.activeElement)
     slider.value = String(where());
 }
+let showTerm = "",
+  searchStatus = "",
+  searchRequest = 0;
+const showSearchRelay = "wss://search.nos.today";
+const showMatches = new Map<string, string>();
+async function searchShows() {
+  const term = showTerm.trim().toLowerCase();
+  const field = root.querySelector<HTMLInputElement>("#showTerm");
+  if (!term) field?.focus();
+  else if (field === document.activeElement)
+    root.querySelector<HTMLButtonElement>('[data-action="submit-search"]')?.focus({ preventScroll: true });
+  const panel = root.querySelector<HTMLElement>("[data-main]");
+  if (panel) panel.scrollTop = 0;
+  const ticket = ++searchRequest;
+  // Keep tappable results while refreshing the same query. Edits clear them.
+  searchStatus = term ? "Searching Nostr…" : "Enter a show name.";
+  render();
+  if (!term) return;
+  const accountName = term.replace(/\s/g, "");
+  const terms = new Set([term, accountName]);
+  let incomplete = false;
+  let pending = terms.size;
+  async function lookup(query: string) {
+    try {
+      const filter = { kinds: [0, 10154], search: query, limit: 32 };
+      const result = await outbox.query([filter], {
+        relays: [showSearchRelay],
+        timeoutMs: 10000,
+      });
+      if (ticket !== searchRequest || disposed) return;
+      for (const { event } of result.events) {
+        let title: unknown;
+        if (event.kind === 10154)
+          title = event.tags.find((t) => t[0] === "title")?.[1];
+        else if (event.kind === 0) {
+          try {
+            const profile = JSON.parse(event.content);
+            title = profile.display_name || profile.displayName || profile.name;
+          } catch {
+            continue;
+          }
+        }
+        const id = "nostr:" + event.pubkey;
+        if (
+          !showMatches.has(id) &&
+          typeof title === "string" &&
+          title.toLowerCase().replace(/\s/g, "").includes(accountName)
+        )
+          showMatches.set(id, title.slice(0, 200));
+      }
+      incomplete ||= Boolean(result.error || result.incomplete);
+    } catch {
+      incomplete = true;
+    }
+    pending--;
+    if (ticket !== searchRequest || disposed) return;
+    if (pending && showMatches.size && route.view === "show-search")
+      render();
+  }
+  await Promise.all(Array.from(terms, lookup));
+  if (ticket !== searchRequest || disposed) return;
+  searchStatus = showMatches.size
+    ? (showMatches.size === 1 ? "1 show" : showMatches.size + " shows")
+    : incomplete
+      ? "Results may be incomplete. Try searching again."
+      : "No shows found. Try a shorter name.";
+  if (route.view === "show-search") render();
+}
 function viewState(): ScreenState {
   return {
     route,
     recent,
     catalogStatus,
+    showTerm,
+    showMatches,
+    searchStatus,
     current,
     find,
     where,
     lib,
     player,
-    feed,
     feedUrl,
     feedError,
     feedLoading,
-    readingStatus,
-    passages,
-    search,
+    readingStatus: route.reading?.status ?? "",
+    passages: route.reading?.passages ?? [],
+    search: route.reading?.search ?? "",
     draft,
     initialized,
   };
@@ -141,17 +279,24 @@ function render() {
   if (disposed) return;
   const before = root.querySelector<HTMLElement>("[data-main]");
   const scroll = before?.scrollTop ?? 0;
+  const panelScroll = before?.parentElement?.scrollTop ?? 0;
   const routeKey = route.view + "-" + (route.id ?? "");
   const same = before?.dataset.route === routeKey;
+  // A player update can repaint the form. Keep pasted material in its
+  // control only while the listener stays on that same screen.
+  const fields = same ? before?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    "textarea, #importURL",
+  ) : undefined;
   const active = document.activeElement as HTMLInputElement | null;
   const restore =
     same && active && root.contains(active)
       ? {
           id: active.id,
+          heading: active === before?.querySelector("h1"),
           action: active.dataset.action,
           key: active.dataset.id,
           start:
-            active.type === "search" || active.type === "text"
+            active.type === "search" || active.type === "text" || active.type === "textarea"
               ? active.selectionStart
               : null,
         }
@@ -169,22 +314,37 @@ function render() {
     root,
     `<div class="tiny">${tiny ? `<div class="sub">${current() ? "Continue listening" : esc(tiny.show)}</div><h2>${esc(tiny.title)}</h2>${btn(current() ? "toggle" : "play", player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", { id: tiny.id, icon: player.status === "Playing" ? "pause" : "play", text: player.status === "Playing" ? "Pause" : current() ? "Resume" : "Play", style: "primary" })}` : route.view === "feed" ? "" : btn("feed", "Add RSS feed")}</div>
   <div class="layout ${["feed", "show", "episode"].includes(route.view) ? "feedOpen" : ""}"><aside class="browse"><h2>Recent on Nostr</h2>${btn("feed", "Add RSS feed", { icon: "add", text: "Add RSS feed" })}${recent.map((e) => row(e)).join("")}${catalogStatus ? empty(catalogStatus) + btn("refresh", "Refresh episodes") : ""}</aside>
-  <section class="center"><div data-main data-route="${esc(routeKey)}">${content(state)}</div>${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}${nav(state)}</section>
+  <section class="center">
+    <div data-main data-route="${esc(routeKey)}">${content(state)}</div>
+    <div class="statusLine" aria-hidden="true">${esc(visibleNotice())}</div>
+    ${current() && route.view !== "player" ? mini(current()!, player.status, where()) : ""}
+    ${nav(state)}
+  </section>
   <aside class="asideQueue">${route.view === "queue" ? "" : queueView(state, true)}${route.view === "bookmarks" ? "" : marks(state, true)}</aside></div>`,
   );
   const main = root.querySelector<HTMLElement>("[data-main]")!;
-  if (same) main.scrollTop = scroll;
+  fields?.forEach((field) => {
+    const target = document.getElementById(field.id);
+    if (target !== field && (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement))
+      target.value = field.value;
+  });
+  if (same) {
+    main.scrollTop = scroll;
+    main.parentElement!.scrollTop = panelScroll;
+  }
   const h = main.querySelector("h1");
   if (h) h.tabIndex = -1;
-  if (restore) {
-    const target = restore.id
-      ? document.getElementById(restore.id)
-      : Array.from(main.querySelectorAll<HTMLElement>("[data-action]")).find(
-          (n) =>
-            n.dataset.action === restore.action && n.dataset.id === restore.key,
-        );
+  if (restore && !active?.isConnected) {
+    const target = restore.heading
+      ? h
+      : restore.id
+        ? document.getElementById(restore.id)
+        : Array.from(main.querySelectorAll<HTMLElement>("[data-action]")).find(
+            (n) =>
+              n.dataset.action === restore.action && n.dataset.id === restore.key,
+          );
     target?.focus({ preventScroll: true });
-    if (target instanceof HTMLInputElement && restore.start !== null)
+    if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && restore.start !== null)
       target.setSelectionRange(restore.start, restore.start);
   }
   covers.refresh();
@@ -242,59 +402,274 @@ async function refresh() {
     render();
   }
 }
+function openNostrShow(id: string) {
+  const cached = new Map<string, Episode>();
+  for (const e of [...Object.values(lib.data.episodes), ...catalog.values()])
+    if (e.showId === id) cached.set(e.id, e);
+  const show: Show = {
+    id,
+    title: showMatches.get(id) || lib.data.followed[id] || cached.values().next().value?.show || "Nostr podcast",
+    episodes: [...cached.values()],
+    loading: runtimeHasDomain("outbox"),
+  };
+  if (!show.loading) show.message = "Nostr episode lookup is unavailable.";
+  // Playback can prune a completed episode from storage while this row
+  // is still visible. Keep the displayed episode independently addressable.
+  for (const e of show.episodes) catalog.set(e.id, e);
+  go(show, id);
+  // Network reads must not hold the click lock while the listener navigates.
+  if (show.loading) void loadShowEpisodes(show, route);
+}
+
+async function loadShowEpisodes(show: Show, owner: Route) {
+  const author = show.id.slice(6);
+  const rows: RelayEventResult[] = [];
+  const relevant = () =>
+    !disposed && (route === owner || history.includes(owner));
+  const merge = () => {
+    const items = nostrEpisodes(
+      rows.filter(({ event }) => event.pubkey === author),
+      [],
+    );
+    const cached = new Map(show.episodes.map((e) => [e.id, e]));
+    for (const e of items) {
+      e.show = show.title;
+      e.relayHint ??= cached.get(e.id)?.relayHint;
+      // Relay results arrive while an existing row can be under a finger.
+      // Append new IDs and keep visible labels stable for this visit.
+      if (!cached.has(e.id)) cached.set(e.id, e);
+      catalog.set(e.id, e);
+    }
+    show.episodes = [...cached.values()];
+    return items.length;
+  };
+  let incomplete = false;
+  let found = 0;
+  try {
+    const result = await outbox.query(
+      [{ kinds: [54, 1], authors: [author], limit: 70 }],
+      { authors: [author], timeoutMs: 9000 },
+    );
+    if (!relevant()) return;
+    incomplete = Boolean(result.incomplete || result.error);
+    rows.push(...result.events);
+    found = merge();
+  } catch {
+    incomplete = true;
+  }
+  if (!relevant()) return;
+  if (showMatches.has(show.id) && (incomplete || !found)) {
+    if (found && route === owner) render();
+    try {
+      const filter = {
+        kinds: [54, 1],
+        authors: [author],
+        search: show.title.toLowerCase().replace(/\s/g, ""),
+        limit: 40,
+      };
+      const indexed = await outbox.query([filter], {
+        relays: [showSearchRelay],
+        timeoutMs: 10000,
+      });
+      if (!relevant()) return;
+      incomplete ||= Boolean(indexed.incomplete || indexed.error);
+      rows.push(...indexed.events);
+      found = merge();
+    } catch {
+      incomplete = true;
+    }
+  }
+  if (!relevant()) return;
+  show.loading = false;
+  if (incomplete)
+    show.message = show.episodes.length
+      ? "Episode results may be incomplete."
+      : "Could not complete the episode lookup.";
+  else if (!found)
+    show.message = show.episodes.length
+      ? "No playable episodes returned. Showing cached episodes."
+      : "No playable episodes found.";
+  if (route === owner) render();
+}
+
+function importedShow(id: string, fallback?: Episode): Show {
+  const ids = lib.data.imported?.[id];
+  const episodes = ids
+    ? ids.map((key) => lib.data.episodes[key]!)
+    : [...catalog.values()].filter((e) => e.showId === id);
+  if (!episodes.length && fallback) episodes.push(fallback);
+  return {
+    id,
+    title: lib.data.followed[id] || episodes[0]?.show || "Imported show",
+    episodes,
+  };
+}
+async function importFeed(privateMode = false) {
+  const field = root.querySelector<HTMLTextAreaElement>("#feedXML")!;
+  const origin = root.querySelector<HTMLInputElement>("#importURL")!;
+  const raw = field.value.trim();
+  const showProblem = (message: string) => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    route.importProblem = message;
+    render();
+    const problem = root.querySelector<HTMLElement>("#importProblem");
+    if (problem) {
+      problem.tabIndex = -1;
+      problem.focus({ preventScroll: true });
+      problem.scrollIntoView({ block: "center" });
+    }
+  };
+  if (!raw) {
+    showProblem("Paste RSS or Atom XML to import a feed.");
+    return;
+  }
+  let parsed;
+  try {
+    parsed = privateMode || route.id?.startsWith("import:private:")
+      ? parseFeed(raw, route.id ?? "", "private")
+      : parseFeed(raw, route.id?.slice(7) ?? origin.value.trim(), true);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Check the pasted feed.";
+    showProblem(message);
+    return;
+  }
+  const owner = route;
+  try {
+    player.invalidateQueue();
+    await lib.refreshEpisodes(parsed);
+  } catch {
+    if (route === owner && !disposed) showProblem("Could not save the imported episodes. Check your library space and try again.");
+    return;
+  }
+  for (const [id, e] of catalog)
+    if (e.showId === parsed.id) catalog.delete(id);
+  for (const e of parsed.episodes) catalog.set(e.id, e);
+  if (disposed || route !== owner) return;
+  const previous = history.at(-1);
+  if (route.id === parsed.id && previous?.show?.id === parsed.id) {
+    previous.show = parsed;
+    back();
+  } else go(parsed, parsed.id);
+}
 async function openFeed(input: string) {
-  const url = https(input);
-  if (!url) throw Error("Enter a public HTTPS feed URL.");
+  const url = publicFeedUrl(input);
+  if (!url) {
+    feedError = "Use a public HTTPS address without keys, queries or fragments. For a membership feed, paste the XML below and choose Import privately.";
+    render();
+    return;
+  }
   const request = ++feedRequest;
+  const owner = route;
   feedUrl = input;
   feedLoading = true;
   feedError = "";
   render();
   const stillOpen = () =>
-    !disposed && request === feedRequest && route.view === "feed";
+    !disposed && request === feedRequest && route === owner;
   let failure =
     "Could not read this public feed. Check the URL and try again. Some shells restrict RSS files.";
   try {
-    const parsed = parseFeed(await readText(url), url);
+    const xml = await readText(url);
+    if (!stillOpen()) return;
+    const directory = await player.preview?.feedBase?.(url).catch(() => null);
+    const parsed = parseFeed(xml, url, false, directory);
     if (!stillOpen()) return;
     failure =
       "Could not save the updated episodes to your library. Try opening the feed again.";
-    await lib.refreshEpisodes(parsed.episodes);
+    player.invalidateQueue();
+    await lib.refreshEpisodes(parsed);
     if (!stillOpen()) return;
-    feed = parsed;
     for (const e of parsed.episodes) catalog.set(e.id, e);
-    go("show");
+    go(parsed);
   } catch {
     if (stillOpen()) feedError = failure;
   } finally {
     if (request === feedRequest) feedLoading = false;
-    render();
+    if (stillOpen()) render();
   }
 }
 async function readExtra(e: Episode, kind: "transcript" | "chapters") {
-  const n = ++readingRequest;
-  passages = [];
-  search = "";
-  readingStatus = "Opening publisher text…";
-  go(kind, e.id);
+  const reading: NonNullable<Route["reading"]> = {passages: [], status: "", search: ""};
+  const text = kind === "transcript" && localTranscript(e.id);
+  if (text) reading.passages = parsePassages(text, "transcript");
+  else if (kind === "chapters" && e.embeddedChapters?.length)
+    reading.passages = e.embeddedChapters;
+  else reading.status = "Opening publisher text…";
+  go(kind, e.id, false, reading);
+  if (!reading.status) return;
   try {
     const url = e[kind];
     if (!url) throw Error("The publisher has not supplied this material.");
-    const parsed = parsePassages(await readText(url), kind);
-    if (disposed || n !== readingRequest) return;
-    passages = parsed;
-    readingStatus = parsed.length ? "" : "The publisher supplied no entries.";
+    reading.passages = parsePassages(await readText(url), kind);
+    reading.status = reading.passages.length ? "" : "The publisher supplied no entries.";
   } catch {
-    if (n === readingRequest)
-      readingStatus =
-        "Could not open the publisher’s text. Return to the episode to try again.";
+    reading.status = "Could not open the publisher’s text. Return to the episode to try again.";
   } finally {
-    if (n === readingRequest) render();
+    if (!disposed && route.reading === reading) render();
   }
 }
+async function saveQueue() {
+  const entries = lib.data.queue.filter(key => !lib.data.offline?.includes(key))
+    .map(key => lib.data.episodes[key]).filter((item): item is Episode => !!item);
+  if (entries.length && lib.data.wifi) await player.download(entries, "wifi");
+}
 async function handle(action: string, id: string) {
-  const ep = find(id) ?? current();
+  const ep = find(id);
   switch (action) {
+    case "finish-queue":
+      route.editingQueue = false;
+      render();
+      root.querySelector<HTMLButtonElement>('[data-main] [data-action="edit-queue"]')?.focus();
+      return;
+    case "edit-queue":
+      route.editingQueue = !route.editingQueue;
+      render();
+      return;
+    case "submit-search":
+      void searchShows();
+      return;
+    case "show-search":
+      go("show-search");
+      return;
+    case "open-moment":
+      go("shared-moment");
+      return;
+    case "find-moment": {
+      const owner = route;
+      if (owner.view !== "shared-moment" || owner.moment !== undefined) return;
+      const field = root.querySelector<HTMLTextAreaElement>("#sharedText");
+      const moment = parseSharedMoment(field?.value ?? "");
+      if (!moment) {
+        field?.focus();
+        say("Paste the full Podcast share with its start time and nostr:note link.");
+        return;
+      }
+      if (!runtimeHasDomain("outbox")) {
+        say("Nostr episode lookup is unavailable.");
+        return;
+      }
+      owner.moment = moment.time;
+      render();
+      // Release the click lock while the network is busy so Back still works.
+      void resolveMoment(moment.eventId).catch(() => undefined).then((episode) => {
+        if (disposed || owner !== route) return;
+        if (!episode || (episode.duration && moment.time >= episode.duration)) {
+          owner.moment = undefined;
+          say(episode ? "The shared time is outside this episode." : "Could not find a playable episode. Try again.");
+        } else {
+          catalog.set(episode.id, episode);
+          owner.id = episode.id;
+        }
+        render();
+        root.querySelector<HTMLElement>(episode && owner.id ? "[data-main] h1" : "#sharedText")?.focus();
+      });
+      return;
+    }
+    case "play-moment":
+      if (ep && route.view === "shared-moment" && id === route.id && route.moment !== undefined) {
+        await playInPlayer(ep, "discover", route.moment);
+      }
+      return;
     case "retry-init":
       await init();
       return;
@@ -311,8 +686,14 @@ async function handle(action: string, id: string) {
     case "preview-feed":
       if (!feedLoading) await openFeed(feedUrl);
       return;
+    case "import-private":
+    case "import-feed":
+      if (!feedLoading) await importFeed(action === "import-private");
+      return;
+    case "refresh-import":
+      go("feed", id);
+      return;
     case "feed":
-      feedError = "";
       go("feed");
       return;
     case "detail":
@@ -326,7 +707,7 @@ async function handle(action: string, id: string) {
     case "queued":
     case "return":
       if (ep) {
-        await player.play(
+        await playInPlayer(
           ep,
           action === "queued"
             ? "queue"
@@ -334,65 +715,115 @@ async function handle(action: string, id: string) {
               ? "next"
               : "discover",
         );
-        go("player");
-      }
+      } else say("This episode is no longer available.");
       return;
-    case "toggle":
-      await player.toggle();
+    case "toggle": {
+      const reviewRoute = route;
+      const focusRevision = playbackFocusRevision;
+      await player.toggle(outcome => {
+        if (route === reviewRoute) focusPlaybackControl(outcome, focusRevision);
+      });
       return;
+    }
     case "rewind":
       player.seek(where() - 15);
       return;
     case "mark": {
       const e = current();
       if (!e) return;
-      const time = Math.floor(where());
+      const time = momentTime();
       await lib.change((l) => {
         if (!l.bookmarks.some((m) => m.id === e.id && m.time === time))
           l.bookmarks.unshift({ id: e.id, time });
         l.episodes[e.id] = e;
       });
-      say("Saved at " + formatTime(time));
+      say("Saved at " + formatTime(time), "bookmark");
       break;
     }
     case "moment": {
       const m = lib.data.bookmarks[Number(id)];
       const e = m && find(m.id);
       if (m && e) {
-        await player.play(e, "discover", m.time);
-        go("player");
+        await playInPlayer(e, "discover", m.time);
       }
       return;
     }
-    case "unmark":
-      await lib.change((l) => {
-        l.bookmarks.splice(Number(id), 1);
-      });
-      break;
+    case "unmark": {
+      const index = Number(id);
+      const source = document.activeElement;
+      await lib.change((l) => { l.bookmarks.splice(index, 1); });
+      const restore = source instanceof HTMLButtonElement &&
+        source.dataset.action === "unmark" && source === document.activeElement;
+      render();
+      say("Bookmark removed.");
+      if (restore && route.view === "bookmarks") {
+        const moments = root.querySelectorAll<HTMLElement>('[data-main] [data-action="moment"]');
+        (moments[index] ?? moments[index - 1] ?? root.querySelector<HTMLElement>("[data-main] h1"))?.focus();
+      }
+      return;
+    }
     case "next":
     case "last":
       if (ep) {
+        player.invalidateQueue();
         await lib.change((l) => lineUp(l, ep, action === "next"));
+        if (lib.data.wifi && player.preview && !player.connected) await saveQueue();
         say("Queue updated.");
       }
       break;
     case "up":
     case "down":
-      await lib.change((l) => move(l.queue, id, action === "up" ? -1 : 1));
-      break;
-    case "unqueue":
+    case "unqueue": {
+      player.invalidateQueue();
+      const removing = action === "unqueue";
+      const index = lib.data.queue.indexOf(id);
+      if (index < 0) return;
       await lib.change((l) => {
-        l.queue = l.queue.filter((k) => k !== id);
+        if (removing) l.queue = l.queue.filter((k) => k !== id);
+        else move(l.queue, id, action === "up" ? -1 : 1);
       });
-      break;
+      const queue = lib.data.queue;
+      const focused = document.activeElement;
+      const restore =
+        focused instanceof HTMLButtonElement &&
+        focused.dataset.action === action &&
+        focused.dataset.id === id;
+      render();
+      say(
+        removing
+          ? `Removed ${ep?.title ?? "episode"} from the queue.`
+          : `Moved to position ${queue.indexOf(id) + 1} of ${queue.length}.`,
+      );
+      if (restore && route.view === "queue") {
+        // Keep focus on the moved episode. After removal, focus the next
+        // title (or previous at the end), never another destructive action.
+        const key = removing ? (queue[index] ?? queue[index - 1]) : id;
+        const buttons = Array.from(
+          root.querySelectorAll<HTMLButtonElement>("[data-main] button:enabled"),
+        ).filter((button) => button.dataset.id === key);
+        const control = (name: string) =>
+          buttons.find((button) => button.dataset.action === name);
+        const target = removing
+          ? control("detail")
+          : (control(action) ?? control(action === "up" ? "down" : "up"));
+        const next = target ?? root.querySelector<HTMLElement>("[data-main] h1");
+        next?.focus({ preventScroll: true });
+        next?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
     case "follow":
     case "follow-show": {
-      const showId = action === "follow-show" ? feed?.id : ep?.showId,
-        title = action === "follow-show" ? feed?.title : ep?.show;
+      const showId = action === "follow-show" ? route.show?.id : ep?.showId,
+        title = action === "follow-show" ? route.show?.title : ep?.show;
       if (!showId || !title) return;
       await lib.change((l) => {
-        if (l.followed[showId]) delete l.followed[showId];
-        else l.followed[showId] = title;
+        if (l.followed[showId]) {
+          delete l.followed[showId];
+          if (l.imported) delete l.imported[showId];
+        } else if (showId.startsWith("import:")) {
+          retainImport(l, importedShow(showId, ep));
+        } else l.followed[showId] = title;
       });
       say(
         lib.data.followed[showId]
@@ -402,68 +833,93 @@ async function handle(action: string, id: string) {
       break;
     }
     case "open-show": {
+      if (id.startsWith("import:")) {
+        const show = importedShow(id);
+        for (const e of show.episodes) catalog.set(e.id, e);
+        go(show, id);
+        return;
+      }
       if (id.startsWith("rss:")) {
         go("feed");
         await openFeed(id.slice(4));
         return;
       }
-      const title = lib.data.followed[id] || "Nostr podcast";
-      let items = [
-        ...catalog.values(),
-        ...Object.values(lib.data.episodes),
-      ].filter((e) => e.showId === id);
-      if (runtimeHasDomain("outbox")) {
-        try {
-          const result = await outbox.query(
-            [{ kinds: [54], authors: [id.slice(6)], limit: 70 }],
-            { timeoutMs: 4500 },
-          );
-          const fresh = nostrEpisodes(
-            result.events.filter(({ event }) => event.pubkey === id.slice(6)),
-            [],
-          ).map((e) => ({ ...e, show: title }));
-          const cached = new Map(items.map((e) => [e.id, e]));
-          for (const e of fresh) {
-            e.relayHint ??= cached.get(e.id)?.relayHint;
-            cached.delete(e.id);
-          }
-          items = [...fresh, ...cached.values()];
-        } catch {
-          say("Showing episodes already in your library.");
-        }
-      }
-      feed = {
-        id,
-        title,
-        episodes: [...new Map(items.map((e) => [e.id, e])).values()],
-      };
-      for (const e of feed.episodes) catalog.set(e.id, e);
-      go("show");
+      openNostrShow(id);
       return;
     }
     case "bookmarks":
-    case "downloads":
     case "controls":
       go(action);
       return;
+    case "downloads":
+      go(action);
+      await player.recoverDownload();
+      return;
+    case "rate":
+      await player.setSpeed(Number(id));
+      return;
+    case "timer":
+      player.timer(id);
+      return;
+    case "cancel-download":
+      await player.cancelPending();
+      render();
+      return;
+    case "forget-pending":
+      await lib.change(l => { l.pendingDownloads = l.pendingDownloads?.filter(key => key !== id); });
+      render();
+      return;
+    case "remove-previous": {
+      const old = lib.data.previousCopies?.[Number(id)];
+      if (old && player.preview) await player.download([old], "remove");
+      return;
+    }
+    case "save-queue":
+      await saveQueue();
+      return;
     case "download-info":
+    case "remove-download":
       go("downloads");
+      if (ep && player.preview) await player.download([ep], action === "remove-download" ? "remove" : "save");
       return;
     case "chapters":
     case "transcript":
       if (ep) await readExtra(ep, action);
       return;
-    case "cue": {
-      const e = find(route.id),
-        p = passages[Number(id)];
-      if (e && p?.time !== undefined) {
-        await player.play(e, "discover", p.time);
-        go("player");
+    case "saved-texts":
+      go("saved-texts");
+      return;
+    case "add-text":
+      go("add-text", id);
+      return;
+    case "save-text":
+    case "remove-text": {
+      if ((!ep && !localTranscript(id)) || route.view !== "add-text" || route.id !== id) return;
+      const field = root.querySelector<HTMLTextAreaElement>("#localText");
+      if (!field) return;
+      const owner = route;
+      await storeTranscript(id, action === "remove-text" ? undefined : field.value, ep?.title);
+      if (disposed || route !== owner) return;
+      history = history.filter(r => r.view !== "transcript" || r.id !== id);
+      if (!ep || action === "remove-text") back();
+      else {
+        route = history.pop() ?? { view: "home" };
+        await readExtra(ep, "transcript");
       }
       return;
     }
+    case "cue": {
+      const e = find(route.id),
+        p = route.reading?.passages[Number(id)];
+      if (e && p?.time !== undefined) {
+        await playInPlayer(e, "discover", p.time);
+      }
+      return;
+    }
+    case "share-bookmark":
     case "share": {
-      const e = current();
+      const bookmark = action === "share-bookmark" ? lib.data.bookmarks[Number(id)] : undefined;
+      const e = action === "share" ? current() : find(bookmark?.id);
       if (!e) return;
       const ref = shareRef(e);
       if (!ref) {
@@ -474,14 +930,15 @@ async function handle(action: string, id: string) {
         say("This shell has not granted public posting.");
         return;
       }
-      const time = Math.floor(where());
+      const time = bookmark?.time ?? momentTime();
       draft = {
         ep: e,
         time,
-        content: e.title + "\nStart at " + formatTime(time) + "\n" + ref,
+        content: e.title.replace(/[\r\n\u2028\u2029]+/g, " ") + "\nStart at " + formatTime(time) + " (seek manually if needed)\n" + ref,
         tags: publicReferenceTags(e),
         state: "ready",
       };
+      if (noticeKind === "bookmark") setNotice("");
       go("share");
       return;
     }
@@ -551,17 +1008,36 @@ root.addEventListener("click", (event) => {
       locked = false;
     });
 });
+let compositionEnd = -Infinity;
+root.addEventListener("compositionend", e => { compositionEnd = e.timeStamp; });
 root.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.target as Element).id === "feedURL") {
+  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 ||
+      Math.abs(e.timeStamp - compositionEnd) < 50) return;
+  const id = (e.target as Element).id;
+  if (id === "feedURL") {
     e.preventDefault();
     if (!feedLoading) void openFeed(feedUrl).catch((e) => say(e.message));
+  } else if (id === "showTerm") {
+    e.preventDefault();
+    void searchShows();
   }
 });
 root.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id === "feedXML" || el.id === "importURL") {
+    route.importProblem = undefined;
+    document.getElementById("importProblem")?.remove();
+  }
+  if (el.id === "showTerm" && el.value !== showTerm) {
+    showTerm = el.value;
+    searchRequest++;
+    showMatches.clear();
+    searchStatus = "";
+    render();
+  }
   if (el.id === "feedURL") feedUrl = el.value;
   if (el.id === "findText") {
-    search = el.value;
+    if (route.reading) route.reading.search = el.value;
     render();
   }
 });
@@ -570,11 +1046,16 @@ root.addEventListener("change", (e) => {
   if (el.id === "scrub") player.seek(Number(el.value));
   if (el.id === "wifi") {
     const enabled = el.checked;
-    void lib
-      .change((l) => {
+    const cancel = enabled ? Promise.resolve() : player.cancelWifi();
+    void cancel
+      .then(() => lib.change((l) => {
         l.wifi = enabled;
+        if (!enabled) l.pendingDownloads = l.pendingDownloads?.filter(id => !l.pendingWifi?.includes(id));
+      }))
+      .then(async () => {
+        say("Download preference saved.");
+        if (enabled && player.preview && !player.connected) await saveQueue();
       })
-      .then(() => say("Download preference saved."))
       .catch((e) => say(e.message))
       .finally(render);
   }
@@ -616,8 +1097,11 @@ function applyTheme(t: Theme) {
 async function init() {
   try {
     await lib.load();
+    await player.recover().catch(() => say("Could not restore background progress. Your last saved position is still available."));
+    await loadTranscripts().catch(() => say("Saved transcripts could not be opened."));
     initialized = true;
     render();
+    void player.recoverDownload().catch(() => say("Could not check download progress."));
     void refresh();
   } catch {
     initFailure =
@@ -660,11 +1144,20 @@ if (runtimeHasDomain("keys"))
       .catch(() => {});
   }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) player.checkpoint();
+  if (document.hidden) {
+    playbackFocusRevision++;
+    player.checkpoint();
+  } else if (initialized) void player.recoverDownload().catch(() => say("Could not check download progress."));
 });
 window.addEventListener(
   "pagehide",
   (e) => {
+    if (route.view === "feed") resetFeed();
+    root
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, #importURL, #feedURL")
+      .forEach((field) => {
+        field.value = "";
+      });
     player.checkpoint();
     if (e.persisted) return;
     disposed = true;

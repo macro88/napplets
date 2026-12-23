@@ -6,7 +6,7 @@ on:
         description: Release policy
         required: true
         type: choice
-        options: [shortwave, discover, profile, notes]
+        options: [shortwave, discover, profile, notes, podcast]
       version:
         description: Release version
         required: true

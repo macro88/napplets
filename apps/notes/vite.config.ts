@@ -30,7 +30,9 @@ export default defineConfig({
       ],
       topics: ['nostr', 'notes', 'following'],
       requires: { infer: false, explicit: ['identity', 'outbox', 'storage'] },
-      optional: ['common', 'lists', 'relay', 'resource', 'theme'],
+      archetypes: [{ slug: 'note', convention: 'napplet:note/open', params: ['target'] }],
+      intents: [{ intent: 'napplet:note/open', params: ['target'] }],
+      optional: ['common', 'intent', 'lists', 'relay', 'resource', 'theme'],
     }),
   ],
 });
