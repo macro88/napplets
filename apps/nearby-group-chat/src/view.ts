@@ -20,7 +20,7 @@ export class View {
   private header = el('header', 'room-head');
   private form = el('form', 'composer');
   private input = el('textarea');
-  private send = el('button', 'send');
+  private send = el('button', 'primary send');
   private footer = el('div', 'footnote');
   private banner = el('div', 'warning');
   private search = el('input', 'search');
@@ -51,7 +51,7 @@ export class View {
       'search',
     );
     tools.append(find, this.add);
-    top.append(el('h1', '', 'Chats'), tools);
+    top.append(el('h1', 'screen-title', 'Chats'), tools);
     this.search.hidden = true;
     this.search.placeholder = 'Find a room';
     this.search.type = 'search';
@@ -121,7 +121,7 @@ export class View {
   }
   private sheet(title: string) {
     const heading = el('header', 'sheet-head');
-    const h = el('h2', '', title);
+    const h = el('h2', 'screen-title', title);
     h.id = 'sheet-title';
     heading.append(
       h,
@@ -140,7 +140,7 @@ export class View {
     field.maxLength = 64;
     field.placeholder = 'e.g. Physics';
     label.append(field);
-    const submit = el('button', 'action', 'Create room'),
+    const submit = el('button', 'primary', 'Create room'),
       status = el('p', 'sheet-note');
     status.setAttribute('role', 'status');
     form.append(label, submit, status);
@@ -192,6 +192,7 @@ export class View {
           invite.disabled = false;
         }
       });
+      invite.className = 'primary';
       dialog.append(invite, status);
     }
     dialog.showModal();
@@ -306,7 +307,7 @@ export class View {
   }
   private message(m: Bubble, first: boolean) {
     const own = m.author === this.chat.author,
-      line = el('article', 'message ' + (own ? 'own' : 'other') + (first ? ' first' : ''));
+      line = el('article', 'chat-message ' + (own ? 'own' : 'other') + (first ? ' first' : ''));
     if (first && !own) {
       const by = el('strong', 'byline', cleanName(m.name));
       by.title = m.author;

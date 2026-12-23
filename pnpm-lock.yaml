@@ -66,6 +66,9 @@ importers:
       '@napplet/sdk':
         specifier: 0.39.0
         version: 0.39.0(typescript@6.0.3)
+      '@napplets/family-kit':
+        specifier: workspace:*
+        version: link:../../packages/family-kit
     devDependencies:
       '@napplet/vite-plugin':
         specifier: 0.18.0

@@ -1,13 +1,11 @@
+import { iconPaths } from '@napplets/family-kit/icons';
 import { Chat } from './chat.ts';
 import { type Room } from './host.ts';
 
 const shapes: Record<string, string> = {
-  plus: 'M12 5v14M5 12h14',
-  search: 'M15.5 15.5l4.5 4.5M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0',
-  back: 'm14 5-7 7 7 7',
+  ...iconPaths,
   info: 'M12 10.8v5M12 7.8v.3M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
   send: 'M12 18V5m-6.5 6.5L12 5l6.5 6.5',
-  close: 'm6 6 12 12M18 6 6 18',
 };
 export function icon(key: string) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -25,7 +23,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text
   return node;
 }
 export function action(text: string, fn: () => void, glyph?: string) {
-  const button = el('button', glyph ? 'icon' : 'action', glyph ? '' : text);
+  const button = el('button', glyph ? 'icon-button' : 'link', glyph ? '' : text);
   button.type = 'button';
   button.setAttribute('aria-label', text);
   if (glyph) {
@@ -71,7 +69,7 @@ export function rowFor(chat: Chat, room: Room, open: () => void) {
   button.dataset.room = room.id;
   if (chat.selected === room.id) button.setAttribute('aria-current', 'true');
   const body = el('span', 'room-lines');
-  const heading = el('span', 'row-title');
+  const heading = el('span', 'room-line');
   heading.append(el('strong', '', room.name));
   if (last) heading.append(el('time', '', when(last.time)));
   body.append(
