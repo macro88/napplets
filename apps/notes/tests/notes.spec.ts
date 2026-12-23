@@ -1,3 +1,4 @@
+import { accentFills, contrastOf } from '@napplets/family-kit/testing';
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -1196,4 +1197,41 @@ test('a rejected author plan can still read posts and profiles from connected re
   `);
   await expect(page.getByRole('button',{name:'View profile of Lee Park'})).toBeVisible();
   await expect(page.getByText('Some relays did not return all notes.')).toBeVisible();
+});
+
+for (const colorScheme of ['dark','light'] as const) {
+  for (const width of [390,1280]) test('one family action per pane group at ' + width + ' in ' + colorScheme, async ({page}) => {
+    await page.setViewportSize({ width, height:844 });
+    await page.emulateMedia({ colorScheme });
+    await open(page);
+    await expect(page.locator('#stream article').first()).toBeVisible();
+    await expect(page.locator('h1')).not.toHaveCSS('font-family', /Georgia/);
+    expect(await page.evaluate(accentFills)).toEqual(['New note']);
+    await page.locator('#compose').click();
+    await expect(page.locator('textarea')).toBeVisible();
+    expect(await page.evaluate(accentFills)).toEqual(['Post']);
+    const {background,border} = await page.locator('textarea').evaluate(field => ({
+      background:getComputedStyle(field).backgroundColor, border:getComputedStyle(field).borderTopColor,
+    }));
+    expect(contrastOf(border,background)).toBeGreaterThanOrEqual(3);
+    await page.locator('#back').click();
+    await page.getByRole('button',{name:'Reply to Lee Park'}).first().click();
+    await expect(page.locator('textarea')).toBeVisible();
+    expect(await page.evaluate(accentFills)).toEqual(['Reply']);
+    await page.locator('#back').click();
+    await page.locator('#bookmarks').click();
+    await expect(page.locator('#content')).toContainText(/bookmarks/i);
+    expect((await page.evaluate(accentFills)).length).toBeLessThanOrEqual(1);
+  });
+}
+
+test('a theme change takes precedence over the initial read, including background alone', async ({page}) => {
+  await page.emulateMedia({colorScheme:'light'});
+  await open(page, `
+    napplet.theme = {
+      get:async()=>({colors:{background:"#ffffff",text:"#000000",primary:"#aa4708"}}),
+      onChanged:fn=>{fn({colors:{background:"#101010"}});return {close(){}}}
+    };`);
+  await expect(page.locator('html')).toHaveCSS('background-color','rgb(16, 16, 16)');
+  await expect(page.locator('#app')).toHaveCSS('color','rgb(247, 239, 230)');
 });
