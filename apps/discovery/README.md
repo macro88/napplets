@@ -17,7 +17,7 @@ pnpm --filter @napplets/discovery verify
 pnpm family:check
 ```
 
-The build inlines the [Studio family kit](../../packages/family-kit/README.md) before the directory styles. A shell can supply Theme colours or leave the guest on the system appearance. Search stays at the top of the directory. Only the selected publication’s Open action uses a solid accent.
+The build inlines the [Studio family kit](../../packages/family-kit/README.md) before the directory styles. A shell can supply Theme colours or leave the guest on the system appearance. Search stays at the top of the directory. Only the selected publication’s Open action uses a solid accent, or Search more when a search has found nothing yet.
 
 The build writes `dist/index.html` and `dist/.nip5a-manifest.json`. The unsigned kind-35129 template declares the identifier `napplet-discovery`, the HTML hash, required Relay access and the optional domains below. CI retains both files as `discover-unsigned`. The browser tests use signed fixtures in Chromium and WebKit.
 
