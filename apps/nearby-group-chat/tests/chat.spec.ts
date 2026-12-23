@@ -1,3 +1,4 @@
+import { accentFills, contrastOf } from '@napplets/family-kit/testing';
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -21,7 +22,7 @@ class Network {
   outcome = 'accepted';
   quota = false;
   publications: { author: Person; options: any; event: Event }[] = [];
-  async attach(page: Page, who: Person) {
+  async attach(page: Page, who: Person, themed = false) {
     const id = keys[who],
       address = 'neighborhood://' + who.toLowerCase() + '-physics';
     await page.exposeFunction('requestChat', async (method: string, args: any[]) => {
@@ -99,7 +100,7 @@ class Network {
       }
     });
     await page.addInitScript(
-      ({ key, name }) => {
+      ({ key, name, themed }) => {
         const w = window as any;
         let listener = () => {};
         let activeKey = key;
@@ -111,6 +112,13 @@ class Network {
           identityChange(k);
         };
         w.napplet = {
+          theme: themed ? {
+            get: async () => ({ colors: { background: '#201c1c' } }),
+            onChanged(callback: (theme: unknown) => void) {
+              w.changeTheme = callback;
+              return { close() { delete w.changeTheme; } };
+            },
+          } : undefined,
           identity: {
             getPublicKey: async () => activeKey,
             getProfile: async () => ({ displayName: name }),
@@ -121,7 +129,7 @@ class Network {
           },
           neighbor: {
             list: () => call('rooms'),
-            info: async () => ({ features: [] }),
+            info: async () => ({ features: ['create', 'invite'] }),
             onEvent: (cb: any) => {
               listener = cb;
               return { close() {} };
@@ -147,7 +155,7 @@ class Network {
           },
         };
       },
-      { key: id, name: who },
+      { key: id, name: who, themed },
     );
     await page.route('https://chat.test/', (route) =>
       route.fulfill({ contentType: 'text/html', body: artifact }),
@@ -281,10 +289,74 @@ test('usable across small and wide frames in both appearances', async ({ page })
       await page.setViewportSize({ width, height });
       const sendBox = await page.getByRole('button', { name: 'Send message' }).boundingBox();
       expect(sendBox).not.toBeNull();
+      expect(sendBox!.width).toBeGreaterThanOrEqual(48);
+      expect(sendBox!.height).toBeGreaterThanOrEqual(48);
       expect(sendBox!.y + sendBox!.height).toBeLessThanOrEqual(height + 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
     }
   }
+});
+
+test('room artwork and messages follow the system when Theme is unavailable', async ({ page }, info) => {
+  const net = new Network();
+  net.peers.Mira = ['Ben'];
+  await net.attach(page, 'Mira');
+  await expect(page.getByText('1 reachable')).toBeVisible();
+  expect(await page.evaluate(accentFills)).toEqual([]);
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 242, 233)');
+  await page.screenshot({ path: info.outputPath('rooms-light.png') });
+  await open(page);
+  await send(page, 'Which page?');
+  await expect(page.getByText('Sent', { exact: true })).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(33, 30, 29)');
+  expect(await page.evaluate(accentFills)).toEqual(['Send message']);
+  await page.screenshot({ path: info.outputPath('chat-dark.png') });
+});
+
+test('the active chat or sheet owns one readable primary action across theme changes', async ({ page }, info) => {
+  const net = new Network();
+  net.peers.Mira = ['Ben'];
+  await net.attach(page, 'Mira', true);
+  await expect(page.getByText('1 reachable')).toBeVisible();
+  await expect(page.locator('body')).toHaveCSS('color', 'rgb(247, 239, 230)');
+  const live = page.locator('.room-list .live');
+  await expect(live).toHaveCSS('background-color', 'rgb(143, 222, 160)', { pseudo: 'before' });
+  await page.screenshot({ path: info.outputPath('rooms-dark.png') });
+  const search = page.getByRole('searchbox');
+  await page.getByRole('button', { name: 'Find a room' }).click();
+  await expect(search).toBeFocused();
+  await search.fill('Unknown');
+  await expect(page.getByText('No matching rooms.')).toBeVisible();
+  expect(await page.evaluate(accentFills)).toEqual([]);
+  await search.fill('');
+  await open(page);
+  const draft = page.getByRole('textbox', { name: 'Message', exact: true });
+  await draft.fill('Bring your notebook.');
+  const sendButton = page.getByRole('button', { name: 'Send message' });
+  for (const primary of ['rgb(252, 201, 3)', 'rgb(17, 44, 79)']) {
+    await page.evaluate(primary => (window as any).changeTheme({
+      colors: { background: '#fff', text: '#141414', primary },
+    }), primary);
+    await expect(draft).toHaveValue('Bring your notebook.');
+    await expect(sendButton).toHaveCSS('background-color', primary);
+    const ink = await sendButton.evaluate(el => getComputedStyle(el).color);
+    expect(contrastOf(ink, primary)).toBeGreaterThanOrEqual(4.5);
+    expect(await page.evaluate(accentFills)).toEqual(['Send message']);
+  }
+  await page.screenshot({ path: info.outputPath('draft-light.png') });
+  await page.getByRole('button', { name: 'Room details' }).click();
+  await expect(page.getByText('People can forward messages outside this room.')).toBeVisible();
+  expect(await page.evaluate(accentFills)).toEqual(['Invite people']);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.setViewportSize({ width: 900, height: 600 });
+  await expect(live).toHaveCSS('background-color', 'rgb(40, 120, 73)', { pseudo: 'before' });
+  expect(await page.evaluate(accentFills)).toEqual(['Send message']);
+  await page.screenshot({ path: info.outputPath('split-light.png') });
+  await page.getByRole('button', { name: 'New room' }).click();
+  expect(await page.evaluate(accentFills)).toEqual(['Create room']);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(draft).toHaveValue('Bring your notebook.');
 });

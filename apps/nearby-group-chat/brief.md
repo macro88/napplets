@@ -35,8 +35,13 @@ Matt confirmed late-arrival catch-up. If Mira leaves after Ben receives “Page 
 
 Build one portable group-text guest, `nearby-group-chat`. Require Neighbor for the room list, Identity for authorship, Storage for the durable queue and Outbox for room-scoped reads and reviewed publishes. Theme is optional. The system appearance supplies a fallback. Use the named room address only as a routing option. A closed or refused review leaves the text recoverable.
 
-Start with a list on phones and a list beside the conversation on wide frames. Give each room a small landscape medallion, a name, a last-message preview and a reachable count. Keep the composer in reach below the scrolling conversation. Use warm charcoal, sea-glass and cream for Two Horizons and warm paper, deep teal and charcoal for Coast Journal. The primary action is Send. Tapping the room header reveals sharing details.
+Start with a list on phones and a list beside the conversation on wide frames. Give each room a small landscape medallion, a name, a last-message preview and a reachable count. Keep the composer in reach below the scrolling conversation. Follow the Studio family kit for Two Horizons and Coast Journal. The primary action is Send. Tapping the room header reveals sharing details.
 
 ## Visual identity, 9 December 2026
 
 Matt selected the orange waveform speech-bubble mark and coastal photographic direction after reviewing the generated design board. The icon, coastal artwork and room photographs are original generated assets. Use Two Horizons charcoal and orange, Coast Journal paper and rust, with green reachability indicators. Discover displays the icon and real dark and light captures from the built guest.
+
+
+## Family kit
+
+Keep the waveform icon, coastal photographs and the green dot alongside the reachable count. Use the kit’s controls and colours across the room list and conversation. The open room name is the content title. Send owns the filled action while chatting. Opening a sheet moves the filled action to Create room or Invite people, including when two panes are visible.

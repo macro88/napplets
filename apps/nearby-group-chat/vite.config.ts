@@ -11,9 +11,9 @@ export default defineConfig({
       title: 'Shortwave',
       icon: { data: readFileSync(new URL('./artwork/shortwave.webp', import.meta.url)), mimeType: 'image/webp' },
       screenshots: [
-        { data: readFileSync(new URL('./artwork/chats.webp', import.meta.url)), mimeType: 'image/webp', alt: 'Shortwave Chats showing the coastal header and nearby rooms' },
+        { data: readFileSync(new URL('./artwork/chats.webp', import.meta.url)), mimeType: 'image/webp', alt: 'Shortwave Chats showing five rooms and how many peers are reachable' },
         { data: readFileSync(new URL('./artwork/conversations.webp', import.meta.url)), mimeType: 'image/webp', alt: 'Shortwave room list and Physics lab conversation in dark appearance' },
-        { data: readFileSync(new URL('./artwork/thread.webp', import.meta.url)), mimeType: 'image/webp', alt: 'Physics lab messages and composer in light appearance' },
+        { data: readFileSync(new URL('./artwork/thread.webp', import.meta.url)), mimeType: 'image/webp', alt: 'Physics lab conversation about a workbook diagram and the message composer' },
       ],
       description: 'Group text chat in the neighbourhoods you carry, even without internet.',
       source: 'https://github.com/macro88/napplets',
