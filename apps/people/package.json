@@ -14,7 +14,8 @@
     "test:conformance:ui": "napplet-conformance --ui . --exec \"vite build --watch\""
   },
   "dependencies": {
-    "@napplet/sdk": "0.39.0"
+    "@napplet/sdk": "0.39.0",
+    "@napplets/family-kit": "workspace:*"
   },
   "devDependencies": {
     "@napplet/vite-plugin": "0.18.0",

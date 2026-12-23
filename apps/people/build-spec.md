@@ -8,6 +8,14 @@ Local storage holds a per-key address book, view state and a dictionary of chang
 
 [Supported paths, limitations and verification](README.md).
 
+## Family kit verification
+
+The [family kit](../../packages/family-kit/README.md) supplies the palette, shell theme mapping, controls, focus rings and icons. People keeps its directory, selection and review behaviour. Person and pack names use the serif face. Screen labels use the system sans. Selected members show an outlined check mark, leaving the filled accent for Review. The kit is bundled into the HTML. No new runtime permission is needed.
+
+The unsigned build measured 124,334 bytes with SHA-256 `4842d2a7c9d0af9f0f7c2cecdf254f493257666435cff5abe746e6ecf2bdb0dd`. Strict type checking, six guidance checks and 43 offline browser cases per engine passed in Chromium and WebKit. The [tests](tests/people.spec.ts) cover both appearances, live theme changes, keyboard focus, missing artwork, 200% text and the primary action across nine views. The 390 × 844 Chromium capture of [Members](artwork/members.png) reproduced byte for byte, with SHA-256 `6dea18e1367b0ab57d24423a1c5b81d41964946106a2d9a18587f963a991cebc`.
+
+Local conformance passed eight checks, including nine valid wire envelopes. Five manifest checks had no resolved NIP-5D event and lifecycle teardown was unmeasured. The outstanding device, signer and relay checks below still apply.
+
 ## Android v0.7.1 compatibility and local guest checks
 
 The [released shell](https://github.com/nostrocket/hypergolic/releases/tag/v0.7.1) and this guest ship separately. The earlier unsigned guest at `c930020` reproduced the retained HTML hash `a06fc035e6874189de3f9083bcd73f351043b477d3fda5f57eed9948816cacf0`. The revised unsigned HTML is 116,464 bytes, SHA-256 `aca9efe146eca6978a6db55387daf47a879be62001bf4801f4d66c8032bcb3c5`.

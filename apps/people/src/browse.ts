@@ -13,7 +13,7 @@ import {
   winners,
   newest,
 } from './model.js';
-import { button, el, box, h, hint, message, input, row, bar, actions, problem } from './ui.js';
+import { icon, button, el, box, h, hint, message, input, row, bar, actions, problem } from './ui.js';
 import { addressMatch, identifier, searchRelay } from './discovery.js';
 import { pack } from './pack.js';
 import { review } from './review.js';
@@ -75,7 +75,7 @@ function localMatches(s: Session, all: string[], query: string) {
 }
 
 function followingColumns(s: Session, v: HTMLElement, search: HTMLInputElement, favourites: string[]) {
-  const top = box('intro', box('search', search));
+  const top = box('intro', box('search', icon('search'), search));
   const bottom = box('directory');
   v.append(box('columns', top, bottom));
   if (!s.followed.size && s.ready)
@@ -315,7 +315,7 @@ export async function discover(s: Session, v: HTMLElement) {
     addressButton.hidden = !target;
     addressButton.textContent = target ? 'Check ' + target.name + ' with ' + target.domain : '';
   };
-  form.append(i, submit);
+  form.append(icon('search'), i, submit);
   const notice = hint('');
   const updateNotice = () => {
     const target = searchRelay(relay.value.trim());

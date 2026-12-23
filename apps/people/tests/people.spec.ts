@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { installPeopleHost } from '../../../gallery/people-host.js';
+import { accentFills, contrastOf } from '@napplets/family-kit/testing';
+import { installPeopleHost, peoplePhotos } from '../../../gallery/people-host.js';
 import { retain, encodeHistory, decodeHistory } from '../src/model.js';
 const file = (path: string) => readFileSync(new URL('../' + path, import.meta.url));
 const html = file('dist/index.html').toString();
@@ -837,4 +838,105 @@ test('a readable list can still exceed the replacement limit', async ({ page: p 
   expect(await run(p, 'return d.follows().length')).toBe(5000);
   await click(p, 'Cancel');
   await expect(btn(p, 'Unfollow')).toBeEnabled();
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test('family controls and selection in ' + scheme, async ({ page, browserName }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    // Use the gallery's synthetic portraits so the listing and the tested
+    // journey show the same two choices. No live account or relay is involved.
+    await page.route('https://people.test/art', r => r.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+    await page.route('https://people.test/sample-art.png', r => r.fulfill({
+      contentType: 'image/png', body: file('design/coast-journal.png'),
+    }));
+    await page.goto('https://people.test/art');
+    const images = await page.evaluate(peoplePhotos);
+    await open(page, { images });
+    const check = async (view: string, expected: string[] = []) => {
+      expect(await page.evaluate(accentFills), view).toEqual(expected);
+      expect(await page.locator('html').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      if (process.env.PEOPLE_SHOTS) {
+        await page.mouse.move(0, 0);
+        await page.screenshot({ path: process.env.PEOPLE_SHOTS + '/' + browserName + '/' + view + '-' + scheme + '.png' });
+      }
+    };
+    await expect(page.getByText('All following')).toBeVisible();
+    await check('following');
+    await click(page, 'Groups');
+    await expect(btn(page, 'New group')).toBeVisible();
+    await check('groups');
+    await click(page, 'New group');
+    await check('new-group', ['Create group']);
+    await click(page, '← Groups');
+    await click(page, 'Discover');
+    await expect(btn(page, /Coastal photographers/)).toBeVisible();
+    await check('discover');
+    await click(page, /Coastal photographers/);
+    await expect(page.locator('.banner img')).toBeVisible();
+    await click(page, /Select Mira/);
+    await click(page, /Select Sam/);
+    for (const name of ['Mira', 'Sam']) {
+      await expect(btn(page, new RegExp('Select ' + name))).toHaveAttribute('aria-pressed', 'true');
+    }
+    for (const name of ['mira', 'sam', 'june', 'finn']) {
+      await expect(page.locator('.item img[data-url$="/' + name + '.jpg"]:not([hidden])')).toBeVisible();
+    }
+    await expect(page.locator('.pick').first()).toHaveCSS('height', '48px');
+    await expect(page.locator('.banner')).toHaveCSS('width', '390px');
+    await check('members', ['Review 2 follows']);
+    await click(page, /June Lau.*@/);
+    await expect(page.locator('.portrait img:not([hidden])')).toBeVisible();
+    await expect(page.locator('.blur img:not([hidden])')).toBeVisible();
+    await expect(page.locator('.name')).toHaveCSS('font-family', /Georgia/);
+    await check('person', ['Select']);
+    await click(page, '← Members');
+    await click(page, 'Recent posts');
+    await expect(page.getByText(/Low tide/)).toBeVisible();
+    await check('posts');
+    await click(page, 'Members');
+    await click(page, 'Review 2 follows');
+    await expect(btn(page, 'Continue to approval')).toBeVisible();
+    await check('review', ['Continue to approval']);
+    await click(page, 'Cancel');
+    expect(await writes(page)).toEqual([]);
+  });
+}
+
+test('the shell can change the theme without losing the selection', async ({ page }) => {
+  await open(page, {}, `
+    window.napplet.theme = {
+      get: async () => ({ colors: { background: '#121212', text: '#fffafa', primary: '#ccfffe' } }),
+      onChanged: (fn) => { window.changeTheme = fn; return { close() {} }; }
+    };
+  `);
+  await pack(page);
+  await click(page, /Select Mira/);
+  const review = btn(page, 'Review 1 follow');
+  const colors = () => review.evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.color, style.backgroundColor] as const;
+  });
+  await expect(review).toHaveCSS('background-color', 'rgb(204, 255, 254)');
+  expect(contrastOf(...await colors())).toBeGreaterThanOrEqual(4.5);
+  await page.evaluate("window.changeTheme({colors:{background:'#fffafa',text:'#121212',primary:'#582222'}})");
+  await expect(review).toHaveCSS('background-color', 'rgb(88, 34, 34)');
+  expect(contrastOf(...await colors())).toBeGreaterThanOrEqual(4.5);
+  await expect(btn(page, /Select Mira/)).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Tab');
+  await review.focus();
+  await expect(review).toHaveCSS('outline-width', '3px');
+  await expect(review).toHaveCSS('outline-offset', '3px');
+});
+
+test('first visit and a person without artwork keep their main actions', async ({ page }) => {
+  await open(page, { size: 0 }, 'delete window.napplet.resource;');
+  await expect(btn(page, 'Find people')).toBeVisible();
+  expect(await page.evaluate(accentFills)).toEqual(['Find people']);
+  await click(page, 'Find people');
+  await click(page, /Coastal photographers/);
+  await click(page, /June Lau.*@/);
+  await expect(page.locator('.portrait')).toHaveText('J');
+  await expect(page.locator('.banner')).toBeVisible();
+  expect(await page.evaluate(accentFills)).toEqual(['Select']);
+  expect(await writes(page)).toEqual([]);
 });

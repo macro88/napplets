@@ -1,31 +1,15 @@
-import { identity, themeGet, themeOnChanged, type Theme } from '@napplet/sdk';
+import { identity, themeGet, themeOnChanged } from '@napplet/sdk';
 import { runtimeHasDomain } from './domain-availability.js';
 import { Session } from './session.js';
 import { message, button, box } from './ui.js';
 import { isKey } from './model.js';
+import { applyTheme } from '@napplets/family-kit/theme';
+import '@napplets/family-kit/family.css';
 import './styles.css';
 const space = document.querySelector<HTMLElement>('#space')!;
 let session: Session | undefined,
   revision = 0;
 const subscriptions: { close(): void }[] = [];
-function apply(t: Theme) {
-  const css = document.documentElement.style;
-  for (const [token, value] of Object.entries({
-    '--bg': t.colors.background,
-    '--ink': t.colors.text,
-    '--accent': t.colors.primary,
-  })) {
-    if (value && CSS.supports('color', value)) css.setProperty(token, value);
-  }
-  const color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-  if (/^#[0-9a-f]{6}$/i.test(color)) {
-    const n = parseInt(color.slice(1), 16);
-    css.setProperty(
-      '--on',
-      (n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 > 145 ? '#211f1d' : 'white',
-    );
-  }
-}
 function switchTo(key: string) {
   revision++;
   session?.close();
@@ -45,10 +29,14 @@ async function init() {
   }
 }
 if (runtimeHasDomain('theme')) {
-  const sub = themeOnChanged(apply);
+  let changed = false;
+  const sub = themeOnChanged(theme => {
+    changed = true;
+    applyTheme(theme);
+  });
   if (sub) subscriptions.push(sub);
   void themeGet()
-    .then(apply)
+    .then(theme => { if (!changed) applyTheme(theme); })
     .catch(() => {});
 }
 if (runtimeHasDomain('identity')) {

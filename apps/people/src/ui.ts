@@ -1,3 +1,4 @@
+import { iconPaths, type IconName } from '@napplets/family-kit/icons';
 import { resource } from '@napplet/sdk';
 import { runtimeHasDomain as has } from './domain-availability.js';
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') {
@@ -6,12 +7,23 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text
   if (text) n.textContent = text;
   return n;
 }
+export function icon(name: IconName) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', iconPaths[name]);
+  svg.append(path);
+  return svg;
+}
 export function box(cls: string, ...items: (Node | string)[]) {
   const d = el('div', cls);
   d.append(...items);
   return d;
 }
-export const h = (text: string) => el('h2', '', text);
+export const h = (text: string) => el('h2', 'screen-title', text);
 export const hint = (text: string) => el('p', 'hint', text);
 export function label(text: string, input: HTMLElement) {
   const l = el('label', '', text);
@@ -45,7 +57,16 @@ export function problem(text: string) {
   return e;
 }
 export function button(text: string, fn: Action, cls = '', aria = '') {
-  const b = el('button', cls, text);
+  const b = el('button', cls === 'outline' ? 'secondary' : cls, text);
+  if (cls === 'plus') {
+    b.classList.add('icon-button');
+    b.replaceChildren(icon('plus'));
+  }
+  if (cls === 'back') {
+    b.replaceChildren(icon('back'), text.replace(/^← /, ''));
+    b.setAttribute('aria-label', text);
+  }
+  if (cls === 'text' || cls === 'back') b.classList.add('link');
   b.type = 'button';
   if (aria) b.setAttribute('aria-label', aria);
   b.onclick = async () => {
@@ -91,7 +112,8 @@ export class Media {
       }
   });
   picture(url: string | undefined, alt: string, cls = 'avatar') {
-    const wrap = box(cls, alt.charAt(0).toUpperCase());
+    const wrap = box(cls, Array.from(alt)[0]?.toUpperCase() ?? '');
+    if (cls === 'avatar') wrap.classList.add('mini-avatar');
     if (url && has('resource') && /^(https:\/\/|blossom:)/i.test(url)) {
       const img = el('img');
       img.alt = '';
@@ -105,7 +127,7 @@ export class Media {
       };
       wrap.append(img);
       this.observer.observe(img);
-    } else if (!alt) wrap.hidden = true;
+    } else if (!alt && !wrap.classList.contains('banner')) wrap.hidden = true;
     return wrap;
   }
   reset() {
@@ -139,7 +161,8 @@ export class Media {
     }
     const url = await this.jobs.get(key);
     if (url && img.isConnected) img.src = url;
-    else if (!img.parentElement?.textContent && img.parentElement) img.parentElement.hidden = true;
+    else if (img.parentElement && !img.parentElement.textContent &&
+      !img.parentElement.classList.contains('banner')) img.parentElement.hidden = true;
   }
   close() {
     this.stop.abort();

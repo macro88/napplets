@@ -112,8 +112,9 @@ export async function person(s: Session, v: HTMLElement, k: string, picks?: Set<
   const top = box('intro'),
     aside = box('directory');
   v.append(box('columns', top, aside));
-  if (p?.banner) top.append(s.media.picture(p.banner, '', 'banner'));
-  top.append(s.portrait(k, 'portrait' + (p?.banner ? ' over' : '')), h(s.api.name(k)));
+  const banner = s.media.picture(p?.banner || p?.picture, '', 'banner');
+  if (!p?.banner) banner.classList.add('blur');
+  top.append(banner, box('portrait-row', s.portrait(k, 'portrait')), el('h2', 'name', s.api.name(k)));
   if (p?.id) top.append(hint(p.id + ' · Unverified'));
   if (p?.about) top.append(el('p', 'copy', p.about));
   if (p?.site && /^https:\/\//i.test(p.site) && has('link'))

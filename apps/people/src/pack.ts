@@ -2,7 +2,7 @@ import { common, type NostrEvent } from '@napplet/sdk';
 import { runtimeHasDomain as has } from './domain-availability.js';
 import type { Session } from './session.js';
 import { address, difference, members, short, tag, title, type Subscription } from './model.js';
-import { box, button, copyField, h, hint, problem, row } from './ui.js';
+import { box, button, el, copyField, h, hint, problem, row } from './ui.js';
 import { posts } from './browse.js';
 export function tabs(
   s: Session,
@@ -43,7 +43,7 @@ export async function pack(s: Session, v: HTMLElement, e: NostrEvent) {
   const intro = box(
     'intro',
     s.media.picture(tag(e, 'image') || tag(e, 'picture'), '', 'banner'),
-    h(name),
+    el('h2', 'name', name),
     byline,
   );
   const content = box('directory');

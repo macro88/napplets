@@ -35,6 +35,8 @@ The [release checks](https://hypergolic.sh/capabilities/v0.7.1/tests/) cover con
 
 ## Build and verify
 
-Use the [workspace](../../README.md) Node and pnpm pins. From the repository root run `pnpm install --frozen-lockfile`. With Chromium and WebKit installed, run `pnpm --dir apps/people verify` then `pnpm exec napplet-conformance apps/people/dist`. The single-file artifact is `apps/people/dist/index.html`. Run `pnpm guests:verify`, `pnpm guests:quality`, `pnpm gallery:build --use-built-guests` and `pnpm gallery:verify` for workspace coverage.
+Use the [workspace](../../README.md) Node and pnpm pins. From the repository root run `pnpm install --frozen-lockfile`. With Chromium and WebKit installed, run `pnpm family:check`, `pnpm --dir apps/people verify` then `pnpm exec napplet-conformance apps/people/dist`. The single-file artifact is `apps/people/dist/index.html`. Run `pnpm guests:verify`, `pnpm guests:quality`, `pnpm gallery:build --use-built-guests` and `pnpm gallery:verify` for workspace coverage.
+
+Set `PEOPLE_SHOTS` to an absolute directory outside the checkout when running verification to capture the [family kit](../../packages/family-kit/README.md) views in both appearances. The gallery listing uses `chromium/members-light.png` from that run.
 
 See the [brief](brief.md), [implementation notes](build-spec.md), [tests](tests/people.spec.ts), [approved studies](design/README.md) and [capacity plan](design/capacity.md). The 5,000-follow gate requires a real shell and independent readback. Larger simulated accounts exercise guest behaviour only.

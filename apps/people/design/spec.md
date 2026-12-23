@@ -16,7 +16,7 @@
 | Config schema / keyboard | None initially. Use native controls and ordinary text input. No custom shortcuts. |
 | Interop | Invoke a compatible profile via `napplet:profile/open` with one validated hex pubkey. Other actions require verified conventions and the capabilities below. No fixed target publisher, broadcast of keys or guest-selected default. |
 | Density / minimum | Compact. No minimum declared. The host supplies the title and window chrome. |
-| Theme | Optional. Consume `theme.get/onChanged` across root, controls and surfaces. Fallback charcoal #222320, cream #F7F4EC, orange #F5A04B. Light mode cream, ink #222623, rust #AA4708. Use dark text on orange and white on rust. Never communicate state by colour alone. |
+| Theme | Optional. Pass initial and changed shell colours to the [family kit](../../../packages/family-kit/README.md). Use its Coast Journal and Two Horizons defaults with the system appearance when no theme is available. Show selections with a check mark and an accessible pressed state. |
 | Output | One self-contained HTML file for a sandboxed frame. Use the injected SDK. No direct networking, browser persistence, camera or address book access, raw signing, browser navigation or direct parent messages. |
 
 A hard requirement is a load condition. A guest can open with no Common write authority and still support browsing, but a read-only demonstration cannot meet the production benchmark.
