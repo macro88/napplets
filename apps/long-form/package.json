@@ -1,0 +1,20 @@
+{
+  "name": "@napplets/long-form",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "verify": "tsc --noEmit && pnpm build && playwright test"
+  },
+  "dependencies": {
+    "@napplets/family-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@napplet/sdk": "0.39.0",
+    "@napplet/vite-plugin": "0.18.0",
+    "@playwright/test": "1.63.0",
+    "typescript": "6.0.3",
+    "vite": "6.4.6"
+  }
+}
