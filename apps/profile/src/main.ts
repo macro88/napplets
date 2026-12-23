@@ -1,3 +1,4 @@
+import "@napplets/family-kit/family.css";
 import "./style.css";
 import { npubEncode } from "nostr-tools/nip19";
 import { encode } from "uqr";
@@ -6,7 +7,7 @@ import { action, button, el, failure, icon, MediaView } from "./dom.ts";
 import { edit } from "./editors.ts";
 import { host, query } from "./host.ts";
 import { keyPattern, latest, metadata, safeUrl, value } from "./model.ts";
-import type { Theme } from "@napplet/sdk";
+import { applyTheme } from "@napplets/family-kit/theme";
 
 const root = document.querySelector<HTMLElement>("#app")!;
 const convention = "napplet:profile/open";
@@ -182,7 +183,7 @@ function profileActions(author: string, id: number, message: HTMLElement) {
 function shareView(npub: string) {
   startView();
   const view = el("section", "editor share");
-  const heading = el("h1", "", "Share profile");
+  const heading = el("h1", "screen-title", "Share profile");
   heading.tabIndex = -1;
   view.append(
     action("Profile", "quiet", "back", () => void profile()),
@@ -232,30 +233,6 @@ function shareView(npub: string) {
   root.replaceChildren(view);
   heading.focus();
 }
-function applyTheme(t: Theme) {
-  const primary = t.colors?.primary;
-  if (/^#[0-9a-f]{6}$/i.test(primary)) {
-    const linear = [1, 3, 5].map((i) => {
-      const c = parseInt(primary.slice(i, i + 2), 16) / 255;
-      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    });
-    const luminance =
-      linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
-    document.documentElement.style.setProperty(
-      "--on-accent",
-      luminance > 0.179 ? "#000" : "#fff",
-    );
-  }
-  for (const [key, token] of [
-    ["background", "bg"],
-    ["text", "ink"],
-    ["primary", "accent"],
-  ] as const) {
-    const color = t.colors?.[key];
-    if (color && CSS.supports("color", color))
-      document.documentElement.style.setProperty("--" + token, color);
-  }
-}
 async function boot() {
   const api = host();
   if (!api?.identity || !api.outbox)
@@ -285,11 +262,15 @@ async function boot() {
     if (started) void profile();
   });
   if (api.theme) {
+    let changed = false;
     void api.theme
       .get()
-      .then(applyTheme)
+      .then(theme => { if (!changed) applyTheme(theme); })
       .catch(() => {});
-    api.theme.onChanged?.(applyTheme);
+    api.theme.onChanged?.(theme => {
+      changed = true;
+      applyTheme(theme);
+    });
   }
   const initial = await api.identity.getPublicKey().catch(() => "");
   if (!identityChange) active = keyPattern.test(initial) ? initial : "";

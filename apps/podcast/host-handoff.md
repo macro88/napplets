@@ -1,8 +1,26 @@
-# Podcast handoff for Hypergolic v0.6.0
+# Podcast handoff for Hypergolic
+
+## Podcast 0.2.0 on Hypergolic v0.6.1
+
+The release runtime supports public feed requests and standard media sessions. Hypergolic provides its own offline save and removal, speed and timer controls. Podcast points listeners to the player and hides any saved or pending indicators from an earlier experimental session. Verify download completion, offline return, speed retention and timing independently before counting them towards 1.0. Testing a private snapshot in the development app with the production runtime cannot prove a signed upgrade.
+
+## Development preview for v0.6.1
+
+Podcast checks for the optional listening interface and plan version 1. Compatible development builds offer a per-show speed, a native sleep timer, saved episodes, Wi-Fi queue downloads and reviewed transitions. The standard session and media controls remain available on other shells. This preview is outside the current NAP-MEDIA draft.
+
+Podcast builds a list from the selected episode, the interrupted episode and the queue, up to four entries. Queue edits invalidate future transitions. The shell confirms the list before playing. A download needs native review. On development shells advertising independent saves, the review also authorizes the selected files to finish after the Podcast card closes. Cancel in Podcast or in Offline audio on the shell Home screen. Android uses a cancellable service limited to 30 minutes. iOS can continue during the background time it grants. Shell termination stops the transfer. Reopening Podcast can reconcile completed files and any interruption under the original review without silently restarting. Older shells still require an open card. A later item confirms that previous items were installed, even if Podcast missed their progress while suspended. An interrupted request remains visible after relaunch. Retrying requires new approval and keeps a Wi-Fi restriction. Removing a request leaves unrelated requests and the listening queue intact. If a publisher rotates an enclosure under the same GUID, the old copy is listed separately for removal. Resume points and per-show rates travel with the first reviewed item as well as later entries. Opting out cancels Wi-Fi requests. Completed files stay in the shell, scoped to the account, publisher, app and exact enclosure URL.
+
+Public feeds use RESOURCE. Podcast respects public canonical self links and XML Base declarations when resolving relative URLs. It retains the original subscription identity. Public preview and refresh refuse credentials, query strings, fragments and long opaque path segments. Readable publisher paths still work. URL checks cannot identify every private address; use private XML import for a membership feed. With the development preview, a feed without a self link can also use the final public directory returned by the shell after a redirect. The directory lookup is short-lived and excludes queries and sensitive paths. Without a usable base, relative links still resolve against the original address.
+
+On the development builds, both phones opened NPR and NASA. Android played a saved episode after a cold start in airplane mode and sought past one hour. The connected iPhone recovered an interrupted M4A transfer with one retry, resumed from disk and kept its position after removal. An earlier locked Android test stalled with the speaker muted. A later Android emulator run advanced through 30 minutes of each format. A matching native checkpoint can restore the reviewed episode on cold open on Android or iOS without resuming automatically. The shell stores one scoped checkpoint for at most 24 hours. Listener timing, uninterrupted locked playback, accessory behavior and native accessibility still need physical verification.
+
+Before distribution, check locked playback and timers, interruption and recovery, offline startup without a network, account separation and accessibility on both phones. Use the same signed named release and HTML in the catalog and bundle. Development snapshots cannot establish publication or upgrade identity.
+
+## v0.6.0 baseline
 
 Matt assigned shell changes to the **Hypergolic v0.6.0 release planning** session on 11 December 2026. This handoff covers the remaining work for the agreed first release. The Podcast guest builds and runs independently. Its gallery host supplies sample data and browser audio.
 
-## What the guest can use today
+## Guest features at the v0.6.0 baseline
 
 Podcast opens finite audio with `mediaCreateSession({owner:"shell",source,metadata})`. It listens for the canonical session's state, capabilities and retirement. It waits for the shell to advertise Play or for the listener to press native Play. It restores progress with a seek only after playback begins and the host offers seek. The saved target and the observed clock remain separate until the host confirms the seek. The guest only advances on natural completion. It handles a stopped state carrying reason `ended` and an ended notification with that reason. Stop, replacement and revocation preserve the remaining listening plan. [Guest player](src/player.ts) · [Pinned MEDIA draft](https://github.com/napplet/naps/blob/7806f438530251fce5129f8e6239d6b642278759/naps/NAP-MEDIA.md)
 
@@ -25,4 +43,8 @@ The existing runtime bridge, platform owners and resource classifier are the sta
 
 Use the retained Hypergolic dev installs and record the phone, OS, shell commit, effective Media profile, candidate identifier, HTML hash and observed input source. A published-grant test needs a separately authorized signed candidate. Start with a range-capable public MP3 or M4A. Measure from trusted Play to the first audible words, seek past one hour, lock for 30 minutes, operate the headset, interrupt playback and reopen. Record audible output and position within five seconds. Repeat the return and offline journeys above. Check VoiceOver and TalkBack with enlarged text. Verify one deliberately approved public timestamp share opens in a second client. Record these results against the private Podcast rubric on each phone. Live radio belongs to a later release.
 
-The gallery proves short audio decoding and transport. Controlled browser traces prove the guest's queue, resume, bookmark and failure handling. Native diagnostics previously decoded long media on each phone. Listening through the full interaction with this exact Podcast candidate remains open. [Guest verification](README.md#verification) · [Acceptance examples](brief.md#acceptance-examples)
+Score only complete journeys observed in Hypergolic. Record the guest hash and shell revision for every run. For an unpublished build, open a private snapshot in the retained development shell and reuse that exact snapshot for cold starts. A fresh snapshot has separate storage.
+
+While playing A, open Queue and tap Home. Confirm that Home opens and playback continues. Pause and repeat to check that navigation cannot restart audio. On Android, also check that Resume reaches the saved time after approval. Seeing the right timestamp on Home alone does not establish recovery. On iOS, focus Search, submit a query, open a result and check that the screen still fits after the keyboard closes.
+
+[Guest verification](README.md#verification) · [Acceptance examples](brief.md#acceptance-examples)

@@ -26,6 +26,12 @@ importers:
       playwright:
         specifier: 1.63.0
         version: 1.63.0
+      postcss:
+        specifier: 8.5.34
+        version: 8.5.34
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
       uqr:
         specifier: 0.1.2
         version: 0.1.2
@@ -139,6 +145,9 @@ importers:
       '@napplet/sdk':
         specifier: 0.39.0
         version: 0.39.0(typescript@6.0.3)
+      '@napplets/family-kit':
+        specifier: workspace:*
+        version: link:../../packages/family-kit
       '@noble/hashes':
         specifier: 2.4.0
         version: 2.4.0
@@ -167,6 +176,15 @@ importers:
       vite:
         specifier: 6.4.6
         version: 6.4.6(jiti@2.7.0)(yaml@2.9.1)
+
+  packages/family-kit:
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
 
 packages:
 

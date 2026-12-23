@@ -45,12 +45,15 @@ function packResults(
     }
     packs.forEach((e, index) => {
       const key = coordinate(e);
-      const link = links.get(key) ?? btn('', () => open(link.dataset.event!), 'pack');
+      const link = links.get(key) ?? btn('', () => open(link.dataset.event!), 'pack pack-author');
       links.set(key, link);
       link.dataset.event = e.id;
       const count = members(e).length;
       const text = packTitle(e) + ' · ' + count + (count === 1 ? ' person · ' : ' people · ') + source.name(e.pubkey);
-      if (link.textContent !== text) link.textContent = text;
+      if (link.textContent !== text || link.dataset.picture !== (source.people.get(e.pubkey)?.picture ?? '')) {
+        link.dataset.picture = source.people.get(e.pubkey)?.picture ?? '';
+        link.replaceChildren(source.portrait(e.pubkey), el('span', '', text));
+      }
       if (list.children[index] !== link) list.insertBefore(link, list.children[index] ?? null);
     });
     if (focused instanceof HTMLElement && list.contains(focused) && document.activeElement !== focused) focused.focus({preventScroll:true});
@@ -107,7 +110,7 @@ export class PackDirectory {
       if (!active()) return;
       this.remember(rows, completeBrowse);
       render();
-      void source.profiles([...new Set(rows.map(e => e.pubkey))]).then(() => { if (active()) render(); });
+      void source.profiles(rows.map(e => e.pubkey), () => { if (active()) render(); }, active);
     };
     const loadFeatured = async () => {
       if (!first.start()) return;

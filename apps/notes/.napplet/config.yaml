@@ -18,8 +18,12 @@ paja:
 metadata:
   name: notes
   title: Notes
-  description: Catch up with people you follow, join a conversation and keep your place.
-  archetypes: []
+  description: Catch up with people you follow on Nostr.
+  archetypes:
+    - slug: note
+      convention: napplet:note/open
+      params:
+        - target
   topics:
     - nostr
     - notes

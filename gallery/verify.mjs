@@ -277,7 +277,9 @@ try {
   await control("Home").click();
   await control("Play A city tuned by ear").click();
   await control("Open queue").click();
-  await podcast.getByText("Returns to", {exact:true}).first().waitFor();
+  const interrupted = podcast.locator("[data-main] .queueList .return");
+  await interrupted.getByRole("button", {name: "Open The harbour after dark", exact: true}).waitFor();
+  await interrupted.getByRole("button", {name: /^Resume at 0:\d{2}$/}).waitFor();
   await page.emulateMedia({colorScheme: "light"});
   if (process.env.PODCAST_SHOTS) await podcast.locator("[role=status]:empty").waitFor({state: "attached"});
   await podcastShot("queue");

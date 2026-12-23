@@ -23,7 +23,11 @@ export async function edit(
   close: (notice?: string) => void,
 ) {
   const back = action("Profile", "quiet", "back", () => close());
-  const heading = el("h1", "", kind === 0 ? "Edit profile" : "Manage relays");
+  const heading = el(
+    "h1",
+    "screen-title",
+    kind === 0 ? "Edit profile" : "Manage relays",
+  );
   heading.tabIndex = -1;
   const status = el("p", "message", "Loading current record…");
   status.setAttribute("role", "status");

@@ -1,5 +1,6 @@
 packages:
   - 'apps/*'
+  - 'packages/*'
 
 overrides:
   'aislop>tar': 8.1.0

@@ -3,22 +3,12 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const args = [
-  "exec",
-  "aislop",
-  "scan",
-  ".",
-  "--json",
-  "--include",
-  "apps/*/**",
-];
-for (const dir of [
-  "dist",
-  "node_modules",
-  "test-results",
-  "playwright-report",
-]) {
-  args.push("--exclude", "apps/*/" + dir + "/**");
+const args = ["exec", "aislop", "scan", ".", "--json"];
+for (const base of ["apps/*", "packages/*"]) {
+  args.push("--include", base + "/**");
+  for (const dir of ["dist", "node_modules", "test-results", "playwright-report"]) {
+    args.push("--exclude", base + "/" + dir + "/**");
+  }
 }
 const scan = spawnSync("pnpm", args, {
   cwd: root,

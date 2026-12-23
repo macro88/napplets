@@ -46,7 +46,7 @@ export function button(
 ) {
   return `<button type="button" data-action="${action}" data-id="${escape(opts.id ?? "")}" aria-label="${escape(label)}" class="${opts.style ?? ""}" ${opts.disabled ? "disabled" : ""}>${opts.icon ? icon(opts.icon) : ""}${escape(opts.text ?? (opts.icon ? "" : label))}</button>`;
 }
-export function cover(ep: Episode, large = false) {
+export function cover(ep: Pick<Episode, "show" | "image">, large = false) {
   let n = 0;
   for (const c of ep.show) n = (n * 33 + c.charCodeAt(0)) >>> 0;
   return `<div aria-hidden="true" class="cover palette-${n % 4} ${large ? "large" : ""}" data-cover="${escape(ep.image ?? "")}"><span>${escape(
@@ -70,18 +70,18 @@ export const heading = (label: string, extra = "", back = false) =>
   `<header>${back ? button("back", "Back", { icon: "back", style: "quiet" }) : ""}<h1>${escape(label)}</h1>${extra}</header>`;
 export const empty = (msg: string) => `<p class="empty">${escape(msg)}</p>`;
 export function mini(ep: Episode, status: string, t: number) {
-  return `<div class="mini">${button("player", "Open player for " + ep.title, { text: ep.title, style: "rowTitle" })}<span class="time" data-position>${formatTime(t)}</span>${button("toggle", status === "Playing" ? "Pause" : "Resume", { icon: status === "Playing" ? "pause" : "play", style: "circle" })}</div>`;
+  return `<div class="mini">${button("player", "Open player for " + ep.title, { text: ep.title, style: "rowTitle" })}<span class="time" data-position>${formatTime(t)}</span>${button("toggle", status === "Playing" ? "Pause" : status === "Not started" ? "Try again" : "Resume", { icon: status === "Playing" ? "pause" : "play", style: "circle" })}</div>`;
 }
 
 // Parse in a detached template. Only Podcast's inert display elements and
 // control attributes can be mounted. Artwork enters separately through RESOURCE.
 const displayElements = new Set(
-  "article aside button div h1 h2 h3 header input label nav p path section span strong svg".split(
+  "search article aside button div h1 h2 h3 header input textarea label mark nav p path progress section span strong svg".split(
     " ",
   ),
 );
 const displayAttributes = new Set(
-  "aria-current aria-hidden aria-label autocomplete checked class d data-action data-cover data-id data-main data-position data-route disabled for id max min required step type value viewBox".split(
+  "placeholder enterkeyhint aria-describedby rows spellcheck autocorrect autocapitalize readonly aria-current aria-hidden aria-label aria-live maxlength autocomplete checked class d data-action data-cover data-id data-main data-position data-route disabled for id max min required step type value viewBox".split(
     " ",
   ),
 );
@@ -99,5 +99,51 @@ export function mountView(target: HTMLElement, markup: string) {
       throw Error("Podcast could not display this view.");
     }
   }
-  target.replaceChildren(fragment);
+  // A row may appear twice (for example, in search and the queue).
+  fragment.querySelectorAll(".rowWords").forEach((row, index) => {
+    const description = row.querySelector(".sub");
+    if (!description) return;
+    description.id = "episode-note-" + index;
+    row.querySelector("button")?.setAttribute("aria-describedby", description.id);
+  });
+  const route = target.querySelector<HTMLElement>("[data-main]")?.dataset.route;
+  if (route && route === fragment.querySelector<HTMLElement>("[data-main]")?.dataset.route)
+    updateChildren(target, fragment);
+  else target.replaceChildren(fragment);
+}
+
+// Keep typing, selection and screen-reader focus on the same actual controls
+// through progress updates. Only previously validated display nodes enter here.
+function updateChildren(parent: Element, incoming: Element | DocumentFragment) {
+  const children = Array.from(incoming.childNodes);
+  for (const [index, next] of children.entries()) {
+    const old = parent.childNodes[index];
+    if (!old) {
+      parent.append(next);
+    } else if (old.nodeType === Node.TEXT_NODE && next.nodeType === Node.TEXT_NODE) {
+      if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue;
+    } else if (old instanceof Element && next.nodeType === Node.ELEMENT_NODE &&
+      old.localName === (next as Element).localName &&
+      ["id", "data-id", "data-action", "data-cover"].every(key =>
+        old.getAttribute(key) === (next as Element).getAttribute(key))) {
+      const fresh = next as Element;
+      if (old.hasAttribute("data-cover") && old.querySelector("img")) {
+        old.setAttribute("class", fresh.getAttribute("class") ?? "");
+        const label = old.querySelector("span");
+        if (label && label.textContent !== fresh.textContent) label.textContent = fresh.textContent;
+        continue;
+      }
+      for (const attr of old.getAttributeNames())
+        if (!fresh.hasAttribute(attr) && attr !== "tabindex") old.removeAttribute(attr);
+      for (const attr of fresh.attributes)
+        if (old.getAttribute(attr.name) !== attr.value) old.setAttribute(attr.name, attr.value);
+      if (old instanceof HTMLTextAreaElement) continue;
+      if (old instanceof HTMLInputElement) {
+        if (old.type === "checkbox") old.checked = fresh.hasAttribute("checked");
+        if (old.type === "range" && old !== document.activeElement)
+          old.value = fresh.getAttribute("value") ?? "0";
+      } else updateChildren(old, fresh);
+    } else old.replaceWith(next);
+  }
+  while (parent.childNodes.length > children.length) parent.lastChild!.remove();
 }
