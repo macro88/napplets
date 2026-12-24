@@ -30,6 +30,7 @@ export class Chat {
   private history = new Map<string, History>();
   private draining = false;
   private revision = 0;
+  private listing?: Promise<void>;
   private visit = 0;
   private stopRooms?: { close(): void };
   private stream?: { close(): void };
@@ -84,11 +85,17 @@ export class Chat {
     if (this.active) this.previewTimer = window.setTimeout(() => void this.pollPreview(), 8000);
   }
 
-  async refresh() {
-    const version = ++this.revision;
+  /** Resolves once the newest room list is in place. Message previews load afterwards. */
+  refresh(): Promise<void> {
+    this.listing = this.list(++this.revision);
+    return this.listing;
+  }
+  private async list(version: number): Promise<void> {
     try {
       const rooms = await this.host.neighbor.list();
-      if (!this.active || version !== this.revision) return;
+      if (!this.active) return;
+      // A room change started a newer list. Callers need its rooms, so wait for that one.
+      if (version !== this.revision) return this.listing;
       const former = this.rooms;
       this.rooms = rooms.filter(usable);
       this.notice = '';
@@ -104,17 +111,20 @@ export class Chat {
           (!this.history.has(r.id) ||
             former.find((old) => old.id === r.id)?.reachable !== r.reachable),
       );
-      for (const room of refresh) {
-        if (!this.active || version !== this.revision) break;
-        await this.read(room);
-      }
+      void this.preview(refresh, version);
     } catch {
-      if (this.active && version === this.revision) {
-        this.rooms = [];
-        this.open('');
-        this.notice = 'Could not read your neighbourhoods. Check Nearby access, then refresh.';
-        this.update();
-      }
+      if (!this.active) return;
+      if (version !== this.revision) return this.listing;
+      this.rooms = [];
+      this.open('');
+      this.notice = 'Could not read your neighbourhoods. Check Nearby access, then refresh.';
+      this.update();
+    }
+  }
+  private async preview(rooms: Room[], version: number) {
+    for (const room of rooms) {
+      if (!this.active || version !== this.revision) break;
+      await this.read(room);
     }
   }
 

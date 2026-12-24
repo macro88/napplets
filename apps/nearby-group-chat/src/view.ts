@@ -152,13 +152,13 @@ export class View {
       const name = field.value.trim();
       if (!name) return;
       submit.disabled = true;
+      status.textContent = '';
       try {
         const room = await this.chat.host.neighbor.create({ name, autoAccept: false });
         await this.chat.refresh();
-        if (this.chat.active && this.chat.room(room.id)) {
-          dialog.close();
-          this.enter(room.id);
-        }
+        if (!this.chat.active) return;
+        dialog.close();
+        if (this.chat.room(room.id)) this.enter(room.id);
       } catch {
         status.textContent = 'The room was not created. You can try again.';
       } finally {
