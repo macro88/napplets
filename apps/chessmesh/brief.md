@@ -1,6 +1,6 @@
 # Chessmesh
 
-**Status — Awaiting confirmation** · Napplet Studio / Understand · 25 December 2026
+**Brief approved · Visual review pending** · Napplet Studio / Design · 25 December 2026
 
 ## First release
 
@@ -54,11 +54,11 @@ Offer four ways to break a tie. Default to sudden death with alternating colours
 
 A shared Cup continued on one phone can proceed through multiple rounds. Record those results provisionally until both players confirm on their respective phones. Keep undisputed results. Either player can review a disputed replay. Both must agree to accept a result, void the round or replace it. Count each resolved round once. A pending result cannot award a shared title. A fully local Cup needs no other device.
 
-**Play the computer** works entirely offline with adjustable strength. Engine analysis, hints, blunder detection and personalised puzzles are deferred. Additional armies and chess variants are outside the proposed launch scope.
+**Play the computer** works entirely offline with adjustable strength. Engine analysis, hints, blunder detection and personalised puzzles are deferred. Additional armies and chess variants are outside the launch scope.
 
 ## Visual direction
 
-Follow the [Studio family rules](../../.agents/skills/napplet-studio/family-design.md) and [family kit](../../packages/family-kit/README.md). Keep the board legible on small phones, with accessible squares, turn and clock cues and reduced motion. Original piece designs, icon subject, artwork sources and capture choreography await visual studies and approval. A future Discover screenshot should show real play in the finished guest. No artwork or distribution is approved yet.
+Follow the [Studio family rules](../../.agents/skills/napplet-studio/family-design.md) and [family kit](../../packages/family-kit/README.md). Keep the board legible on small phones, with accessible squares, turn and clock cues and reduced motion. The [studies](design/README.md) propose an orange knight, a traditional board and two carved armies. Visual approval is pending. A future Discover screenshot should show real play in the finished guest. No artwork or distribution is approved yet.
 
 ## Acceptance examples
 
@@ -83,8 +83,8 @@ The [Neighbor draft](https://github.com/napplet/naps/blob/e17ceb62a74f6bbbc29b80
 
 ## Handoff
 
-**Proposed defaults for confirmation.** Offer an ordinary colour-swapped rematch. If an approval prompt is invisible to the guest, offer a manual pause and reconcile disputed time with the opponent. A delay alone cannot identify a signing prompt. For a Cup without a defending champion, disable champion advantage. For a blitz playoff use alternating 3+2 games until a win. Continue the colour rotation for Armageddon with White on five minutes and Black on four.
+**Approved defaults.** Offer an ordinary colour-swapped rematch. If an approval prompt is invisible to the guest, offer a manual pause and reconcile disputed time with the opponent. A delay alone cannot identify a signing prompt. For a Cup without a defending champion, disable champion advantage. For a blitz playoff use alternating 3+2 games until a win. Continue the colour rotation for Armageddon with White on five minutes and Black on four.
 
-**Open verification.** Prove direct offline delivery, consent and recovery on real phones before claiming timed play. Verify any encrypted chat path. Check that the 3D assets and an offline engine fit together and remain responsive within shell limits. No external dependency has been selected. File size, licensing, storage limits, exact speed thresholds and visual studies remain for design and verification.
+**Open verification.** Prove direct offline delivery, consent and recovery on real phones before claiming timed play. Verify any encrypted chat path. Check that the 3D assets and an offline engine fit together and remain responsive within shell limits. No external dependency has been selected. Verify file size, licensing, storage limits and capture timings during development.
 
-Awaiting the author's confirmation of the release scope and proposed defaults. Design, implementation, generic shell improvements, signing and publication remain separate steps.
+The author approved decisions 1–20 and the defaults on 25 December 2026. Review the [design studies](design/README.md) and [build specification](design/build-spec.md) before development. The optional shell concept is separate work. Signing and publication require separate authorisation.
