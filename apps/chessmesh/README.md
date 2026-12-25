@@ -14,6 +14,12 @@ naddr1qvzqqqyf8ypzq858q5ctprlqa5hm5f53qh2nr662lrq57wsadka29ql8q6lsrngfqy28wumn8g
 
 ExoSquare published **0.1.0-alpha.1** on 25 December 2026. The two release relays returned event `11178be68fdcb27bbd68e837ba2c6742197e49cfa197bfc7a8c3927345bef64e`. The [HTML on Primal](https://blossom.primal.net/e2ccdfb9191e5a54026459ab5d4beacbac0a512d86945f97d60126928bdcf803) and the live demo matched SHA-256 `e2ccdfb9191e5a54026459ab5d4beacbac0a512d86945f97d60126928bdcf803`. The second mirror refused the HTML. No shell bundle has been verified.
 
+## Changes since alpha.1
+
+The development build keeps Battle captures on screen during untimed practice until the scene finishes or you skip it. Timed games continue immediately. A new capture can replace the previous scene. The result screen shows the ending, winner or draw, score and final position. Use **Review game** to replay the moves.
+
+When one connection changes several rooms at once, Chessmesh now refreshes them together. If several routes are available, the automatic Nearby route appears first and named alternatives remain selectable. Each player still checks the game code. The shell controls discovery, trust and signing. These changes have browser coverage and await two-phone verification.
+
 ## First game
 
 Choose **Pass and Play**, then **Start game**. Tap a piece and a destination. Use Options for the larger square picker or animation speed. Both renderers use the same position. Battle opens with the illustrated armies from the design. Choose **Options → Battle pieces → 3D models** for the sculpted set. Both use software-rendered 3D capture scenes. Computer practice runs locally. Easy chooses randomly, Medium evaluates one move and Hard searches deeper within a time budget. These levels have no Elo calibration.
@@ -26,7 +32,7 @@ No hard launch requirement. The optional Identity, Neighbor and Outbox domains a
 
 Game content and optional chat travel without end-to-end encryption. Both players must enable direct chat. A recipient or shell can retain a copy. Clearing the local transcript leaves moves intact. Storage enables durable history, settings and Cups via two alternating account-scoped snapshots. Without Storage, progress lasts only in memory. Leave space for both snapshots. On failure, keep the game open and retry. Theme is optional and defaults to the device appearance.
 
-## Two-phone field check
+## Two-phone field check for alpha.1
 
 On Hypergolic 0.7.1 development build 10, a Redmi and an iPhone 16 opened the same signed release. Both showed 1.e4 e5 with White to move in Classic and Battle over FIPS Bluetooth. Internet access remained available. Flight mode without network access, blitz, other shells and tournament recovery remain unverified.
 

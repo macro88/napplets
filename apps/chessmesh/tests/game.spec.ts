@@ -320,3 +320,32 @@ test('Start works inside an opaque allow-scripts sandbox', async ({ page }) => {
   await f.getByText('Start game', { exact: true }).click();
   await expect(f.locator('.live .cell')).toHaveCount(64);
 });
+
+test('a burst of room changes shows Nearby first and keeps named direct routes available', async ({ page }) => {
+  await mount(page, html.replace('<head>', '<head><script>(' + mock.toString() + ')(0,null)</script>'));
+  await page.evaluate(() => {
+    const w = window as any;
+    const api = w.napplet.neighbor;
+    w.online = false;
+    api.list = async () => Array.from({ length: 9 }, (_, i) => ({
+      id: 'room'+i, name: i === 8 ? 'nearby' : 'Club '+(i+1), autoAccept: i === 8,
+      address: 'neighborhood://group'+i, reachable: Number(w.online),
+    }));
+    api.peers = async (id: string) => [{ id, address: id === 'room8' ? 'neighborhood://peer0' : 'neighborhood://p'+id, reachable: true, link: 'proximity' }];
+    w.sent = [];
+    w.deliver = (event: any, opts: any) => {
+      w.sent.push(opts);
+      return { ok: true, relays: { [opts.relays[0]]: true } };
+    };
+  });
+  await act(page, 'near');
+  await expect(page.getByText(/Connect both phones/)).toBeVisible();
+  await page.evaluate(() => { for (let i=0; i<18; i++) (window as any).toggle(true); });
+  await expect(page.locator('[data-act^="choose:"]:visible')).toHaveCount(1);
+  await expect(page.locator('[data-act="choose:0"]')).toContainText('Nearby');
+  await page.getByText('Other connections (8)').click();
+  await expect(page.getByText('Club 1', {exact: true})).toBeVisible();
+  expect(await page.evaluate(() => (window as any).sent)).toEqual([]);
+  await act(page, 'choose:0');
+  await expect.poll(() => page.evaluate(() => (window as any).sent)).toEqual([{relays: ['neighborhood://peer0'], toOutbox: false}]);
+});
