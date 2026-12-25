@@ -21,6 +21,9 @@ class Network {
   storage = new Map<string, string>();
   outcome = 'accepted';
   quota = false;
+  created: { name: string; id: string; address: string; reachable: number }[] = [];
+  refuseCreate = false;
+  slowQueries = false;
   publications: { author: Person; options: any; event: Event }[] = [];
   async attach(page: Page, who: Person, themed = false) {
     const id = keys[who],
@@ -42,7 +45,19 @@ class Network {
               address: 'neighborhood://' + who.toLowerCase() + '-flight',
               reachable: 0,
             },
+            ...this.created,
           ];
+        case 'create': {
+          if (this.refuseCreate) throw Error('Not allowed');
+          const room = {
+            name: args[0].name,
+            id: 'created-' + this.created.length,
+            address: 'neighborhood://' + who.toLowerCase() + '-created-' + this.created.length,
+            reachable: 0,
+          };
+          this.created.push(room);
+          return room;
+        }
         case 'keys':
           return [...this.storage.keys()].filter((k) => k.startsWith(id)).map((k) => k.slice(64));
         case 'get':
@@ -59,6 +74,7 @@ class Network {
           expect(filters[0].kinds).toEqual([1]);
           expect(filters[0]['#t']).toEqual(['room-chat']);
           expect(options.relays).toHaveLength(1);
+          if (this.slowQueries) await new Promise(() => {});
           const events =
             options.relays[0] === address
               ? [...this.copies[who], ...this.peers[who].flatMap((p) => this.copies[p])]
@@ -129,6 +145,12 @@ class Network {
           },
           neighbor: {
             list: () => call('rooms'),
+            create: async (request: any) => {
+              const room = await call('create', request);
+              // The shell reports the new room while the napplet is still listing rooms.
+              setTimeout(() => listener());
+              return room;
+            },
             info: async () => ({ features: ['create', 'invite'] }),
             onEvent: (cb: any) => {
               listener = cb;
@@ -228,6 +250,25 @@ for (const failure of ['unknown', 'denied']) {
     await expect(page.getByRole('log').getByText('Which page?')).toHaveCount(1);
   });
 }
+test('creating a room closes the box and opens the room while the shell reports the change', async ({
+  page,
+}) => {
+  const net = new Network();
+  await net.attach(page, 'Mira');
+  await expect(page.getByRole('button', { name: /Physics/ })).toBeVisible();
+  net.slowQueries = true;
+  const box = page.getByRole('dialog', { name: 'New room' });
+  await page.getByRole('button', { name: 'New room' }).click();
+  await box.getByRole('textbox', { name: 'Room name' }).fill('Chemistry');
+  net.refuseCreate = true;
+  await box.getByRole('button', { name: 'Create room' }).click();
+  await expect(box.getByRole('status')).toHaveText('The room was not created. You can try again.');
+  net.refuseCreate = false;
+  await box.getByRole('button', { name: 'Create room' }).click();
+  await expect(box).toBeHidden();
+  await expect(page.locator('.room-head')).toContainText('Chemistry');
+  expect(net.created).toHaveLength(1);
+});
 test('reachability and signed-out state', async ({ page }) => {
   const net = new Network();
   await net.attach(page, 'Mira');
