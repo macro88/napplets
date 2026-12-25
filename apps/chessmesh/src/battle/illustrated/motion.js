@@ -198,8 +198,7 @@ export function fight(ctx, attacker, defender, t, draw) {
     little = D === 'P';
   const activeD = w(0.1, 0.215, 0.236, 0.36),
     recoil = w(0.22, 0.277, 0.29, 0.415);
-  const bash = w(0.465, 0.563, 0.602, 0.745),
-    hit = s(0.561, 0.611);
+  const bash = w(0.465, 0.563, 0.602, 0.745);
   const follow = s(0.765, 0.953);
   const advance = w(0.35, 0.49, 0.61, 0.78);
   const magic = A === 'B' || A === 'Q',

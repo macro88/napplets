@@ -366,7 +366,7 @@ export function create(root, flip = false) {
       c.restore();
       return;
     }
-    const [ax, ay] = point(a),
+    const [ax] = point(a),
       facing = ax > x + 0.1 ? -1 : ax < x - 0.1 ? 1 : p.turn ? -1 : 1;
     if (take) {
       c.fillStyle = 'rgba(12,14,29,' + battle * 0.49 + ')';

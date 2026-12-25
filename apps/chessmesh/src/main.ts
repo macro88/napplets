@@ -39,7 +39,6 @@ import {
   primary,
   quiet,
   nav,
-  segment,
   select,
   home,
   setup,
@@ -95,16 +94,20 @@ let file = '',
   proposal = '',
   choice = '';
 let animation: Scene | undefined;
-const battle = new BattleView(pick, () => {
-  endScene();
-  render();
-}, () => {
-  const three = lib.style === 'three';
-  lib.style = three ? 'battle' : 'classic';
-  if (!three) endScene();
-  notice = three ? '3D unavailable. Switched to Battle.' : 'Battle unavailable. Switched to Classic.';
-  render();
-});
+const battle = new BattleView(
+  pick,
+  () => {
+    endScene();
+    render();
+  },
+  () => {
+    const three = lib.style === 'three';
+    lib.style = three ? 'battle' : 'classic';
+    if (!three) endScene();
+    notice = three ? '3D unavailable. Switched to Battle.' : 'Battle unavailable. Switched to Classic.';
+    render();
+  },
+);
 const online = (g: Game) => g.mode === 'nearby';
 const still = (g: Game) => game === g && page === 'game' && !g.result;
 function save(erase = false) {
@@ -1187,7 +1190,6 @@ function render() {
     restored?.focus({ preventScroll: true });
     if (input && cursor != null && restored?.type === 'text') restored.setSelectionRange(cursor, cursor);
   }
-
 }
 let cupIntent = false,
   retrySetup: Setup | undefined;
