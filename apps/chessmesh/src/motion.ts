@@ -1,3 +1,4 @@
+import { sculpt } from './sculpt.ts';
 // Software-rendered solid meshes. World Y is up. Draw the distant triangles first.
 type V = [number, number, number];
 type Face = { points: V[]; depth: number; paint: string };
@@ -61,7 +62,7 @@ export function stage(canvas: HTMLCanvasElement, t: number, attacker: string, vi
       trim = pale ? 0xd77926 : 0x39b8ad,
       cloth = pale ? 0xcb3120 : 0x26374b,
       bone = 0xffdc9a;
-    const turn = mini ? (pale ? 0.53 : -0.53) : dir * 0.93,
+    const turn = dir * 0.93,
       cos = Math.cos(turn),
       sin = Math.sin(turn);
     function point(a: number, b: number, z: number) {
@@ -165,17 +166,7 @@ export function stage(canvas: HTMLCanvasElement, t: number, attacker: string, vi
     }
   }
   if (mini) {
-    const pale = attacker === attacker.toUpperCase();
-    model(attacker, 1, 0, 0, 0);
-    for (let i = 0; i < 32; i++) {
-      const a = (i * tau) / 32,
-        b = ((i + 1) * tau) / 32;
-      const ring = (k: number, y: number) => project(44 * Math.cos(k), y, 32 * Math.sin(k));
-      face(
-        [ring(a, 0), ring(b, 0), ring(b, 7), ring(a, 7)],
-        shade(pale ? 0xc98b44 : 0x3a545b, 0.8 + 0.35 * Math.sin(a)),
-      );
-    }
+    sculpt(attacker, project, face);
   } else {
     model(attacker, 1, -140 + 104 * run, hop * 24, -hop * 0.16);
     model(victim, -1, 68 + 120 * hit, 88 * hit * (1 - hit), -hit * 1.6);
