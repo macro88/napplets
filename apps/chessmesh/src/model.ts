@@ -73,18 +73,19 @@ export type Game = Terms & {
   void?: boolean;
   settled?: boolean;
 };
+export const boardStyles = ['classic', 'battle', 'three'] as const;
+export type BoardStyle = (typeof boardStyles)[number];
 export type Library = {
   games: Game[];
   names: Pair<string>;
-  battle: boolean;
+  style: BoardStyle;
   speed: string;
-  models?: boolean;
   cleared: string[];
 };
 export const empty = (): Library => ({
   games: [],
   names: ['You', 'Guest'],
-  battle: false,
+  style: 'classic',
   speed: 'Adaptive',
   cleared: [],
 });

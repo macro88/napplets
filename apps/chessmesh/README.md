@@ -16,13 +16,15 @@ ExoSquare published **0.1.0-alpha.1** on 25 December 2026. The two release relay
 
 ## Changes since alpha.1
 
-The development build keeps Battle captures on screen during untimed practice until the scene finishes or you skip it. Timed games continue immediately. A new capture can replace the previous scene. The result screen shows the ending, winner or draw, score and final position. Use **Review game** to replay the moves.
+The development build adds a three-way board selector. Both Battle styles animate moves and captures on the board. Untimed computer practice plays the move before the computer responds, unless you skip it. Timed games continue immediately. A new capture can replace the previous scene. The result screen shows the ending, winner or draw, score and final position. Use **Review game** to replay the moves.
 
 When one connection changes several rooms at once, Chessmesh now refreshes them together. If several routes are available, the automatic Nearby route appears first and named alternatives remain selectable. Each player still checks the game code. The shell controls discovery, trust and signing. These changes have browser coverage and await two-phone verification.
 
 ## First game
 
-Choose **Pass and Play**, then **Start game**. Tap a piece and a destination. Use Options for the larger square picker or animation speed. Both renderers use the same position. Battle opens with the illustrated armies from the design. Choose **Options → Battle pieces → 3D models** for the sculpted set. Both use software-rendered 3D capture scenes. Computer practice runs locally. Easy chooses randomly, Medium evaluates one move and Hard searches deeper within a time budget. These levels have no Elo calibration.
+Choose **Pass and Play**, then **Start game**. Tap a piece and a destination. Use Options for the larger square picker or animation speed. Choose **Classic** (the default), **Battle** for illustrated armies or **Battle 3D** for a movable camera. Drag to orbit, pinch to zoom and tap **Reset view** to return. Switching ends the current animation and keeps the position and clocks. Your opponent can choose a different view. The shell saves your preference when storage is available. Without WebGL 2, Battle 3D falls back to Battle. Reduced motion or **Instant** skips playback.
+
+Computer practice runs locally. Easy chooses randomly, Medium evaluates one move and Hard searches deeper within a time budget. These levels have no Elo calibration.
 
 For two phones, open **Play nearby** on both while the shells are connected. Otherwise establish the link in the shell. A guest cannot start Bluetooth discovery. If multiple paths exist, choose the verified connection first. Compare the displayed game code and opponent on both phones before challenging or accepting. Cancel on a mismatch. The code helps identify the session and does not replace the shell's trusted first pairing. Keep both apps open. If the link drops, check the shared position and clocks before both choosing Ready.
 
@@ -31,6 +33,10 @@ For two phones, open **Play nearby** on both while the shells are connected. Oth
 No hard launch requirement. The optional Identity, Neighbor and Outbox domains are jointly required for nearby play. Each peer needs an explicit direct read/write route. The game uses shell-signed kind 1 events carrying Chessmesh game data tagged `chessmesh-v1`. The routing address stays outside the event. No public, room, inbox or relay fallback. The shell may review every invitation, acknowledgement and move. Use untimed play on such shells. Allow time for approval on both phones. A reply that takes more than eight seconds can pause even an untimed game.
 
 Game content and optional chat travel without end-to-end encryption. Both players must enable direct chat. A recipient or shell can retain a copy. Clearing the local transcript leaves moves intact. Storage enables durable history, settings and Cups via two alternating account-scoped snapshots. Without Storage, progress lasts only in memory. Leave space for both snapshots. On failure, keep the game open and retry. Theme is optional and defaults to the device appearance.
+
+## Three-view development check
+
+On 26 December 2026 the unsigned HTML ran in Chrome on a Redmi and Safari on an iPhone 16. Automated browser input on both phones confirmed a fresh Classic board, moves and captures from both sides in Battle and Battle 3D, switching during a move, skipping a capture and a checkmate result. Each animated style averaged about 60 browser animation callbacks per second during one pawn capture per phone. Display presentation and sustained performance remain unmeasured. This local game check did not exercise a shell or Nearby.
 
 ## Two-phone field check for alpha.1
 

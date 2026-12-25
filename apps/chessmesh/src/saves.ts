@@ -1,4 +1,4 @@
-import { empty, type Library, validTerms, history } from './model.ts';
+import { boardStyles, empty, type Library, validTerms, history } from './model.ts';
 import type { Host } from './nearby.ts';
 export class Saves {
   private queue = Promise.resolve();
@@ -34,7 +34,9 @@ export class Saves {
       if (slot === null || slot === undefined) return empty();
       if (!['0', '1'].includes(slot)) throw Error();
       this.revision = Number(slot);
-      const lib: Library = JSON.parse((await s.getItem(this.prefix + '.' + slot)) || 'null');
+      const lib: Library & { battle?: boolean; models?: boolean } = JSON.parse(
+        (await s.getItem(this.prefix + '.' + slot)) || 'null',
+      );
       if (
         !Array.isArray(lib.games) ||
         !Array.isArray(lib.cleared) ||
@@ -46,6 +48,11 @@ export class Saves {
       )
         throw Error();
       for (const g of lib.games) history(g);
+      // The alpha stored two independent flags. Classic wins over a stale models flag.
+      if (!boardStyles.includes(lib.style))
+        lib.style = lib.battle === true ? (lib.models === true ? 'three' : 'battle') : 'classic';
+      delete lib.models;
+      delete lib.battle;
       return lib;
     } catch {
       this.blocked = true;

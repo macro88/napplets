@@ -9,7 +9,12 @@ const act = (p: Page, s: string) =>
     .locator('[data-act="' + s + '"]:visible')
     .first()
     .click();
-const sq = (p: Page, s: string) => act(p, 'sq:' + s);
+const sq = async (p: Page, s: string) => {
+  const b = p.locator('[data-act="sq:' + s + '"]');
+  if (await p.locator('.battle-board').count()) await b.press('Enter');
+  else await b.click();
+};
+const style = (p: Page, mode: number) => p.locator('[data-act="board:' + mode + '"]:visible');
 async function move(p: Page, m: string) {
   await sq(p, m.slice(0, 2));
   await sq(p, m.slice(2));
@@ -44,28 +49,26 @@ test('responsive themes, no overflow, only one primary action', async ({ page })
   await move(page, 'e2e4');
   await expect(page.locator('.player:visible').getByText('Black to move')).toBeVisible();
 });
-test('both boards, capture interrupted by reply, replay and fresh branch', async ({ page }) => {
+test('Classic starts by default and Battle supports interruption, replay and a fresh branch', async ({ page }) => {
   await mount(page);
   await act(page, 'local');
+  await expect(page.locator('[data-act^="board:"]:visible')).toHaveText(['Classic', 'Battle', 'Battle 3D']);
+  await expect(style(page, 0)).toHaveAttribute('aria-pressed', 'true');
   await act(page, 'rotate:1');
   await page.getByText('Start game', { exact: true }).click();
+  await expect(style(page, 0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.battle-board')).toHaveCount(0);
   await move(page, 'e2e4');
   await move(page, 'd7d5');
   await act(page, 'board:1');
-  const figures = page.locator('.board .figure');
-  await expect(figures).toHaveCount(32);
-  expect(
-    await figures.first().evaluate(async (el) => {
-      const img = new Image();
-      img.src = getComputedStyle(el).backgroundImage.slice(5, -2);
-      await img.decode();
-      return img.naturalWidth > 0 && el.getBoundingClientRect().width > 0;
-    }),
-  ).toBe(true);
+  await expect(page.locator('.battle-board canvas.game')).toBeVisible();
+  await expect(page.locator('.battle-board [data-act^="sq:"]')).toHaveCount(64);
   await move(page, 'e4d5');
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.battle-board.animating')).toBeVisible();
   await move(page, 'g8f6');
-  await expect(page.locator('canvas')).toHaveCount(0);
+  await expect(page.locator('.notation span')).toHaveCount(4);
+  await expect(page.locator('[data-act="sq:f6"]')).toHaveAttribute('aria-label', /Black knight/);
+  await expect(page.locator('[data-act="sq:d5"]')).toHaveAttribute('aria-label', /White pawn/);
   await act(page, 'options');
   await act(page, 'resign');
   await act(page, 'confirm');
@@ -150,6 +153,11 @@ for (const cup of [false, true])
       if (cup) await act(page, 'cup:1');
       await page.locator('#settings .primary').click();
       await act(other, 'accept');
+      if (!cup) {
+        await act(page, 'board:1');
+        await expect(style(page, 1)).toHaveAttribute('aria-pressed', 'true');
+        await expect(style(other, 0)).toHaveAttribute('aria-pressed', 'true');
+      }
       await move(page, 'e2e4');
       await expect(other.locator('[data-act="sq:e4"]')).toHaveAttribute('aria-label', /White pawn/);
       await move(other, 'e7e5');
@@ -286,32 +294,6 @@ test('unsigned manifest, icon and artifact match', () => {
   expect(tags('O').sort()).toEqual(['identity', 'neighbor', 'outbox', 'storage', 'theme']);
   expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+stylesheet/i);
 });
-test('3D tabletop and reduced motion', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await mount(page);
-  await act(page, 'local');
-  await page.getByText('Start game', { exact: true }).click();
-  await act(page, 'options');
-  await page.locator('select[name=models]').selectOption('3D models');
-  await act(page, 'close');
-  await expect(page.locator('.miniature')).toHaveCount(32);
-  expect(
-    await page
-      .locator('.miniature')
-      .first()
-      .evaluate((c: HTMLCanvasElement) =>
-        c
-          .getContext('2d')!
-          .getImageData(0, 0, 144, 144)
-          .data.some((x) => x > 0),
-      ),
-  ).toBe(true);
-  await move(page, 'e2e4');
-  await move(page, 'd7d5');
-  await move(page, 'e4d5');
-  await expect(page.locator('.scene')).toHaveCount(0);
-});
-
 test('Start works inside an opaque allow-scripts sandbox', async ({ page }) => {
   await page.setContent('<iframe sandbox="allow-scripts" width="390" height="810"></iframe>');
   await page.locator('iframe').evaluate((e: HTMLIFrameElement, s) => (e.srcdoc = s), html);

@@ -2,8 +2,9 @@ import '@napplets/family-kit/family.css';
 import './styles.css';
 import { applyTheme } from '@napplets/family-kit/theme';
 import { runtimeHasDomain } from './domain-availability.js';
-import { legal, index, colour, side, name, other, check, capture, replay, type Side } from './rules.ts';
+import { legal, index, colour, side, name, other, check, replay, type Side } from './rules.ts';
 import {
+  boardStyles,
   create,
   describe,
   history,
@@ -28,7 +29,7 @@ import {
 } from './model.ts';
 import { computer } from './computer.ts';
 import { icon, man, portrait } from './art.ts';
-import { stage, duration, tabletop } from './motion.ts';
+import { BattleView, sceneFor, type Scene } from './battle/view.ts';
 import {
   head,
   wrap,
@@ -46,6 +47,7 @@ import {
   readSetup,
   terms,
   board,
+  boardSwitcher,
   moves,
   series,
   summary,
@@ -92,9 +94,17 @@ let file = '',
   review: Game[] = [],
   proposal = '',
   choice = '';
-type Scene = { at?: number; length: number; from: string; to: string; reply?: () => void };
 let animation: Scene | undefined;
-let painting = 0;
+const battle = new BattleView(pick, () => {
+  endScene();
+  render();
+}, () => {
+  const three = lib.style === 'three';
+  lib.style = three ? 'battle' : 'classic';
+  if (!three) endScene();
+  notice = three ? '3D unavailable. Switched to Battle.' : 'Battle unavailable. Switched to Classic.';
+  render();
+});
 const online = (g: Game) => g.mode === 'nearby';
 const still = (g: Game) => game === g && page === 'game' && !g.result;
 function save(erase = false) {
@@ -271,23 +281,8 @@ function finish(result: Result, notify = true) {
 function commit(g: Game, m: string, ms: number) {
   const p = history(g).p;
   if (!play(g, m, ms)) return false;
-  // A quiet computer reply can land while the player's scene keeps playing.
-  const duel = lib.battle && capture(p, m);
-  if (duel || g.result || g.mode !== 'computer' || p.turn === g.me) animation = undefined;
-  if (duel) {
-    const length = duration(
-      lib.speed,
-      g.time.ms[g.me] ? g.times[g.me] : Infinity,
-      g.time.ms[g.me] > 0 && g.time.ms[g.me] <= 300000,
-    );
-    const enemy = p.board.charAt(index(m.slice(2)));
-    if (length)
-      animation = {
-        length,
-        from: p.board.charAt(index(m)),
-        to: enemy === '.' ? (p.turn ? 'P' : 'p') : enemy,
-      };
-  }
+  // The legal position is already committed. New moves always replace old playback.
+  animation = lib.style === 'classic' ? undefined : sceneFor(p, m, g, lib.speed, flip);
   chosen = panel = file = notice = '';
   promotion = [];
   started = performance.now();
@@ -341,6 +336,7 @@ function pick(coord: string) {
   if (!still(g) || paused || g.pending || promotion.length) return;
   const p = history(g).p;
   if (g.mode !== 'local' && g.me !== p.turn) return;
+  if (animation) endScene();
   const playable = legal(p),
     piece = p.board.charAt(index(coord));
   if (piece !== '.' && colour(piece) === p.turn) chosen = chosen === coord ? '' : coord;
@@ -764,7 +760,7 @@ function reviewScreen() {
         '</h2><p>' +
         esc(x.result?.reason) +
         ' · Provisional</p>' +
-        board(history(x, here).p, lib.battle, false, x.line[here - 1]) +
+        board(history(x, here).p, lib.style, false, x.line[here - 1]) +
         steps(x, here) +
         '<p>Both players must choose the same outcome. ' +
         (proposal ? 'Opponent chose ' + esc(proposal) + '.' : '') +
@@ -822,7 +818,7 @@ function replayScreen(g: Game) {
         ' · ' +
         esc(g.result?.reason) +
         '</p>' +
-        board(state.p, lib.battle, flip, g.line[ply - 1]) +
+        board(state.p, lib.style, flip, g.line[ply - 1]) +
         steps(g, ply) +
         '<div class="notation">' +
         moves(state.san, g.prefix.length) +
@@ -892,7 +888,7 @@ function pausedView(g: Game) {
         player(g, 0) +
         player(g, 1) +
         '</div>' +
-        board(history(g).p, lib.battle, flip, g.line.at(-1)) +
+        board(history(g).p, lib.style, flip, g.line.at(-1)) +
         '<h2>' +
         (g.pending ? 'Move not confirmed' : 'Both clocks are paused') +
         '</h2>' +
@@ -929,10 +925,6 @@ function toolbar(g: Game) {
     '</div>'
   );
 }
-function battleScene() {
-  return '<div class="scene"><canvas width="960" height="356"></canvas>' + quiet('skip', 'Skip') + '</div>';
-}
-
 function resultScreen(g: Game, state: ReturnType<typeof describe>) {
   const { reason, winner } = g.result!;
   const outcome = winner === null ? 'Draw'
@@ -952,7 +944,7 @@ function resultScreen(g: Game, state: ReturnType<typeof describe>) {
         (detail ? '<p>' + esc(detail) + '</p>' : '') +
       '</div>' +
       '<div class="final-position">' +
-        (animation ? battleScene() : board(state.p, lib.battle, flip, g.line.at(-1))) +
+        board(state.p, lib.style, flip, g.line.at(-1)) +
         (last ? '<p>Last move <b>' + esc(last) + '</b></p>' : '') +
       '</div>' +
       '<div class="result-actions">' +
@@ -984,7 +976,7 @@ function contents(g: Game) {
       head('Pass and Play', 'close') +
       wrap(
         '<h2>Finish on this phone?</h2><p>Continue from the last agreed position. Any shared Cup results need confirmation on both phones.</p>' +
-          board(p, false, false, g.line.at(-1)) +
+          board(p, 'classic', false, g.line.at(-1)) +
           primary('continue', 'Switch to Pass and Play') +
           btn('close', 'Keep waiting'),
       )
@@ -994,13 +986,7 @@ function contents(g: Game) {
     return (
       head('Game options', 'close') +
       wrap(
-        segment('board', ['Classic', 'Battle'], +lib.battle) +
-          select(
-            'models',
-            'Battle pieces',
-            ['Illustrated', '3D models'],
-            lib.models ? '3D models' : 'Illustrated',
-          ) +
+        boardSwitcher(lib.style) +
           select('speed', 'Animation speed', ['Adaptive', 'Cinematic', 'Instant'], lib.speed) +
           '<p>Captures never stop a clock. Adaptive shortens them as time runs down.</p>' +
           btn('flip', 'Flip board') +
@@ -1027,13 +1013,13 @@ function contents(g: Game) {
       head(panel === 'chat' ? 'Game chat' : 'Moves', 'close') +
       wrap(
         player(g, top) +
-          board(p, lib.battle, flip, g.line.at(-1)) +
+          board(p, lib.style, flip, g.line.at(-1)) +
           player(g, other(top)) +
           (panel === 'chat' ? messages(g) : '<p>' + moves(state.san, g.prefix.length) + '</p>') +
           quiet('close', 'Back to game'),
       )
     );
-  const switcher = segment('board', ['Classic', 'Battle'], +lib.battle);
+  const switcher = boardSwitcher(lib.style);
   const pickSquares =
     '<div class="picker ' +
     (panel === 'picker' ? 'visible' : '') +
@@ -1057,18 +1043,16 @@ function contents(g: Game) {
   return (
     '<div class="game"><div class="arena">' +
     head(formatTime(g.time), 'home', nav('options', 'Game options', 'dots')) +
+    '<div class="board-choice">' + switcher + '</div>' +
     '<div class="mobile">' +
     player(g, top) +
     '</div>' +
-    (animation ? battleScene() : '') +
-    board(p, lib.battle, flip, g.line.at(-1), chosen, true) +
+    board(p, lib.style, flip, g.line.at(-1), chosen, true) +
     '<div class="mobile">' +
     player(g, other(top)) +
     '</div>' +
     special +
-    '<div class="desktop">' +
-    switcher +
-    '</div></div><div class="sidebar"><div class="desktop">' +
+    '</div><div class="sidebar"><div class="desktop">' +
     player(g, top) +
     player(g, other(top)) +
     '</div><div class="notation">' +
@@ -1078,9 +1062,6 @@ function contents(g: Game) {
     '</div>' +
     (check(p) ? '<b role="status">Check</b>' : '') +
     (g.pending ? '<p role="status">Waiting for move confirmation</p>' : '') +
-    '<div class="mobile">' +
-    switcher +
-    '</div>' +
     toolbar(g) +
     pickSquares +
     (online(g) && chat ? '<div class="desktop">' + messages(g) + '</div>' : '') +
@@ -1147,11 +1128,11 @@ function screen() {
           esc(link?.name) +
           ' wants to play</h1>' +
           summary(incoming) +
-          (incoming.prefix.length ? board(replay(incoming.prefix).p, lib.battle, !!offerSide) : '') +
+          (incoming.prefix.length ? board(replay(incoming.prefix).p, lib.style, !!offerSide) : '') +
           '<p>Compare the code on both screens · ' +
           esc(link?.code) +
           '</p>' +
-          segment('board', ['Classic', 'Battle'], +lib.battle) +
+          boardSwitcher(lib.style) +
           primary('accept', waiting ? 'Waiting…' : 'Accept challenge') +
           btn('decline', 'Decline'),
       )
@@ -1174,7 +1155,6 @@ function screen() {
   return home(lib, page);
 }
 function render() {
-  document.documentElement.classList.toggle('models', !!lib.models);
   const scroll = app.scrollTop;
   const previousResult = app.querySelector('.result h1');
   const wasOnOutcome = previousResult && previousResult === document.activeElement;
@@ -1194,14 +1174,8 @@ function render() {
         '</div>'
       : '');
   mountView(app, markup);
-  if (lib.models && !tabletop(app)) {
-    lib.models = false;
-    lib.battle = false;
-    endScene();
-    notice = '3D unavailable. Switched to Classic.';
-    render();
-    return;
-  }
+  if (animation && !app.querySelector('.arena .battle-board, .result .battle-board')) endScene();
+  if (!battle.mount(app, animation)) return;
   const outcome = app.querySelector<HTMLElement>('.result h1');
   app.scrollTop = outcome && !previousResult ? 0 : scroll;
   if (outcome && (!previousResult || wasOnOutcome || action === 'skip')) {
@@ -1213,23 +1187,7 @@ function render() {
     restored?.focus({ preventScroll: true });
     if (input && cursor != null && restored?.type === 'text') restored.setSelectionRange(cursor, cursor);
   }
-  cancelAnimationFrame(painting);
-  const canvas = app.querySelector('.scene canvas') as HTMLCanvasElement | null,
-    scene = animation;
-  if (canvas && scene) {
-    const draw = (now: number) => {
-      if (animation !== scene) return;
-      scene.at ??= now;
-      const t = (now - scene.at) / scene.length;
-      if (t >= 1 || !stage(canvas, t, scene.from, scene.to)) {
-        endScene();
-        render();
-        return;
-      }
-      painting = requestAnimationFrame(draw);
-    };
-    painting = requestAnimationFrame(draw);
-  }
+
 }
 let cupIntent = false,
   retrySetup: Setup | undefined;
@@ -1335,7 +1293,7 @@ async function handle(action: string) {
     return;
   }
   if (id === 'board') {
-    lib.battle = !!+arg;
+    lib.style = boardStyles[+arg] ?? 'classic';
     endScene();
     save();
     render();
@@ -1373,6 +1331,9 @@ async function handle(action: string) {
     case 'resetPicker':
       chosen = file = '';
       break;
+    case 'resetCamera':
+      battle.resetCamera();
+      return;
     case 'skip':
       endScene();
       break;
@@ -1543,12 +1504,6 @@ app.addEventListener('input', (e) => {
 });
 app.addEventListener('change', (e) => {
   const t = e.target as HTMLSelectElement;
-  if (t.name === 'models') {
-    lib.models = t.value === '3D models';
-    lib.battle = true;
-    save();
-    render();
-  }
   if (t.name === 'speed') {
     lib.speed = t.value;
     save();
@@ -1615,11 +1570,11 @@ if (runtimeHasDomain('theme') && host.theme) {
   }
 }
 window.addEventListener('pagehide', () => {
+  battle.destroy();
   generation++;
   job++;
   closeLink();
   clearInterval(timer);
-  cancelAnimationFrame(painting);
   for (const s of disposables) s.close();
 });
 async function init() {

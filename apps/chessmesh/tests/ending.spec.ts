@@ -30,17 +30,19 @@ test('a mating capture ends computer practice and keeps the last Battle scene sk
   }
   await page.evaluate(values => { Math.random = () => values.shift() ?? 0; }, random);
   await tap(page, 'start');
-  await tap(page, 'board:1');
   for (const [i, move] of ['e2e4', 'd1h5', 'f1c4'].entries()) {
     await play(page, move);
     await expect(page.locator('.notation span')).toHaveCount((i + 1) * 2);
   }
-  await play(page, 'h5f7');
+  await tap(page, 'board:1');
+  await page.locator('[data-act="sq:h5"]').press('Enter');
+  await page.locator('[data-act="sq:f7"]').press('Enter');
   await expect(page.getByRole('heading', { name: 'Checkmate', exact: true })).toBeInViewport();
   await expect(page.getByText('You win', { exact: true })).toBeVisible();
-  await expect(page.locator('.scene canvas')).toBeVisible();
+  await expect(page.locator('.result .battle-board.animating canvas.game')).toBeVisible();
   await tap(page, 'skip');
-  await expect(page.locator('.scene')).toHaveCount(0);
+  await expect(page.locator('.battle-board.animating')).toHaveCount(0);
+  await expect(page.locator('.result .battle-board canvas.game')).toBeVisible();
   await expect(page.locator('.result')).toContainText('1 – 0');
   await expect(page.locator('.result')).toContainText('Qxf7#');
   await expect(page.locator('.board.live')).toHaveCount(0);
