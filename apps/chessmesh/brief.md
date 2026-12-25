@@ -1,6 +1,6 @@
 # Chessmesh
 
-**Brief approved · Visual review pending** · Napplet Studio / Design · 25 December 2026
+**Brief and design approved** · Napplet Studio / Build · 25 December 2026
 
 ## First release
 
@@ -13,7 +13,7 @@ The shortest journey is to open the installed game, choose nearby play, find the
 ### Connection and consent
 
 - Ship one self-contained guest for compatible shells. Use existing NAPs only. No custom extensions, shell identification, special privileges or dependency on a particular transport. The shell owns pairing, radio permissions, network access, storage and signing.
-- Minimise setup. Show only willing players as game candidates. A reachable phone alone does not establish game intent or identity. Respect peer verification and refuse an ambiguous or mismatched opponent. Use only the selected direct peer route. Never fall back to group or public delivery.
+- Minimise setup. Show only willing players as game candidates. A reachable phone alone does not establish game intent or identity. Respect peer verification and refuse an ambiguous or mismatched opponent. Use Outbox only on the selected direct peer route. Never fall back to group or public delivery.
 - The target is uninterrupted play. If either shell reviews every move, keep two-phone untimed chess available. If repeated approvals interrupt a timed game, pause and preserve the agreed state. Offer to resolve the approval issue, switch to untimed by agreement, or continue on one phone. Never silently relax consent.
 - On a lost connection, freeze both clocks and reconnect automatically where supported. Reconcile the opponent, history, pending moves, position and remaining time. Both players must tap **Ready** before the correct clock resumes. Do not count an unconfirmed move twice or award a win for losing the link.
 
@@ -58,7 +58,7 @@ A shared Cup continued on one phone can proceed through multiple rounds. Record 
 
 ## Visual direction
 
-Follow the [Studio family rules](../../.agents/skills/napplet-studio/family-design.md) and [family kit](../../packages/family-kit/README.md). Keep the board legible on small phones, with accessible squares, turn and clock cues and reduced motion. The [studies](design/README.md) propose an orange knight, a traditional board and two carved armies. Visual approval is pending. A future Discover screenshot should show real play in the finished guest. No artwork or distribution is approved yet.
+Follow the [Studio family rules](../../.agents/skills/napplet-studio/family-design.md) and [family kit](../../packages/family-kit/README.md). Keep the board legible on small phones, with accessible squares, turn and clock cues and reduced motion. The [studies](design/README.md) propose an orange knight, a traditional board and two carved armies. The author approved this direction on 25 December 2026, including both family appearances, the knight icon, Play nearby and the two board treatments. A future Discover screenshot should show real play in the finished guest. Release artwork and distribution require separate review.
 
 ## Acceptance examples
 
@@ -87,4 +87,4 @@ The [Neighbor draft](https://github.com/napplet/naps/blob/e17ceb62a74f6bbbc29b80
 
 **Open verification.** Prove direct offline delivery, consent and recovery on real phones before claiming timed play. Verify any encrypted chat path. Check that the 3D assets and an offline engine fit together and remain responsive within shell limits. No external dependency has been selected. Verify file size, licensing, storage limits and capture timings during development.
 
-The author approved decisions 1–20 and the defaults on 25 December 2026. Review the [design studies](design/README.md) and [build specification](design/build-spec.md) before development. The optional shell concept is separate work. Signing and publication require separate authorisation.
+The author approved decisions 1–20 and the defaults on 25 December 2026. The author approved the [design studies](design/README.md) and requested Build using the [specification](design/build-spec.md). The optional shell concept is separate work. Signing and publication require separate authorisation.

@@ -1,0 +1,26 @@
+{
+  "revision": "635f317d8d10581d6e7e739ad9cfb8110fd3d876",
+  "storageMissing": {
+    "type": "storage.get.result",
+    "id": "a2",
+    "value": null
+  },
+  "published": {
+    "type": "outbox.publish.result",
+    "id": "p2",
+    "ok": true,
+    "event": {
+      "id": "ev2...",
+      "pubkey": "def...",
+      "created_at": 0,
+      "kind": 1,
+      "tags": [],
+      "content": "hi",
+      "sig": "s"
+    },
+    "eventId": "ev2...",
+    "relays": {
+      "wss://relay.example.com": true
+    }
+  }
+}

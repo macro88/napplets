@@ -1,6 +1,6 @@
 # Chessmesh design review
 
-[Approved brief](../brief.md) · [Build specification](build-spec.md) · **Visual approval pending**
+[Approved brief](../brief.md) · [Build specification](build-spec.md) · **Visual direction approved · 25 December 2026**
 
 ## From the first tap to the first reply
 
@@ -60,4 +60,4 @@ The single orange knight keeps the horse's muzzle and base distinct at launcher 
 
 These three PNGs were created for Chessmesh using OpenAI ImageGen. The Classic silhouettes and layouts are original studies using the [family kit](../../../packages/family-kit/README.md). Preserve the ivory and iron silhouettes, the short pawn and the readable horse profiles. Separate the king's cross and queen's crown more distinctly before modelling. Check recognition on both square colours.
 
-**Review boundary.** These are static compositions. The phone frames are 400 × 810. The layout check also covered the compact and wide frames above. No guest, engine, animated models or shell feature has been built. These images cannot serve as proof of play or as Discover screenshots. The [acceptance examples](../brief.md#acceptance-examples) and physical trials are still open.
+**Review boundary.** These are static compositions. The phone frames are 400 × 810. The layout check also covered the compact and wide frames above. At design review there was no running guest or new shell feature. These images cannot serve as proof of play or as Discover screenshots. The [acceptance examples](../brief.md#acceptance-examples) and physical trials are still open.

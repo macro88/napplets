@@ -60,6 +60,16 @@ async function launch(frame) {
   if (frame.dataset.preview === "people") events.images = await peoplePhotos();
   if (frame.dataset.preview === "activity") events.images = await activityPhotos();
   const hosts = {
+    chessmesh: function () {
+      const records = new Map();
+      window.napplet = {
+        storage: {
+          getItem: async (key) => records.get(key) ?? null,
+          setItem: async (key, value) => { records.set(key, value); },
+          removeItem: async (key) => { records.delete(key); },
+        },
+      };
+    },
     activity: installActivityHost,
     people: installPeopleHost,
     notes: installNotesHost,

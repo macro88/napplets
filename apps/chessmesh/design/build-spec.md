@@ -1,6 +1,6 @@
 # Chessmesh build specification
 
-[Brief and acceptance cases](../brief.md) · [Static review](README.md) · Proposed implementation choices, pending visual approval
+[Brief and acceptance cases](../brief.md) · [Static review](README.md) · Design approved for Build · 25 December 2026
 
 ## Guest contract
 

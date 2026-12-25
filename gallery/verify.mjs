@@ -80,6 +80,15 @@ try {
   await chooseView("Mobile");
   assert(await selected("Mobile"));
   await shot("gallery-mobile-view");
+  const listing = page.url();
+  await page.getByRole("link", { name: "Try Chessmesh", exact: true }).click();
+  const chess = page.frameLocator("iframe");
+  await chess.locator('[data-act="local"]').click();
+  await chess.getByRole("button", { name: "Start game" }).click();
+  for (const cell of ["e2", "e4"]) await chess.locator('[data-act="sq:' + cell + '"]').click();
+  await chess.locator('[data-act="sq:e4"][aria-label*="White pawn"]').waitFor();
+  await page.goto(listing);
+  await chooseView("Mobile");
   await page.getByRole("link", { name: "Try Discover", exact: true }).click();
   const frame = page.frameLocator("iframe");
   await frame.locator(".community-cover img").waitFor();
@@ -306,7 +315,7 @@ try {
   await podcast.getByLabel("Find a phrase").fill("horn");
   await podcast.getByText("A higher horn answers the first.").waitFor();
   await podcastShot("transcript");
-  console.log("Activity, Discover, Profile, Shortwave, Notes, People and Podcast playable flows passed.");
+  console.log("Activity, Chessmesh, Discover, Profile, Shortwave, Notes, People and Podcast playable flows passed.");
 } finally {
   await browser?.close();
   server.close();
