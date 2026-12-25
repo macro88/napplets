@@ -1,0 +1,27 @@
+version: 1
+sourceDir: dist
+relays: []
+blossomServers: []
+defaultTarget: named
+named:
+  - chessmesh
+discover:
+  enabled: true
+  roots:
+    - .
+signing:
+  mode: interactive
+conformance:
+  command: napplet-conformance
+paja:
+  command: kehto
+metadata:
+  name: chessmesh
+  title: Chessmesh
+  description: Play offline chess with a nearby friend, share one phone or practise against the computer.
+  archetypes: []
+  topics:
+    - chess
+    - games
+    - nearby
+    - offline

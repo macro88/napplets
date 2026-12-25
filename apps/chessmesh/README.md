@@ -29,10 +29,10 @@ pnpm gallery:build --use-built-guests
 pnpm gallery:verify
 ```
 
-The guest is `apps/chessmesh/dist/index.html`. The [Studio draft](https://github.com/macro88/napplets/pull/33) includes an offline gallery preview. No signed publication, shell bundle or release is implied. See [the handoff](design/build-spec.md) for proposed device checks and protocol limits.
+The guest is `apps/chessmesh/dist/index.html`. The [Studio PR](https://github.com/macro88/napplets/pull/33) includes an offline gallery preview. No signed publication, shell bundle or release is implied. See [the handoff](design/build-spec.md) for proposed device checks and protocol limits.
 
 ## Verification scope
 
-The [Studio starter used by Shortwave](../nearby-group-chat/README.md) is the basis for the package, using the same locked SDK, Vite plugin and family kit. The standalone CLI was unavailable. The unsigned manifest declares five optional domains. The installed plugin does not emit the proposed topics. Check final deployment metadata before release.
+The [Studio starter used by Shortwave](../nearby-group-chat/README.md) is the basis for the package, using the same locked SDK, Vite plugin and family kit. The unsigned manifest declares five optional domains. Studio CLI 0.17.1 supplies discovery topics at release. The [alpha policy](../../studio/releases/chessmesh.json) uses the stable chessmesh identifier. The gallery and the named release must use the same tested HTML.
 
 The mock shells adapt the [pinned Lean trace results](https://github.com/nostrocket/Nostr-Applet-Protocol-Formal-Verification/tree/635f317d8d10581d6e7e739ad9cfb8110fd3d876/lean/traces) for missing storage and successful publishing to synthetic peer addresses. They test guest behaviour, including duplicate deliveries and reconnection. They cannot prove the peer transport, signer, radio permissions or clock latency. Test the packaged file on two physical shells before relying on it for a flight. Repeated reviews, device backgrounding, time disagreement, more than one provisional round and interrupted Cup adjudication need device trials. No automatic key binding or transport-specific discovery is assumed.

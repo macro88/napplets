@@ -69,6 +69,12 @@ jobs:
           name: podcast-unsigned
           include-hidden-files: true
           path: apps/podcast/dist/
+      - name: Retain unsigned Chessmesh candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: chessmesh-unsigned
+          include-hidden-files: true
+          path: apps/chessmesh/dist/
       - name: Report guest source quality
         run: pnpm guests:quality "$RUNNER_TEMP/guest-quality.json"
       - uses: actions/upload-artifact@v4

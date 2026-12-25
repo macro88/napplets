@@ -13,6 +13,13 @@ export default defineConfig({
         data: readFileSync(new URL('./design/chessmesh-icon.png', import.meta.url)),
         mimeType: 'image/png',
       },
+      screenshots: [
+        {
+          data: readFileSync(new URL('./artwork/battle.png', import.meta.url)),
+          mimeType: 'image/png',
+          alt: 'Chessmesh in Battle view after White captures on e5. Black to move in a five-minute game.',
+        },
+      ],
       description:
         'Play offline chess with a nearby friend, share one phone or practise against the computer.',
       source: 'https://github.com/macro88/napplets',
