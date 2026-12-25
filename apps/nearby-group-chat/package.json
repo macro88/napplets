@@ -9,7 +9,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "type-check": "tsc --noEmit",
     "verify": "pnpm test:guidance && pnpm type-check && pnpm build && playwright test",
-    "test:guidance": "node --test tests/guidance.test.mjs",
+    "test:guidance": "node --experimental-transform-types --test tests/*.test.mjs",
     "test:conformance": "pnpm build && napplet-conformance ./dist",
     "test:conformance:ui": "napplet-conformance --ui . --exec \"vite build --watch\""
   },

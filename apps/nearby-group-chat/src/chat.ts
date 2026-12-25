@@ -37,11 +37,18 @@ export class Chat {
   private added = 0;
   private previewTimer = 0;
   private previewIndex = 0;
-  private async pollPreview() {
+  private previews = new Set<string>();
+  private reading?: Room;
+  private historyRequested = false;
+
+  private pollPreview() {
     if (!this.active) return;
-    if (!document.hidden) {
+    if (!document.hidden && !this.reading) {
       const rooms = this.rooms.filter((r) => r.reachable && r.id !== this.selected);
-      if (rooms.length) await this.read(rooms[this.previewIndex++ % rooms.length]!);
+      if (rooms.length) {
+        this.previews.add(rooms[this.previewIndex++ % rooms.length]!.id);
+        void this.readNext();
+      }
     }
     if (this.active) this.previewTimer = window.setTimeout(() => void this.pollPreview(), 8000);
   }
@@ -99,7 +106,8 @@ export class Chat {
       const former = this.rooms;
       this.rooms = rooms.filter(usable);
       this.notice = '';
-      if (this.selected && !this.room(this.selected)) this.open('');
+      if (this.selected && this.room()?.address !== former.find((r) => r.id === this.selected)?.address)
+        this.open(this.room()?.id ?? '');
       this.update();
       if (this.ready) {
         this.added++;
@@ -107,11 +115,12 @@ export class Chat {
       }
       const refresh = this.rooms.filter(
         (r) =>
-          r.id !== this.selected &&
+          r.id !== this.selected && r.address !== this.reading?.address &&
           (!this.history.has(r.id) ||
             former.find((old) => old.id === r.id)?.reachable !== r.reachable),
       );
-      void this.preview(refresh, version);
+      for (const room of refresh) this.previews.add(room.id);
+      void this.readNext();
     } catch {
       if (!this.active) return;
       if (version !== this.revision) return this.listing;
@@ -121,10 +130,24 @@ export class Chat {
       this.update();
     }
   }
-  private async preview(rooms: Room[], version: number) {
-    for (const room of rooms) {
-      if (!this.active || version !== this.revision) break;
-      await this.read(room);
+  // A subscription can fetch history too. Keep just one query alongside it,
+  // starting the newest visit before any more background previews.
+  private async readNext() {
+    if (this.reading) return;
+    try {
+      while (this.active) {
+        const visit = this.historyRequested ? this.visit : undefined;
+        const id = this.historyRequested ? this.selected : this.previews.values().next().value;
+        this.historyRequested = false;
+        if (!id) return;
+        this.previews.delete(id);
+        const room = this.room(id);
+        if (!room || (visit === undefined && id === this.selected)) continue;
+        this.reading = room;
+        await this.read(room, visit);
+      }
+    } finally {
+      this.reading = undefined;
     }
   }
 
@@ -153,21 +176,23 @@ export class Chat {
     this.history.set(room.id, new Map(rows.map((b) => [b.id, b])));
     this.update();
   }
-  private async read(room: Room) {
+  private async read(room: Room, visit?: number) {
+    const current = () => this.active && visit === this.visit &&
+      this.room()?.address === room.address && !this.readNotice;
     try {
       const result = await this.host.outbox.query([filter], {
         relays: [room.address],
         limit: 60,
-        timeoutMs: 3500,
+        timeoutMs: visit === undefined ? 3500 : 8000,
       });
-      if (this.selected === room.id && (result.incomplete || result.error))
+      if (current() && (result.incomplete || result.error))
         this.readNotice = 'Some room history is unavailable.';
       this.receive(
         room,
         result.events.map((r) => r.event),
       );
     } catch {
-      if (this.active && this.selected === room.id) {
+      if (current()) {
         this.readNotice = 'Could not load room history.';
         this.update();
       }
@@ -179,6 +204,7 @@ export class Chat {
     this.stream?.close();
     this.stream = undefined;
     this.selected = id;
+    this.historyRequested = false;
     this.readNotice = '';
     this.update();
     const room = this.room(id);
@@ -200,7 +226,8 @@ export class Chat {
       this.readNotice = 'Live updates are unavailable. Refresh to check for messages.';
       this.update();
     }
-    void this.read(room);
+    this.historyRequested = true;
+    void this.readNext();
   }
   async enqueue(roomId: string, text: string) {
     if (!this.ready || !this.room(roomId)) throw Error('Open a current room first.');

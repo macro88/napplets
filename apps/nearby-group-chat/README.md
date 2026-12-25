@@ -4,7 +4,7 @@ Open a neighbourhood to talk to the people sharing it. The room list follows you
 
 Type a message and tap **Send**. With nobody reachable, the message stays on this phone under **Waiting for a connection**. Reopening the napplet with the same account restores the queue. Sending resumes while the app is active and the original room is reachable, subject to the shell’s review. A confirmed handoff displays **Sent**. A refused or uncertain send offers **Retry** for the same event. Each retry retains its timestamp and tags.
 
-Recent conversation history can come from the device or reachable peers that share a copy. Leaving, connectivity, storage limits and sharing permissions affect what is available. People can forward messages outside the room. A peer acknowledgement establishes a handoff to a phone. The protocol provides neither a complete participant roster nor read receipts.
+Recent conversation history can come from the device or reachable peers that share a copy. Live updates start as soon as you open a room. Once any current history request finishes, the open conversation takes priority over room previews. If history is incomplete, tap **Reconnect** to try again. Leaving, connectivity, storage limits and sharing permissions affect what is available. People can forward messages outside the room. A peer acknowledgement establishes a handoff to a phone. The protocol provides neither a complete participant roster nor read receipts.
 
 [Try the gallery demo](https://macro88.github.io/napplets/nearby-group-chat/) · [Product brief and acceptance examples](brief.md)
 
