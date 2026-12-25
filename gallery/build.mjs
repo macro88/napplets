@@ -73,7 +73,7 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
     );
     player = `<a class="action" href="${escape(url)}">Try in RocketShell</a><details><summary>Release details</summary><p>Nostr address</p><code>${escape(release.address)}</code><p><button data-copy="${escape(release.address)}">Copy Nostr address</button></p><p>Reviewed event</p><code>${release.signed.event.id}</code><p>Artifact SHA-256</p><code>${release.artifactHash}</code></details>`;
   }
-  if (["activity", "discovery", "profile", "nearby-group-chat", "notes", "people", "podcast"].includes(slug) && meta.preview === slug) {
+  if (["activity", "chessmesh", "discovery", "profile", "nearby-group-chat", "notes", "people", "podcast"].includes(slug) && meta.preview === slug) {
     if (!process.argv.includes("--use-built-guests")) {
       execFileSync("pnpm", ["run", "build"], {
         cwd: path.join(root, dir),
@@ -82,7 +82,12 @@ for (const slug of (await readdir(path.join(root, "apps"))).sort()) {
     }
     const bytes = await readFile(path.join(root, dir, "dist/index.html"));
     await writeFile(path.join(target, "guest.txt"), bytes);
-    if (slug === "podcast") {
+    if (slug === "chessmesh") {
+      await cp(path.join(root, dir, "design/duel.png"), path.join(out, "assets/chessmesh.png"));
+      await cp(path.join(root, dir, "dist/.nip5a-manifest.json"), path.join(target, "unsigned-manifest.json"));
+      await writeFile(path.join(target, "sample.json"), "{}");
+      player += '<p class="hint">Try Pass and Play or practise offline. Games last until you reload. Nearby play requires a compatible shell.</p>';
+    } else if (slug === "podcast") {
       await cp(path.join(root, dir, "artwork/podcast-playing.png"), path.join(out, "assets/podcast-playing.png"));
       await cp(path.join(root, dir, "dist/.nip5a-manifest.json"), path.join(target, "unsigned-manifest.json"));
       await writeFile(path.join(target, "sample.json"), JSON.stringify(await podcastSample()));
