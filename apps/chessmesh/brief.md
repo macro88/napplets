@@ -31,9 +31,9 @@ Use standard chess rules. Support these controls, with starting minutes followed
 | Custom | Choose starting time and increment |
 | Handicap | Different clocks for each player |
 
-Both **Classic** 2D and **Battle** 3D launch together. Either player can switch at any moment. Their choice never changes the other screen, the legal position, the connection or the clock.
+**Classic** is the default. **Battle** uses the illustrated armies. **Battle 3D** uses the full perspective board and a movable camera. A single selector appears during setup and above the board. Remember the choice per player using optional shell storage. Fall back to Battle when WebGL 2 is unavailable. Either player can switch at any moment. Their choice never changes the other screen, the legal position, the connection or the clock.
 
-Battle features one original pair of armies, Medieval Knights and Undead. The tone is cinematic fantasy with a wicked sense of humour. Adaptive presentation uses each player's own remaining time. Blitz captures are short and interruptible. Untimed battles can play in full with a Skip action. Players can independently override Adaptive with Cinematic or Instant. No effect may obstruct the next move or pause a clock.
+Both Battle styles animate travel, attacks and reactions on the board. Each move reaches its legal destination even if playback is skipped or the view changes. Battle features one original pair of armies, Medieval Knights and Undead. The tone is cinematic fantasy with a wicked sense of humour. Adaptive presentation uses each player's own remaining time. Blitz captures are short and interruptible. Untimed battles can play in full with a Skip action. Players can independently override Adaptive with Cinematic or Instant. No effect may obstruct the next move or pause a clock.
 
 ### Chat, history and challenges
 
@@ -50,7 +50,7 @@ Offer four ways to break a tie. Default to sudden death with alternating colours
 
 ### One phone
 
-**Pass and Play** includes local profiles, board rotation, both views, all clock modes, history, Flight Cup and Prove It. No second device or Neighbor access is required. Continue an interrupted two-phone game from the agreed position on either remaining device.
+**Pass and Play** includes local profiles, board rotation, all three views, all clock modes, history, Flight Cup and Prove It. No second device or Neighbor access is required. Continue an interrupted two-phone game from the agreed position on either remaining device.
 
 A shared Cup continued on one phone can proceed through multiple rounds. Record those results provisionally until both players confirm on their respective phones. Keep undisputed results. Either player can review a disputed replay. Both must agree to accept a result, void the round or replace it. Count each resolved round once. A pending result cannot award a shared title. A fully local Cup needs no other device.
 

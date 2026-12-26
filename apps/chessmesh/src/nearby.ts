@@ -1,11 +1,13 @@
 import { uid, clean, validId } from './model.ts';
 import type { NostrEvent } from '@napplet/sdk';
 type Closable = { close(): void };
-export type Peer = { id: string; name?: string; reachable: boolean; address?: string; link?: string };
+type RoutePeer = { id: string; name?: string; reachable: boolean; address?: string; link?: string };
+export type Peer = RoutePeer & { roomName?: string; automatic?: boolean };
+type Room = { id: string; name?: string; autoAccept?: boolean; address?: string; reachable: number };
 type Neighbor = {
   info(): Promise<{ features: string[] }>;
-  list(): Promise<{ id: string; address: string; reachable: number }[]>;
-  peers(id: string): Promise<Peer[]>;
+  list(): Promise<Room[]>;
+  peers(id: string): Promise<RoutePeer[]>;
   onEvent(f: () => void): Closable;
 };
 export type Host = Partial<Pick<typeof import('@napplet/sdk'), 'identity' | 'storage' | 'outbox'>> & {
@@ -23,11 +25,15 @@ const topic = 'chessmesh-v1';
 export type Message = { type: string; data: unknown; sender: string };
 type Packet = { id: string; from: string; to: string; type: string; data: unknown };
 // Peer addresses belong only to Outbox options. Room addresses are never eligible.
-export async function routes(n: Neighbor) {
+export async function routes(n: Neighbor, proximity = false, stale = () => false) {
   const rooms = await n.list();
   const addresses = new Set(rooms.map((r) => r.address)),
     found = new Map<string, Peer>();
+  // Only the standard proximity channel gets priority. Display names never identify a peer.
+  const automatic = proximity ? rooms.filter((r) => r.autoAccept === true && r.name === 'nearby') : [];
+  const nearby = automatic.length === 1 ? automatic[0] : undefined;
   for (const room of rooms) {
+    if (stale()) return [];
     if (!room.reachable) continue;
     for (const p of await n.peers(room.id)) {
       if (
@@ -37,11 +43,16 @@ export async function routes(n: Neighbor) {
         /^neighborhood:\/\/[^/?#\s]+$/.test(p.address) &&
         !addresses.has(p.address)
       ) {
-        found.set(p.address, p);
+        const peer: Peer = { ...p };
+        delete peer.automatic;
+        delete peer.roomName;
+        if (room.name) peer.roomName = room.name;
+        if (room === nearby) peer.automatic = true;
+        if (peer.automatic || !found.has(p.address)) found.set(p.address, peer);
       }
     }
   }
-  return [...found.values()];
+  return [...found.values()].sort((a, b) => Number(!!b.automatic) - Number(!!a.automatic));
 }
 export class Link {
   available: Peer[] = [];
@@ -56,7 +67,10 @@ export class Link {
   private expiry?: number;
   private seen = new Set<string>();
   private generation = 0;
-  private revision = 0;
+  private proximity = false;
+  private refreshing = false;
+  private dirty = false;
+  private needsChoice = false;
   private stopped = false;
   private lastHello = 0;
   private verified = false;
@@ -69,7 +83,11 @@ export class Link {
     private lost: () => void,
     private receive: (m: Message) => void,
     private expected = '',
+    private previousAddress = '',
   ) {}
+  get lastAddress() {
+    return this.previousAddress;
+  }
   get connected() {
     return this.verified && !!this.stream && !this.stopped;
   }
@@ -89,7 +107,8 @@ export class Link {
       return;
     }
     try {
-      await n.info();
+      const info = await n.info();
+      this.proximity = info.features.includes('nearby');
       if (this.stopped) return;
       this.updates = n.onEvent(() => void this.refresh());
       this.expiry = window.setTimeout(() => {
@@ -104,31 +123,57 @@ export class Link {
       this.fail('Nearby access is unavailable. Check permission in your shell.');
     }
   }
+  // A single connection can change every room at once. Fold a synchronous burst into
+  // one read, then repeat only if a newer notification invalidated that snapshot.
   private async refresh() {
-    const rev = ++this.revision;
+    if (this.stopped) return;
+    this.dirty = true;
+    if (this.refreshing) return;
+    this.refreshing = true;
     try {
-      const peers = await routes(this.api.neighbor!);
-      if (this.stopped || rev !== this.revision) return;
-      this.available = peers;
-      if (this.peer && peers.some((p) => p.address === this.peer!.address)) return;
-      if (this.peer) this.disconnect();
-      if (peers.length === 1) this.choose(0);
-      else {
-        this.status = peers.length
-          ? 'Choose your verified connection'
-          : 'Connect both phones using your shell’s nearby controls. We’ll keep looking here.';
-        this.changed();
+      await Promise.resolve();
+      while (this.dirty && !this.stopped) {
+        this.dirty = false;
+        const gen = this.generation;
+        const stale = () => this.stopped || this.dirty || gen !== this.generation;
+        try {
+          const peers = await routes(this.api.neighbor!, this.proximity, stale);
+          if (!stale()) this.updateRoutes(peers);
+        } catch {
+          if (!stale()) this.fail('Could not read nearby connections. Try again.');
+        }
       }
-    } catch {
-      if (rev === this.revision) this.fail('Could not read nearby connections. Try again.');
+    } finally {
+      this.refreshing = false;
     }
   }
+  private updateRoutes(peers: Peer[]) {
+    this.available = peers;
+    if (this.peer && peers.some((p) => p.address === this.peer!.address)) return;
+    if (this.peer) this.disconnect();
+    // An unrelated last remaining route must never inherit the prior selection.
+    if (peers.length > 1) this.needsChoice = true;
+    const index = this.previousAddress
+      ? peers.findIndex((p) => p.address === this.previousAddress)
+      : !this.needsChoice && peers.length === 1
+        ? 0
+        : -1;
+    if (index >= 0) return this.select(index);
+    this.status = peers.length
+      ? 'Choose your verified connection'
+      : 'Connect both phones using your shell’s nearby controls. We’ll keep looking here.';
+    this.changed();
+  }
   choose(i: number) {
+    if (!this.refreshing) this.select(i);
+  }
+  private select(i: number) {
     if (this.stopped || this.peer) return;
     const p = this.available[i];
     if (!p?.address) return;
     const address = p.address,
       gen = ++this.generation;
+    this.previousAddress = address;
     this.peer = p;
     this.status = 'Waiting for the other player to choose Play nearby.';
     try {
@@ -244,6 +289,7 @@ export class Link {
   private fail(reason: string) {
     if (this.stopped) return;
     this.disconnect();
+    this.available = [];
     this.status = reason;
     this.changed();
   }

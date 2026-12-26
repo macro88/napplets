@@ -61,3 +61,9 @@ The single orange knight keeps the horse's muzzle and base distinct at launcher 
 These three PNGs were created for Chessmesh using OpenAI ImageGen. The Classic silhouettes and layouts are original studies using the [family kit](../../../packages/family-kit/README.md). Preserve the ivory and iron silhouettes, the short pawn and the readable horse profiles. Separate the king's cross and queen's crown more distinctly before modelling. Check recognition on both square colours.
 
 **Review boundary.** These are static compositions. The phone frames are 400 × 810. The layout check also covered the compact and wide frames above. At design review there was no running guest or new shell feature. These images cannot serve as proof of play or as Discover screenshots. The [acceptance examples](../brief.md#acceptance-examples) and physical trials are still open.
+
+## Three board styles · 26 December 2026
+
+The approved phone comparison keeps both on-board animation studies. Classic opens on first use. One three-way selector offers Classic, Battle and Battle 3D in game setup, above the live board, in options and on an incoming challenge. The player sees the same legal moves and clocks in each. Each phone keeps its own choice.
+
+Battle draws illustrated pieces with Canvas 2D. Battle 3D uses WebGL 2, with drag to orbit, pinch to zoom and Reset view. Both show movement, impact and recovery on the board. A caption and Skip appear during playback. A view change reveals the committed position immediately. When WebGL is unavailable, show Battle with a short explanation. Retain square labels, keyboard selection and the large square picker. Reduced motion and Instant go directly to the final position.

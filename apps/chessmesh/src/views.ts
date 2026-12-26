@@ -3,6 +3,8 @@ import { type Position, type Side, side, colour, name, square, replay, legal, ch
 import {
   type Game,
   type Library,
+  type BoardStyle,
+  boardStyles,
   type Terms,
   type Pair,
   controls,
@@ -76,6 +78,8 @@ export const segment = (key: string, labels: string[], which: number) =>
     )
     .join('') +
   '</div>';
+export const boardSwitcher = (style: BoardStyle) =>
+  segment('board', ['Classic', 'Battle', 'Battle 3D'], boardStyles.indexOf(style));
 export const tabs = (page: string) =>
   '<div class="navtabs">' +
   ['Play', 'Flight Cup', 'History']
@@ -349,7 +353,7 @@ export function setupForm(s: Setup, lib: Library, code: string) {
         field('second', 'Second player', s.names[1]) +
         '</details>' +
         segment('rotate', ['Pass the phone', 'Face to face'], +!s.rotate);
-  const style = segment('board', ['Classic', 'Battle'], +lib.battle);
+  const style = boardSwitcher(lib.style);
   const cupOptions = s.cup
     ? field('title', 'Cup name', s.title) +
       select(
@@ -379,7 +383,7 @@ export function setupForm(s: Setup, lib: Library, code: string) {
     head(title) +
     '<form id="settings" class="stack">' +
     (s.parent
-      ? board(replay(s.prefix).p, lib.battle, !!s.me, s.prefix.at(-1)) +
+      ? board(replay(s.prefix).p, lib.style, !!s.me, s.prefix.at(-1)) +
         '<p>' +
         side(replay(s.prefix).p.turn) +
         ' to move · Fresh clocks</p>'
@@ -419,7 +423,7 @@ export function setupForm(s: Setup, lib: Library, code: string) {
     '</form>'
   );
 }
-export function board(p: Position, battle: boolean, flip: boolean, last = '', selected = '', live = false) {
+export function board(p: Position, style: BoardStyle, flip: boolean, last = '', selected = '', live = false) {
   const moves = selected ? legal(p).filter((m) => m.startsWith(selected)) : [];
   const checked = check(p) ? p.board.indexOf(p.turn ? 'k' : 'K') : -1;
   let content = '';
@@ -442,13 +446,11 @@ export function board(p: Position, battle: boolean, flip: boolean, last = '', se
       (dest ? ' target' : '') +
       (checked === i ? ' checked' : '');
     const body =
-      (piece === '.'
+      style !== 'classic'
         ? ''
-        : battle && document.documentElement.classList.contains('models')
-          ? '<canvas class="miniature" width="144" height="144" data-model="' + piece + '"></canvas>'
-          : man(piece, battle, 0)) +
-      (j % 8 === 0 ? '<small>' + coord[1] + '</small>' : '') +
-      (j >= 56 ? '<em>' + coord[0] + '</em>' : '');
+        : (piece === '.' ? '' : man(piece, false, 0)) +
+          (j % 8 === 0 ? '<small>' + coord[1] + '</small>' : '') +
+          (j >= 56 ? '<em>' + coord[0] + '</em>' : '');
     content += live
       ? '<button type="button" class="' +
         cls +
@@ -462,6 +464,27 @@ export function board(p: Position, battle: boolean, flip: boolean, last = '', se
         body +
         '</button>'
       : '<div class="' + cls + '">' + body + '</div>';
+  }
+  if (style !== 'classic') {
+    const view = esc(JSON.stringify({ p, flip, last, selected, style }));
+    return (
+      '<div class="board battle-board ' +
+      (live ? 'live' : 'preview') +
+      '" data-view="' +
+      view +
+      '" aria-label="Chessboard">' +
+      '<div class="battle-stage" aria-hidden="true">' +
+      (style === 'three' ? '<canvas class="sky"></canvas>' : '') +
+      '<canvas class="game"></canvas>' +
+      (style === 'three' ? '<canvas class="labels"></canvas>' : '') +
+      '</div>' +
+      (live ? '<div class="square-access">' + content + '</div>' : '') +
+      '<div class="playback"><span role="status"></span>' +
+      quiet('skip', 'Skip') +
+      '</div>' +
+      (style === 'three' && live ? quiet('resetCamera', 'Reset view') : '') +
+      '</div>'
+    );
   }
   return (
     '<div class="board ' + (live ? 'live' : 'preview') + '" aria-label="Chessboard">' + content + '</div>'

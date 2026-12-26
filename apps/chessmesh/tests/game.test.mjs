@@ -16,7 +16,7 @@ import { control, create, nextGame, play, standing, uid, validTerms, empty, hist
 import { computer } from '../src/computer.ts';
 import { routes } from '../src/nearby.ts';
 import { Saves } from '../src/saves.ts';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 function count(p, d) {
   return d ? legal(p).reduce((n, m) => n + count(apply(p, m), d - 1), 0) : 1;
 }
@@ -116,9 +116,27 @@ test('a failed write leaves the verified slot readable', async () => {
   assert.match(messages.at(-1), /failed/);
   assert.equal((await saves.load()).names[0], 'You');
 });
+test('alpha board settings migrate without changing saved games or reviving a stale models flag', async () => {
+  const g = create(newTerms(), 'local', 0);
+  assert.ok(play(g, 'e2e4', g.times[0]));
+  for (const [battle, models, style] of [
+    [false, true, 'classic'],
+    [true, false, 'battle'],
+    [true, true, 'three'],
+  ]) {
+    const legacy = { ...empty(), style: undefined, battle, models, games: [g] };
+    const storage = { getItem: async (k) => k.endsWith('.0') ? JSON.stringify(legacy) : '0' };
+    const restored = await new Saves({ storage }, '', assert.fail).load();
+    assert.equal(restored.style, style);
+    assert.deepEqual(restored.games[0].line, ['e2e4']);
+    assert.ok(!('battle' in restored) && !('models' in restored));
+  }
+});
 test('source uses only the injected authority', () => {
-  for (const file of ['main', 'art', 'views', 'motion', 'model', 'rules', 'computer', 'nearby', 'saves']) {
-    const src = readFileSync(new URL('../src/' + file + '.ts', import.meta.url), 'utf8');
+  const root = new URL('../src/', import.meta.url);
+  for (const file of readdirSync(root, { recursive: true })) {
+    if (!/\.[jt]s$/.test(file)) continue;
+    const src = readFileSync(new URL(file, root), 'utf8');
     assert.doesNotMatch(
       src,
       /\b(?:fetch|WebSocket|XMLHttpRequest|localStorage|sessionStorage|indexedDB|postMessage|RTCPeerConnection)\b|navigator\.bluetooth|window\.nostr/,

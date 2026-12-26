@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const textExtensions = new Set(['.css', '.html', '.json', '.md', '.mjs', '.ts']);
+const textExtensions = new Set(['.css', '.html', '.js', '.json', '.md', '.mjs', '.ts']);
 const skippedDirectories = new Set(['.git', 'dist', 'node_modules', 'test-results', 'playwright-report']);
 
 async function collectTextFiles(directory = root) {
