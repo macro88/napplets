@@ -80,21 +80,26 @@ test('Classic starts by default and Battle supports interruption, replay and a f
   await expect(page.locator('[data-time="1"]:visible')).toHaveText(/0[23]:/);
   await expect(page.locator('[data-act="sq:d5"]')).toHaveAttribute('aria-label', /White pawn/);
 });
-test('offline practice replies and Cup advances with reversed sides', async ({ page }) => {
+test('offline practice replies and a series advances with reversed sides', async ({ page }) => {
   await mount(page);
   await act(page, 'computer');
   await page.getByText('Start practice').click();
   await move(page, 'd2d4');
   await expect(page.locator('.notation span')).toHaveCount(2);
   await act(page, 'home');
-  await act(page, 'newcup');
+  await page.getByRole('button', { name: 'Series', exact: true }).click();
+  await page.getByRole('button', { name: 'Start a series', exact: true }).click();
   await act(page, 'localCup');
+  const title = page.getByLabel('Series name');
+  await expect(title).toHaveValue('Series');
+  await title.fill('Sunday chess');
   await page.locator('select[name=count]').selectOption('3');
   await page.getByText('Start game', { exact: true }).click();
   await act(page, 'options');
   await act(page, 'resign');
   await act(page, 'confirm');
-  await page.getByRole('button', { name: 'Flight Cup', exact: true }).click();
+  await page.getByRole('button', { name: 'Series', exact: true }).click();
+  await expect(page.getByText('Sunday chess', { exact: true }).first()).toBeVisible();
   await page.getByText('Play round 2').click();
   await expect(page.locator('.player:visible').last()).toContainText('Guest');
 });
@@ -102,7 +107,7 @@ test('offline practice replies and Cup advances with reversed sides', async ({ p
 for (const cup of [false, true])
   test(
     cup
-      ? 'one-phone Cup continuation requires two votes'
+      ? 'one-phone series continuation requires two votes'
       : 'two isolated guests use only the direct route, agree moves, chat, recover and cancel',
     async ({ page, context }) => {
       const other = await context.newPage();
@@ -175,7 +180,7 @@ for (const cup of [false, true])
         await act(page, 'options');
         await act(page, 'resign');
         await act(page, 'confirm');
-        await page.getByRole('button', { name: 'Flight Cup', exact: true }).click();
+        await page.getByRole('button', { name: 'Series', exact: true }).click();
         await expect(page.getByText(/Confirm provisional/)).toBeVisible();
         await act(page, 'syncCup');
         for (const p of pages)
@@ -287,9 +292,15 @@ test('unsigned manifest, icon and artifact match', () => {
   expect(meta.kind).toBe(35129);
   expect(tags('d')).toEqual(['chessmesh']);
   expect(tags('x')).toEqual([createHash('sha256').update(html).digest('hex')]);
-  expect(tags('icon')).toEqual([
-    createHash('sha256').update(readFileSync('design/chessmesh-icon.png')).digest('hex'),
-  ]);
+  // Keep both images within Discover's verified media budget.
+  const icon = readFileSync('artwork/icon.png');
+  const preview = readFileSync('artwork/battle.png');
+  for (const image of [icon, preview]) expect(image.length).toBeLessThanOrEqual(768 * 1024);
+  expect(tags('icon')).toEqual([createHash('sha256').update(icon).digest('hex')]);
+  expect(html).toContain('data:image/png;base64,' + icon.toString('base64'));
+  const previewHash = createHash('sha256').update(preview).digest('hex');
+  expect(tags('screenshot')).toEqual(['x ' + previewHash]);
+  expect(readFileSync('dist/' + previewHash + '.png').equals(preview)).toBe(true);
   expect(tags('R')).toEqual([]);
   expect(tags('O').sort()).toEqual(['identity', 'neighbor', 'outbox', 'storage', 'theme']);
   expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+stylesheet/i);

@@ -199,6 +199,8 @@ void main(){
  c+=vec3(.13,.19,.28)*pow(max(0.,dot(n,normalize(vec3(.7,.28,.8)))),3.);
  if(prop.y>.5&&prop.y<1.5)c*=.875;
  if(prop.y>1.5)c*=.76+.24*smoothstep(.02,.4,P.y);
+ // Preserve the small heraldic details on dark squares.
+ if(prop.y>1.5)c=mix(c,base*(.77+.32*lit),.47);
  if(ink.a>1.5)c=base*1.18+vec3(.06);
  float delta=length(P.xz-fx.xy);
  float haze=fx.z*smoothstep(1.45,5.,delta);

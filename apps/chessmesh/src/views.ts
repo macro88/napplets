@@ -82,7 +82,7 @@ export const boardSwitcher = (style: BoardStyle) =>
   segment('board', ['Classic', 'Battle', 'Battle 3D'], boardStyles.indexOf(style));
 export const tabs = (page: string) =>
   '<div class="navtabs">' +
-  ['Play', 'Flight Cup', 'History']
+  ['Play', 'Series', 'History']
     .map(
       (x, i) =>
         '<button data-act="tab:' +
@@ -134,8 +134,8 @@ export function home(lib: Library, page: string) {
       wrap(
         '<div class="portrait-row"><div class="portrait">' +
           icon('cup', 48) +
-          '</div></div><h1>Flight Cup</h1>' +
-          primary('newcup', 'Start a Flight Cup') +
+          '</div></div><h1>Series</h1>' +
+          primary('newcup', 'Start a series') +
           '<div>' +
           cups
             .map((g) => {
@@ -166,7 +166,7 @@ export function home(lib: Library, page: string) {
         '<div>' +
         row('local', 'Pass and Play', 'Share this phone', 'people') +
         row('computer', 'Play the computer', 'Choose a difficulty', 'cpu') +
-        row('newcup', 'Start a Flight Cup', 'Play a series together', 'cup') +
+        row('newcup', 'Start a series', 'Keep score across games', 'cup') +
         '</div>',
     ) +
     '</div>' +
@@ -242,7 +242,7 @@ export const setup = (mode: Game['mode'], lib: Library): Setup => ({
   clock: 'Untimed',
   cup: false,
   count: 5,
-  title: 'Flight Cup',
+  title: 'Series',
   tie: ties[0]!,
   plan: [],
   prefix: [],
@@ -328,7 +328,7 @@ export function setupForm(s: Setup, lib: Library, code: string) {
     : online
       ? 'Play nearby'
       : s.cup
-        ? 'Flight Cup'
+        ? 'Series'
         : cpu
           ? 'Play the computer'
           : 'Pass and Play';
@@ -355,7 +355,7 @@ export function setupForm(s: Setup, lib: Library, code: string) {
         segment('rotate', ['Pass the phone', 'Face to face'], +!s.rotate);
   const style = boardSwitcher(lib.style);
   const cupOptions = s.cup
-    ? field('title', 'Cup name', s.title) +
+    ? field('title', 'Series name', s.title) +
       select(
         'count',
         'Rounds',
@@ -391,7 +391,7 @@ export function setupForm(s: Setup, lib: Library, code: string) {
     (s.fixed
       ? summary(s.fixed)
       : choices +
-        (!cpu && !s.parent ? segment('cup', ['Single game', 'Flight Cup'], +s.cup) : '') +
+        (!cpu && !s.parent ? segment('cup', ['Single game', 'Series'], +s.cup) : '') +
         select('clock', 'Time control', controls, s.clock) +
         (custom
           ? number('w', handicap ? 'White minutes' : 'Minutes', s.w) +
@@ -502,8 +502,8 @@ export function series(g: Game, lib: Library) {
     last = list.at(-1)!;
   if (!last)
     return (
-      head('Flight Cup') +
-      wrap('<p>Round voided. No result has been counted.</p>' + primary('newcup', 'Start another Cup'))
+      head('Series') +
+      wrap('<p>Round voided. No result has been counted.</p>' + primary('newcup', 'Start another series'))
     );
   const games = lib.games.filter(
     (x) => !x.void && !x.provisional && x.result && g.names.every((n) => x.names.includes(n)),
@@ -514,7 +514,7 @@ export function series(g: Game, lib: Library) {
   const cups = games.filter((x, i) => x.cup && games.findIndex((y) => y.cup?.id === x.cup?.id) === i);
   const titles = g.names.map((n) => cups.filter((x) => standing(x, lib.games).winner === n).length);
   return (
-    head('Flight Cup') +
+    head('Series') +
     band() +
     wrap(
       '<div class="portrait-row"><div class="portrait">' +
@@ -533,7 +533,7 @@ export function series(g: Game, lib: Library) {
           : '') +
         (!pending && last.peer ? quiet('syncCup', 'Review one-phone results') : '') +
         (winner
-          ? '<h2>🏆 ' + esc(winner) + ' wins the Cup</h2>'
+          ? '<h2>🏆 ' + esc(winner) + ' wins the series</h2>'
           : last.result && (!pending || last.provisional)
             ? primary('next:' + last.id, 'Play round ' + (last.round + 1))
             : primary('open:' + last.id, 'Resume round ' + last.round)) +
@@ -547,7 +547,7 @@ export function series(g: Game, lib: Library) {
         (games.length - wins[0]! - wins[1]!) +
         ' draws · ' +
         titles.join(' – ') +
-        ' Cups</p>',
+        ' series won</p>',
     )
   );
 }

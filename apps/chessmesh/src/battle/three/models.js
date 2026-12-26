@@ -43,241 +43,171 @@ export function tip(piece, pose = {}) {
   ];
 }
 
+// Chessmesh · miniature court. Forward +Z, Y up. Use the shared rig for spell impacts.
 export function model(g, piece, pose = {}) {
-  const { stride: s = 0, wind: w = 0, attack: a = 0, guard: b = 0, hurt: h = 0 } = pose;
-  const kind = piece.toUpperCase(),
-    dead = kind !== piece;
-  const pawn = kind === 'P',
-    horse = kind === 'N',
-    bishop = kind === 'B',
-    king = kind === 'K',
-    queen = kind === 'Q',
-    rook = kind === 'R';
-  const caster = bishop || queen,
-    royal = king || queen;
+  const k = piece.toUpperCase(),
+    sun = k === piece,
+    P = k === 'P',
+    R = k === 'R',
+    Q = k === 'Q',
+    K = k === 'K',
+    B = k === 'B';
+  const { stride: s = 0, attack: a = 0, guard: b = 0, wind: w = 0, hurt: h = 0 } = pose;
   const { size, root, pitch, yaw, hand, angle, length } = rig(piece, pose);
-  const dark = dead ? '#0d1324' : '#371822',
-    mail = dead ? '*#294257' : '*#8f6956';
-  const steel = dead ? '*#405477' : '*#fff0cc',
-    bright = dead ? '*#7399af' : '*#fffbe6';
-  const gold = dead ? '*#35c5c3' : '*#f5b23d',
-    edge = dead ? '*#98f6ed' : '*#ffe489';
-  const red = dead ? '#09647a' : '#bf1430',
-    hem = dead ? '#113147' : '#6f101e';
-  const light = dead ? '+#56fff6' : '+#ffcf4c',
-    stone = dead ? '+#59e8ff' : '*#cb102e',
-    bone = '#ede2b6';
-  const half = Math.PI / 2,
-    sides = [-1, 1];
-  const width = rook ? 0.24 : caster ? 0.166 : 0.192;
+  const armor = sun ? '#fff3d2' : '#223e60',
+    trim = sun ? '*#ffa92d' : '*#22dcdf',
+    shadow = sun ? '#84452d' : '#090d22',
+    cape = sun ? '#a71632' : '#0c2148',
+    bright = sun ? '#fff9e1' : '#45759b',
+    mask = '#0c0a18',
+    eye = sun ? '+#fff2a4' : '+#67ffff',
+    stone = sun ? '#b12033' : '#008d9e';
+  const crest = sun ? armor : '#447598',
+    tilt = (sun ? 1 : -1) * (pose.flip ? -1 : 1);
+  const sides = [-1, 1];
+  if (k === 'N') {
+    const rear = 0.37 * w - 0.18 * a + 0.12 * b;
+    g.push(0, 0.34 + 0.024 * Math.abs(s) + 0.16 * rear, 0, -rear - 0.04 * h, yaw);
+    for (const side of sides)
+      for (const front of sides) {
+        const t = s * side * front,
+          z = front * 0.185 + 0.04 * side;
+        const z2 = z + 0.113 * t + (front === 1 ? 0.2 * rear : 0.05 * rear),
+          y2 = -0.282 + 0.088 * Math.max(0, t) + rear * (front === 1 ? 0.26 : -0.34);
+        g.rod(0.09 * side, 0, z, 0.1 * side, y2, z2, 0.058, armor);
+        g.cyl(0.1 * side, y2 + 0.046, z2, 0.125, 0.047, 0.124, trim);
+        g.box(0.1 * side, y2, z2 + 0.015, 0.124, 0.108, 0.154, mask);
+      }
+    g.ball(0, 0.032, -0.014, 0.369, 0.32, 0.702, armor);
+    g.rod(0, 0.086, -0.267, 0, -0.165, -0.461, 0.075, cape);
+    g.taper(0, 0.09, -0.1, 0.425, 0.237, 0.28, cape);
+    g.cyl(0, -0.015, -0.1, 0.43, 0.047, 0.29, trim);
+    g.push(0, 0.08, 0.143, 0.32 * a - 0.12 * w + 0.12 * b);
+    g.ball(0, 0.18, -0.05, 0.38, 0.61, 0.38, armor, -0.33);
+    for (let i = 0; i < 4; i++)
+      g.cone(0, 0.15 + 0.098 * i, -0.244 + 0.021 * i, 0.195, 0.347, 0.203, sun ? cape : stone, -0.98);
+    g.ball(0, 0.407, 0.041, 0.332, 0.29, 0.422, crest, 0.13);
+    g.ball(0, 0.329, 0.206, 0.254, 0.224, 0.376, crest, 0.548);
+    g.ball(0, 0.249, 0.333, 0.234, 0.164, 0.17, shadow);
+    g.cyl(0, 0.299, 0.282, 0.27, 0.063, 0.216, trim, -0.935);
+    for (const m of sides) {
+      g.cone(0.095 * m, 0.568, -0.014, 0.128, 0.215, 0.175, crest, -0.26);
+      g.ball(0.151 * m, 0.416, 0.112, 0.049, 0.089, 0.1, mask);
+      g.ball(0.176 * m, 0.418, 0.115, 0.026, 0.038, 0.049, eye);
+      g.rod(0.153 * m, 0.357, 0.048, 0.105 * m, 0.299, 0.286, 0.018, trim);
+      g.rod(0.177 * m, 0.02, -0.055, 0.174 * m, 0.36, -0.125, 0.026, trim);
+    }
+    g.gem(0, 0.45, 0.229, 0.129, 0.154, 0.104, trim);
+    g.pop();
+    g.pop();
+    return;
+  }
   g.push(0, 0, 0, 0, 0, 0, size);
-  // Each planted foot stays flush with the ground through the stride.
-  for (const i of sides) {
-    const step = i * s,
-      lift = Math.max(0, step) * 0.086,
-      x = i * (rook ? 0.125 : 0.095);
-    const z = step * 0.172 - i * 0.045 + a * i * 0.076;
-    g.rod(i * 0.083, root, 0, x, 0.16 + lift, z * 0.68, 0.07, dark);
-    g.rod(x, 0.17 + lift, z * 0.68, x, 0.055 + lift, z, 0.069, steel);
-    g.ball(x, 0.171 + lift, 0.68 * z + 0.035, 0.136, 0.115, 0.131, mail);
-    g.box(x, 0.036 + lift, z + 0.025, 0.146, 0.063, 0.212, dark);
-    g.ball(x, 0.071 + lift, z + 0.05, 0.154, 0.098, 0.189, steel);
-    g.cyl(x, 0.104 + lift, z, 0.153, 0.032, 0.153, gold);
+  for (const m of sides) {
+    const z = 0.122 * m * s,
+      x = m * (R ? 0.165 : 0.103),
+      y = 0.062 + Math.max(0, -0.087 * m * s);
+    g.rod(x, root, 0, x, y, z, R ? 0.094 : 0.064, shadow);
+    g.box(x, y, z + 0.025, R ? 0.211 : 0.153, 0.124, R ? 0.275 : 0.19, armor);
+    g.box(x, y - 0.04, z + 0.025, R ? 0.218 : 0.16, 0.053, R ? 0.278 : 0.2, shadow);
   }
   g.push(0, root, 0, pitch, yaw);
-  // Split mantle with a raised central badge readable from the far side.
-  const lengthCape = pawn ? 0.293 : caster || royal ? 0.576 : 0.46;
-  g.push(0, 0.328, -0.141, 0.295 + 0.14 * a + 0.091 * Math.abs(s) + 0.09 * w);
-  g.taper(0, -lengthCape * 0.5, 0, 0.49, lengthCape, 0.128, red);
-  for (const i of sides) {
-    g.rod(0.144 * i, -0.032, 0, 0.218 * i, -lengthCape, 0.001, 0.028, hem);
-    g.rod(0.084 * i, -0.03, -0.048, 0.137 * i, -lengthCape, -0.056, 0.016, gold);
-  }
-  g.cyl(0, -lengthCape + 0.015, 0, 0.492, 0.029, 0.131, gold);
-  g.gem(0, -lengthCape * 0.5, -0.068, 0.142, lengthCape * 0.61, 0.046, gold);
-  g.gem(0, -lengthCape * 0.5, -0.091, 0.071, lengthCape * 0.34, 0.028, dead ? light : bright);
-  g.pop();
-  if (caster || king) {
-    g.taper(0, -0.125, 0, 0.493, 0.292, 0.413, caster ? red : hem);
-    g.cyl(0, -0.248, 0, 0.49, 0.038, 0.417, gold);
-    g.box(0, -0.129, 0.174, 0.152, 0.25, 0.026, steel, -0.23);
-    g.box(0, -0.129, 0.19, 0.052, 0.25, 0.018, gold, -0.23);
+  if (R) {
+    g.box(0, 0.047, 0, 0.51, 0.382, 0.432, armor);
+    g.box(0, -0.117, 0, 0.568, 0.09, 0.477, shadow);
+    for (const m of sides) {
+      g.box(0, -0.044, 0.221 * m, 0.15, 0.163, 0.028, mask);
+      g.cyl(0, 0.031, 0.221 * m, 0.15, 0.032, 0.15, mask, Math.PI / 2);
+      g.box(0, 0.139, 0.222 * m, 0.42, 0.041, 0.03, trim);
+    }
+    g.box(0, 0.252, 0, 0.498, 0.108, 0.46, mask);
+    for (const m of sides) g.box(m * 0.091, 0.25, 0.236, 0.097, 0.043, 0.03, eye);
+    g.box(0, 0.351, 0, 0.66, 0.111, 0.562, crest);
+    g.box(0, 0.302, 0, 0.678, 0.041, 0.577, trim);
+    g.box(0, 0.411, 0, 0.372, 0.02, 0.271, mask);
+    for (const m of sides) {
+      for (const i of [-1, 0, 1]) g.box(i * 0.258, 0.475, m * 0.207, 0.147, 0.155, 0.146, crest);
+      g.box(m * 0.255, 0.476, 0, 0.146, 0.155, 0.101, crest);
+    }
   } else {
-    g.taper(0, -0.016, 0, 0.407, 0.182, 0.31, mail);
-    g.box(0, -0.064, 0.166, 0.138, 0.172, 0.024, red, -0.16);
-    g.gem(0, -0.121, 0.181, 0.126, 0.101, 0.031, gold);
-  }
-  g.taper(0, 0.195, 0, width * 2.08, 0.315, 0.32, steel, Math.PI);
-  g.ball(0, 0.257, 0.068, width * 1.97, 0.215, 0.221, steel);
-  g.cyl(0, 0.06, 0, 0.354, 0.057, 0.279, dark);
-  g.box(0, 0.06, 0.152, 0.104, 0.059, 0.028, gold);
-  g.cyl(0, 0.348, 0, 0.291, 0.081, 0.272, mail);
-  g.cyl(0, 0.329, 0, 0.342, 0.037, 0.324, gold);
-  for (const i of sides) g.rod(i * 0.136, 0.316, 0.116, 0, 0.184, 0.185, 0.022, gold);
-  g.gem(0, 0.222, 0.193, 0.076, 0.127, 0.057, stone);
-
-  // Helmet and face pivot independently of the cuirass.
-  g.push(0, 0.495, 0.034, -0.066 - 0.22 * h + 0.12 * a, -0.7 * yaw, 0.095 * h);
-  if (horse) {
-    // Equine chamfron with a cascading red or turquoise mane.
-    g.ball(0, 0.008, 0, 0.332, 0.336, 0.348, steel);
-    g.push(0, 0.038, 0.113, 0.49);
-    g.taper(0, 0.006, 0.085, 0.225, 0.263, 0.386, bright, half);
-    g.ball(0, 0.006, 0.236, 0.196, 0.158, 0.141, dead ? bone : mail);
-    g.cyl(0, 0.005, 0.167, 0.221, 0.035, 0.214, gold, half);
-    g.box(0, 0.122, 0.059, 0.06, 0.037, 0.211, gold, 0.135);
-    for (const i of sides) {
-      g.ball(i * 0.076, 0.038, 0.274, 0.027, 0.04, 0.041, dark);
-      g.ball(i * 0.133, 0.062, 0.017, 0.057, 0.08, 0.114, dark, 0.41);
-      g.ball(i * 0.155, 0.062, 0.027, 0.028, 0.028, 0.066, light, 0.41);
-    }
-    g.pop();
-    for (const i of sides) {
-      g.cone(i * 0.106, 0.176, -0.001, 0.094, 0.187, 0.132, steel, -0.17, 0, -i * 0.2);
-      g.ball(i * 0.149, -0.039, 0.037, 0.05, 0.104, 0.104, gold);
-    }
-    for (let j = 0; j < 6; j++) {
-      const t = j * 0.37;
-      g.gem(
-        0,
-        0.199 * Math.cos(t),
-        -0.229 * Math.sin(t),
-        0.14,
-        0.177,
-        0.223,
-        j % 2 ? red : dead ? '#169dad' : '#e83737',
-        -t - 0.4,
-      );
-    }
-    g.gem(0, -0.055, -0.269, 0.126, 0.284, 0.163, red, 0.35);
-  } else {
-    if (dead) {
-      g.ball(0, 0.018, 0, 0.318, 0.295, 0.319, bone);
-      g.ball(0, -0.079, 0.064, 0.215, 0.146, 0.194, bone);
-      g.box(0, -0.091, 0.16, 0.146, 0.045, 0.027, dark);
-      for (let j = -2; j <= 2; j++)
-        g.box(j * 0.029, -0.086, 0.173, 0.019, j % 2 ? 0.033 : 0.044, 0.016, bone);
-      g.gem(0, -0.05, 0.159, 0.046, 0.052, 0.021, dark);
-      for (const i of sides) {
-        g.ball(i * 0.075, 0.005, 0.126, 0.13, 0.114, 0.078, dark, 0, i * 0.41, -i * 0.22);
-        g.ball(i * 0.079, 0.001, 0.158, 0.062, 0.037, 0.035, light, 0, i * 0.41, i * 0.29);
-      }
+    if (!P) {
+      g.taper(0, 0.034, -0.061, K ? 0.63 : 0.538, 0.466, 0.455, cape);
+      g.cyl(0, -0.183, -0.061, K ? 0.632 : 0.546, 0.044, 0.47, trim);
+      g.taper(0, 0.023, 0.018, 0.398, 0.418, 0.37, armor);
+      g.cyl(0, -0.164, 0.017, 0.406, 0.047, 0.385, trim);
+      g.gem(0, 0.119, 0.186, 0.098, 0.189, 0.078, stone);
     } else {
-      g.ball(0, 0.005, 0, 0.342, 0.323, 0.33, bright);
-      g.ball(0, -0.014, 0.033, 0.344, 0.128, 0.314, dark);
-      for (const i of sides) {
-        g.ball(i * 0.067, -0.013, 0.176, 0.087, 0.017, 0.029, light, 0, i * 0.4, i * 0.133);
-        g.box(i * 0.141, -0.047, 0.082, 0.052, 0.168, 0.085, gold, 0, i * 0.31);
-      }
-      g.gem(0, -0.088, 0.113, 0.331, 0.196, 0.182, steel);
-      g.box(0, -0.065, 0.183, 0.031, 0.158, 0.041, gold, 0.11);
-      for (const i of [-2, -1, 1, 2])
-        g.box(i * 0.031, -0.08, 0.198 - Math.abs(i) * 0.017, 0.011, 0.058, 0.013, mail, 0, i * 0.19);
+      g.ball(0, 0.069, 0, 0.4, 0.354, 0.35, armor);
+      g.cyl(0, -0.008, 0, 0.403, 0.069, 0.341, cape);
     }
-    if (pawn) {
-      g.ball(0, 0.081, -0.013, 0.397, 0.27, 0.381, steel);
-      g.cyl(0, 0.055, 0, 0.426, 0.034, 0.424, gold);
-      g.ring(0, 0.069, -0.006, 0.31, 0.053, 0.326, gold, 0, 0, half);
-      g.cyl(0, 0.203, -0.028, 0.096, 0.065, 0.097, gold);
-      g.ball(0, 0.243, -0.097, 0.096, 0.116, 0.241, red, 0.05);
-      g.gem(0, 0.166, -0.214, 0.111, 0.236, 0.152, red, 0.69);
-    } else if (rook) {
-      g.cyl(0, 0.122, 0, 0.39, 0.169, 0.39, steel);
-      g.cyl(0, 0.052, 0, 0.421, 0.048, 0.421, gold);
-      g.cyl(0, 0.213, 0, 0.427, 0.046, 0.427, gold);
-      g.cyl(0, 0.237, 0, 0.268, 0.018, 0.268, dark);
-      for (let j = 0; j < 7; j++) {
-        const v = (2 * Math.PI * j) / 7;
-        g.box(0.166 * Math.sin(v), 0.264, 0.166 * Math.cos(v), 0.089, 0.113, 0.088, bright, 0, v);
-      }
-    } else if (bishop) {
-      g.taper(0, 0.158, 0, 0.38, 0.22, 0.351, steel, Math.PI);
-      g.cone(0, 0.388, 0, 0.385, 0.278, 0.354, bright);
-      g.cyl(0, 0.063, 0, 0.361, 0.056, 0.339, gold);
-      for (const i of sides) {
-        g.rod(0, 0.069, i * 0.158, 0, 0.258, i * 0.181, 0.02, gold);
-        g.rod(0, 0.258, i * 0.181, 0, 0.525, 0, 0.02, gold);
-        g.gem(0, 0.23, i * 0.176, 0.117, 0.165, 0.068, gold);
-        g.gem(0, 0.23, i * 0.206, 0.067, 0.112, 0.032, stone);
-      }
-    } else if (royal) {
-      g.ball(0, 0.138, 0, 0.327, 0.28, 0.321, red);
-      g.taper(0, 0.114, 0, 0.423, 0.122, 0.423, gold, Math.PI);
-      for (let j = 0; j < 8; j++) {
-        const v = (Math.PI * j) / 4,
-          lo = j % 2 !== 0;
-        g.push(0.168 * Math.sin(v), 0.126, 0.168 * Math.cos(v), 0, v);
-        const len = queen ? (lo ? 0.15 : 0.26) : 0.11;
-        g.cone(0, len * 0.52, 0.026, 0.132, len, 0.095, gold, 0.37);
-        if (!lo) g.gem(0, len * 0.96, len * 0.34, 0.046, 0.065, 0.046, queen ? stone : edge);
+    const level = P ? 0.306 : 0.35;
+    g.cyl(0, level - 0.107, 0, P ? 0.431 : 0.4, 0.092, 0.401, trim);
+    g.ball(0, level + 0.041, 0, P ? 0.542 : 0.46, P ? 0.465 : 0.394, P ? 0.503 : 0.45, armor);
+    g.ball(0, level, 0.085, P ? 0.514 : 0.437, 0.171, 0.382, mask);
+    for (const m of sides) g.ball(0.085 * m, level, 0.271, 0.069, 0.036, 0.027, eye, 0, 0, 0.14 * m);
+    g.cyl(0, level + 0.081, 0, P ? 0.588 : 0.473, 0.048, P ? 0.538 : 0.454, trim);
+    if (P) {
+      g.ball(0, level + 0.108, 0, 0.552, 0.398, 0.511, armor);
+      g.ring(0, level - 0.13, 0, 0.515, 0.096, 0.49, cape);
+    } else if (B) {
+      g.push(0, 0.446, 0, 0.27 * tilt);
+      g.ball(0, 0.132, 0, 0.447, 0.423, 0.37, crest);
+      g.cone(0, 0.304, 0, 0.405, 0.361, 0.34, crest);
+      for (const m of sides)
+        g.rod(-0.122 * m, 0.12, 0.157 * m, 0.119 * m, 0.389, 0.073 * m, 0.041, mask);
+      g.cyl(0, 0.02, 0, 0.465, 0.067, 0.414, trim);
+      g.ball(0, 0.47, 0, 0.085, 0.083, 0.087, trim);
+      g.pop();
+    } else {
+      g.ball(0, 0.501, 0, 0.494, 0.329, 0.469, cape);
+      g.cyl(0, 0.485, 0, 0.548, 0.098, 0.512, trim);
+      if (K) {
+        g.push(0, 0.605, 0, 0.536 * tilt);
+        g.box(0, 0.17, 0, 0.151, 0.43, 0.134, shadow);
+        g.box(0, 0.214, 0, 0.488, 0.151, 0.134, shadow);
+        g.box(0, 0.17, 0, 0.112, 0.39, 0.16, trim);
+        g.box(0, 0.214, 0, 0.45, 0.113, 0.16, trim);
+        g.box(0, 0.214, 0, 0.079, 0.079, 0.178, eye);
+        g.pop();
+      } else {
+        g.push(0, 0.514, 0, 0.384 * tilt);
+        for (const i of [-2, -1, 0, 1, 2]) {
+          const x = i * 0.153,
+            y = 0.323 - 0.046 * Math.abs(i),
+            z = i % 2 ? 0.056 : -0.04;
+          g.rod(i * 0.095, -0.012, 0, x, y, z, 0.036, trim);
+          g.ball(x, y, z, 0.099, 0.099, 0.099, trim);
+          g.gem(i * 0.098, 0.032, z, 0.115, 0.149, 0.162, trim);
+        }
         g.pop();
       }
-      g.gem(0, 0.133, 0.208, 0.09, 0.115, 0.044, stone);
-      if (king) {
-        g.ball(0, 0.246, 0, 0.123, 0.114, 0.123, gold);
-        g.box(0, 0.346, 0, 0.053, 0.196, 0.057, edge);
-        g.box(0, 0.364, 0, 0.175, 0.051, 0.057, edge);
-        g.gem(0, 0.364, 0, 0.072, 0.079, 0.085, stone);
-      } else
-        for (const i of sides)
-          g.taper(0.151 * i, -0.086, -0.08, 0.139, 0.342, 0.143, dead ? mail : gold, -0.32);
+      for (const m of sides) g.gem(0, 0.492, 0.259 * m, 0.104, 0.144, 0.06, stone);
     }
   }
+  const arm = R ? 0.298 : 0.21;
+  g.rod(-arm, 0.163, 0, ...hand, 0.067, shadow);
+  g.rod(arm, 0.168, 0, arm, 0.119 + 0.143 * b, 0.162, 0.07, shadow);
+  for (const m of sides) g.ball(arm * m, 0.165, 0, 0.189, 0.195, 0.224, armor);
+  g.push(arm, 0.1 + 0.151 * b, 0.188, -0.096 - 0.37 * b);
+  if (P || K) {
+    g.cyl(0, 0, 0.014, 0.318, 0.071, 0.318, trim, Math.PI / 2);
+    g.cyl(0, 0, 0.051, 0.249, 0.057, 0.249, cape, Math.PI / 2);
+    g.gem(0, 0, 0.09, 0.12, 0.14, 0.071, trim);
+  } else g.ball(0, 0, 0, 0.147, 0.153, 0.151, armor);
   g.pop();
-
-  // Two-link arms meet fixed hand targets with a bent elbow and plated cuff.
-  for (const i of sides) {
-    const [x, y, z] =
-      i < 0 ? hand : [width - 0.1 * b, 0.167 + 0.131 * b - 0.036 * h, 0.188 + 0.121 * b + 0.052 * s];
-    const X = i * width,
-      ex = X + i * 0.056,
-      ey = 0.102 + 0.46 * (y - 0.147),
-      ez = 0.41 * z - 0.07;
-    g.rod(X, 0.28, 0, ex, ey, ez, 0.064, dead ? bone : mail);
-    g.rod(ex, ey, ez, x, y, z, 0.061, steel);
-    g.ball(ex, ey, ez, 0.145, 0.139, 0.139, mail);
-    g.ball(X, 0.292, 0.017, rook ? 0.261 : 0.206, 0.179, 0.239, steel);
-    g.cyl(X, 0.273, 0.017, rook ? 0.263 : 0.208, 0.032, 0.233, gold);
-    g.ball(x, y, z, 0.125, 0.126, 0.119, dead ? bone : mail);
-    if (i > 0 && !caster) {
-      g.push(x, y, z + 0.072, -0.08 - 0.26 * b, 0.37 - 0.28 * b, -0.058 * s);
-      g.box(0, 0.051, 0, 0.303, 0.265, 0.062, gold);
-      g.gem(0, -0.032, 0, 0.417, 0.424, 0.094, gold);
-      g.box(0, 0.05, 0.03, 0.254, 0.219, 0.024, red);
-      g.gem(0, -0.032, 0.027, 0.333, 0.34, 0.045, red);
-      g.gem(0, 0, 0.059, 0.083, 0.257, 0.047, edge);
-      g.gem(0, 0.029, 0.057, 0.211, 0.078, 0.044, edge);
-      g.gem(0, 0.029, 0.081, 0.069, 0.072, 0.038, dead ? light : steel);
-      g.pop();
-    }
-  }
   g.push(...hand, angle);
-  if (caster) {
-    g.cyl(0, -0.006, 0, 0.041, 0.843, 0.041, gold);
-    g.gem(0, -0.415, 0, 0.077, 0.119, 0.077, edge);
-    g.taper(0, 0.39, 0, 0.103, 0.136, 0.103, mail, Math.PI);
-    g.ring(0, length, 0, 0.234, 0.044, 0.234, gold, half);
-    g.gem(0, length, 0, 0.104, 0.181, 0.107, light);
-    for (const i of sides) g.cone(i * 0.104, length + 0.042, 0, 0.046, 0.155, 0.048, edge, 0, 0, -i * 0.25);
-  } else if (pawn) {
-    g.cyl(0, -0.034, 0, 0.037, 0.858, 0.037, mail);
-    g.cyl(0, 0.389, 0, 0.068, 0.059, 0.068, gold);
-    g.gem(0, length, 0, 0.138, 0.238, 0.077, bright);
-    g.gem(0, length, 0.026, 0.066, 0.165, 0.049, gold);
-  } else if (rook) {
-    g.cyl(0, 0.111, 0, 0.057, 0.535, 0.057, mail);
-    g.box(0, 0.344, 0, 0.19, 0.181, 0.34, steel);
-    g.box(0, 0.344, 0, 0.206, 0.192, 0.082, gold);
-    for (const i of sides) g.box(0, 0.344, i * 0.165, 0.211, 0.209, 0.057, gold);
-    g.gem(-0.109, 0.343, 0, 0.052, 0.131, 0.089, stone);
+  const lift = Math.min(1, Math.max(w, a, b) * 2.7),
+    len = length * (Q || B ? 1 : 0.55 + 0.45 * lift);
+  g.ball(0, 0, 0, 0.148, 0.15, 0.148, armor);
+  if (K) {
+    g.box(0, len * 0.51, 0, 0.084, len, 0.048, bright);
+    g.gem(0, len, 0, 0.084, 0.17, 0.05, bright);
+    g.box(0, 0.084, 0, 0.211, 0.044, 0.057, trim);
   } else {
-    g.cyl(0, 0.008, 0, 0.041, 0.239, 0.041, dark);
-    g.ball(0, -0.112, 0, 0.093, 0.097, 0.093, gold);
-    g.box(0, 0.084, 0, 0.097, 0.053, 0.274, gold);
-    g.gem(0, 0.091, 0, 0.13, 0.118, 0.113, stone);
-    g.box(0, 0.275, 0, 0.041, 0.344, 0.093, bright);
-    g.gem(0, 0.445, 0, 0.041, 0.22, 0.093, bright);
-    for (const i of sides) g.box(i * 0.021, 0.288, 0, 0.009, 0.308, 0.023, dead ? light : gold);
+    g.cyl(0, (len - 0.204) / 2, 0, 0.046, len + 0.204, 0.046, trim);
+    if (R) g.box(0, len, 0, 0.168, 0.153, 0.24, shadow);
+    else if (P) g.gem(0, len, 0, 0.117, 0.233, 0.115, bright);
+    else g.gem(0, len, 0, 0.147, 0.207, 0.147, eye);
   }
   g.pop();
   g.pop();

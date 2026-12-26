@@ -10,14 +10,14 @@ export default defineConfig({
       nappletType: 'chessmesh',
       title: 'Chessmesh',
       icon: {
-        data: readFileSync(new URL('./design/chessmesh-icon.png', import.meta.url)),
+        data: readFileSync(new URL('./artwork/icon.png', import.meta.url)),
         mimeType: 'image/png',
       },
       screenshots: [
         {
           data: readFileSync(new URL('./artwork/battle.png', import.meta.url)),
           mimeType: 'image/png',
-          alt: 'Chessmesh in Battle view after White captures on e5. Black to move in a five-minute game.',
+          alt: 'A white pawn takes the black pawn on d5 in Battle view. Black moves next.',
         },
       ],
       description:
