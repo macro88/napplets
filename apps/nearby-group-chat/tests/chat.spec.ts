@@ -401,3 +401,34 @@ test('the active chat or sheet owns one readable primary action across theme cha
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(draft).toHaveValue('Bring your notebook.');
 });
+
+test.describe('New room on touch screens', () => {
+  test.use({ hasTouch: true });
+  // WebKit can overlay its keyboard without resizing the guest. The first frame uses
+  // the iPhone 16 toolbar position (466 points minus the shell's 103-point header).
+  for (const [width, height, keyboardTop] of [
+    [393, 713, 363],
+    [320, 560, 210],
+    [780, 320, 144],
+  ]) {
+    test(`Create room stays above the keyboard at ${width}×${height}`, async ({ page }) => {
+      const net = new Network();
+      await page.setViewportSize({ width, height });
+      await net.attach(page, 'Mira');
+      await page.getByRole('button', { name: 'New room' }).tap();
+      const field = page.getByRole('textbox', { name: 'Room name' });
+      await field.fill('Biology');
+      const create = page.getByRole('button', { name: 'Create room' });
+      const rect = (await create.boundingBox())!;
+      expect(rect.height).toBeGreaterThanOrEqual(48);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(keyboardTop);
+      await field.blur();
+      expect(await create.boundingBox()).toEqual(rect);
+      await field.focus();
+      // Tap near the lower edge, where the iPhone toolbar intercepted the first touch.
+      await page.touchscreen.tap(rect.x + rect.width / 2, rect.y + rect.height - 6);
+      await expect(page.locator('.room-head')).toContainText('Biology');
+      expect(net.created).toHaveLength(1);
+    });
+  }
+});
