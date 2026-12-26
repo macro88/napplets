@@ -2,7 +2,7 @@
 
 Play a friend offline on one phone, challenge a nearby player through compatible shells, or practise against a computer. This tester alpha follows the [approved brief](brief.md) and [visual direction](design/README.md). It has no dependency on a particular shell or radio transport.
 
-[Play the demo](https://macro88.github.io/napplets/chessmesh/) · [Verified build](https://github.com/macro88/napplets/actions/runs/51757718709)
+[Play the demo](https://macro88.github.io/napplets/chessmesh/) · [Verified build](https://github.com/macro88/napplets/actions/runs/51877300210)
 
 ## Try the signed alpha
 
@@ -12,13 +12,13 @@ In a compatible shell, open this named napplet address and verify the ExoSquare 
 naddr1qvzqqqyf8ypzq858q5ctprlqa5hm5f53qh2nr662lrq57wsadka29ql8q6lsrngfqy28wumn8ghj7un9d3shjtnyv9kh2uewd9hszrthwden5te0dehhxtnvdakqqztrdpjhxumdv4eksatknlx
 ```
 
-ExoSquare published **0.1.0-alpha.1** on 25 December 2026. The two release relays returned event `11178be68fdcb27bbd68e837ba2c6742197e49cfa197bfc7a8c3927345bef64e`. The [HTML on Primal](https://blossom.primal.net/e2ccdfb9191e5a54026459ab5d4beacbac0a512d86945f97d60126928bdcf803) and the live demo matched SHA-256 `e2ccdfb9191e5a54026459ab5d4beacbac0a512d86945f97d60126928bdcf803`. The second mirror refused the HTML. No shell bundle has been verified.
+ExoSquare published **0.1.0-alpha.2** on 26 December 2026. The two release relays returned event `bb181a4cecc1e2690032435e60e1332bbc2786198e1ef3633b456ea190a24484`. The [HTML on Primal](https://blossom.primal.net/9359034dd3250dd932887fb2d14d35c79014f404e949f186d85537645254e438) and the tested main build matched SHA-256 `9359034dd3250dd932887fb2d14d35c79014f404e949f186d85537645254e438`. The second mirror refused the HTML. No shell bundle has been verified.
 
 ## Changes since alpha.1
 
-The development build adds a three-way board selector. Both Battle styles animate moves and captures on the board. Untimed computer practice plays the move before the computer responds, unless you skip it. Timed games continue immediately. A new capture can replace the previous scene. The result screen shows the ending, winner or draw, score and final position. Use **Review game** to replay the moves.
+Alpha.2 adds a three-way board selector. Both Battle styles animate moves and captures on the board. Untimed computer practice plays the move before the computer responds, unless you skip it. Timed games continue immediately. A new capture can replace the previous scene. The result screen shows the ending, winner or draw, score and final position. Use **Review game** to replay the moves.
 
-When one connection changes several rooms at once, Chessmesh now refreshes them together. If several routes are available, the automatic Nearby route appears first and named alternatives remain selectable. Each player still checks the game code. The shell controls discovery, trust and signing. These changes have browser coverage and await two-phone verification.
+When one connection changes several rooms at once, Chessmesh now refreshes them together. If several routes are available, the automatic Nearby route appears first and named alternatives remain selectable. Each player still checks the game code. The shell controls discovery, trust and signing.
 
 ## First game
 
@@ -38,13 +38,13 @@ Game content and optional chat travel without end-to-end encryption. Both player
 
 On 26 December 2026 the unsigned HTML ran in Chrome on a Redmi and Safari on an iPhone 16. Automated browser input on both phones confirmed a fresh Classic board, moves and captures from both sides in Battle and Battle 3D, switching during a move, skipping a capture and a checkmate result. Each animated style averaged about 60 browser animation callbacks per second during one pawn capture per phone. Display presentation and sustained performance remain unmeasured. This local game check did not exercise a shell or Nearby.
 
-## Two-phone field check for alpha.1
+## Two-phone field check for alpha.2
 
-On Hypergolic 0.7.1 development build 10, a Redmi and an iPhone 16 opened the same signed release. Both showed 1.e4 e5 with White to move in Classic and Battle over FIPS Bluetooth. Internet access remained available. Flight mode without network access, blitz, other shells and tournament recovery remain unverified.
+On 26 December 2026 a Redmi and an iPhone 16 updated from alpha.1 to the signed alpha.2 in Hypergolic 0.7.1 development build 10. Each phone used **Nearby** in the shell header, compared the FIPS over Bluetooth codes and confirmed the match. Inside **Play nearby**, each player chose **Nearby** above eight other saved connections and allowed one signing session. Compare the game codes before accepting. The shell handled every move and acknowledgement without another approval.
 
-In this shell, pair using **Settings → Nearby → How phones connect → FIPS over Bluetooth** on each phone. Compare the codes before confirming. Return to Chessmesh and use **Try again** if the connection list fails to load. Saved rooms can produce several indistinguishable numbered paths for the same phone. If the intended peer is unclear, cancel and use Pass and Play.
+The untimed game began in Classic with 1.e4 d5. Both players saw the captures 2.exd5 Qxd5 in Battle, then 3.Nc3 Qxd2+ 4.Bxd2 in Battle 3D. The players used different views for 4...Nc6 5.Qg4 Nb8 6.Qxc8#. Both saw Checkmate and 1–0. Ending the link returned both phones to the search screen. Find the completed game in **History**.
 
-The test needed eight one-time approvals across both phones to reach the board. Each move needed two more, one from the sender and one from the receiver. A delayed acknowledgement triggered six extra approvals to reconcile and resume. Check the position on both phones before choosing **Ready**. On iPhone, swipe up below the board to reveal Moves and Pause.
+Internet access remained available. This test did not measure frame rates in the shell, blitz latency, airplane mode or Cup recovery. Other compatible shells may offer different pairing and signing controls.
 
 Live Moves shows notation only. Reviewing past positions is available after the game. Rematch opens setup again. In browser tests, retrying chat after a lost receipt duplicated a delivered message. Check with your opponent before resending.
 

@@ -287,9 +287,15 @@ test('unsigned manifest, icon and artifact match', () => {
   expect(meta.kind).toBe(35129);
   expect(tags('d')).toEqual(['chessmesh']);
   expect(tags('x')).toEqual([createHash('sha256').update(html).digest('hex')]);
-  expect(tags('icon')).toEqual([
-    createHash('sha256').update(readFileSync('design/chessmesh-icon.png')).digest('hex'),
-  ]);
+  // Keep both images within Discover's verified media budget.
+  const icon = readFileSync('artwork/icon.png');
+  const preview = readFileSync('artwork/battle.png');
+  for (const image of [icon, preview]) expect(image.length).toBeLessThanOrEqual(768 * 1024);
+  expect(tags('icon')).toEqual([createHash('sha256').update(icon).digest('hex')]);
+  expect(html).toContain('data:image/png;base64,' + icon.toString('base64'));
+  const previewHash = createHash('sha256').update(preview).digest('hex');
+  expect(tags('screenshot')).toEqual(['x ' + previewHash]);
+  expect(readFileSync('dist/' + previewHash + '.png').equals(preview)).toBe(true);
   expect(tags('R')).toEqual([]);
   expect(tags('O').sort()).toEqual(['identity', 'neighbor', 'outbox', 'storage', 'theme']);
   expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+stylesheet/i);
