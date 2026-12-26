@@ -33,6 +33,8 @@ Use standard chess rules. Support these controls, with starting minutes followed
 
 **Classic** is the default. **Battle** uses the illustrated armies. **Battle 3D** uses the full perspective board and a movable camera. A single selector appears during setup and above the board. Remember the choice per player using optional shell storage. Fall back to Battle when WebGL 2 is unavailable. Either player can switch at any moment. Their choice never changes the other screen, the legal position, the connection or the clock.
 
+The phone study informed the characters in both views. Give pawns a round helmet, knights a horse profile, bishops a split mitre, rooks battlements, queens a wide crown and kings a cross. Keep the shapes legible from both sides without labels.
+
 Both Battle styles animate travel, attacks and reactions on the board. Each move reaches its legal destination even if playback is skipped or the view changes. Battle features one original pair of armies, Medieval Knights and Undead. The tone is cinematic fantasy with a wicked sense of humour. Adaptive presentation uses each player's own remaining time. Blitz captures are short and interruptible. Untimed battles can play in full with a Skip action. Players can independently override Adaptive with Cinematic or Instant. No effect may obstruct the next move or pause a clock.
 
 ### Chat, history and challenges
@@ -42,17 +44,17 @@ Both Battle styles animate travel, attacks and reactions on the board. Each move
 - Save chat locally alongside moves. Replay shows messages and reactions at their place in the game. Each player can clear their own Chessmesh transcript while retaining the chess record. This does not erase another player's copy.
 - **Prove It** lets either player challenge from a previous playable position in a finished game, keep or swap sides, and choose fresh clocks. Show the terms before acceptance. Preserve the original result and link the new game to the chosen position.
 
-### Flight Cup
+### Series
 
 Two players can name a series, select best of 3, 5, 7 or 11 or configure the rounds, vary clocks by round and alternate colours. Save progress offline, award a travelling trophy and retain champions and lifetime head-to-head statistics.
 
-Offer four ways to break a tie. Default to sudden death with alternating colours until a decisive result. Alternatives are defending champion advantage, a blitz playoff and Armageddon. In Armageddon a draw wins the Cup for Black while the game record remains a draw.
+Offer four ways to break a tie. Default to sudden death with alternating colours until a decisive result. Alternatives are defending champion advantage, a blitz playoff and Armageddon. In Armageddon a draw wins the series for Black while the game record remains a draw.
 
 ### One phone
 
-**Pass and Play** includes local profiles, board rotation, all three views, all clock modes, history, Flight Cup and Prove It. No second device or Neighbor access is required. Continue an interrupted two-phone game from the agreed position on either remaining device.
+**Pass and Play** includes local profiles, board rotation, all three views, all clock modes, history, Series and Prove It. No second device or Neighbor access is required. Continue an interrupted two-phone game from the agreed position on either remaining device.
 
-A shared Cup continued on one phone can proceed through multiple rounds. Record those results provisionally until both players confirm on their respective phones. Keep undisputed results. Either player can review a disputed replay. Both must agree to accept a result, void the round or replace it. Count each resolved round once. A pending result cannot award a shared title. A fully local Cup needs no other device.
+A shared series continued on one phone can proceed through multiple rounds. Record those results provisionally until both players confirm on their respective phones. Keep undisputed results. Either player can review a disputed replay. Both must agree to accept a result, void the round or replace it. Count each resolved round once. A pending result cannot award a shared title. A fully local series needs no other device.
 
 **Play the computer** works entirely offline with adjustable strength. Engine analysis, hints, blunder detection and personalised puzzles are deferred. Additional armies and chess variants are outside the launch scope.
 
@@ -72,7 +74,7 @@ These examples map to the internal [Chessmesh benchmark v1.16](#research-and-ben
 | G1–G4, K1–K4, V1–V4 | Reply immediately from Classic during a Battle capture. Switch one view. Test promotion, castling, en passant, draws and mate. | Both histories, legal moves, time charges and results match. Neither player waits on animation. |
 | S2, M1–M3 | Lose encrypted chat with a draft pending. Decline the fallback. Separately send a reaction, replay, delete locally and reconnect. | Nothing sends on refusal. The game continues. Deleted chat stays cleared locally. The opponent's transcript and both move histories survive. |
 | M4 | Replay 1.e4 a6 2.e5 d5 and start Prove It after 2...d5 with sides swapped and 3+2. | The new White can play 3.exd6 en passant. Both start with three minutes. Only White gets the increment. Original game unchanged. |
-| R3, O3 | Continue a Cup on one phone, finish two rounds, dispute one on reconnection and agree on a replacement. | Only confirmed results affect the shared trophy. Reconnecting twice preserves the same champion and counts the replacement once. |
+| R3, O3 | Continue a series on one phone, finish two rounds, dispute one on reconnection and agree on a replacement. | Only confirmed results affect the shared trophy. Reconnecting twice preserves the same champion and counts the replacement once. |
 | O1–O4 | Disable all radios. Play the computer at two strengths, then share the device with a second player. | Legal offline replies, measurable strength difference, usable rotation and local histories. No remote dependency. Core play works with screen readers and large text. |
 
 ## Research and benchmark
@@ -83,7 +85,7 @@ The [Neighbor draft](https://github.com/napplet/naps/blob/e17ceb62a74f6bbbc29b80
 
 ## Handoff
 
-**Approved defaults.** Offer an ordinary colour-swapped rematch. If an approval prompt is invisible to the guest, offer a manual pause and reconcile disputed time with the opponent. A delay alone cannot identify a signing prompt. For a Cup without a defending champion, disable champion advantage. For a blitz playoff use alternating 3+2 games until a win. Continue the colour rotation for Armageddon with White on five minutes and Black on four.
+**Approved defaults.** Offer an ordinary colour-swapped rematch. If an approval prompt is invisible to the guest, offer a manual pause and reconcile disputed time with the opponent. A delay alone cannot identify a signing prompt. For a series without a defending champion, disable champion advantage. For a blitz playoff use alternating 3+2 games until a win. Continue the colour rotation for Armageddon with White on five minutes and Black on four.
 
 **Open verification.** Prove direct offline delivery, consent and recovery on real phones before claiming timed play. Verify any encrypted chat path. Check that the 3D assets and an offline engine fit together and remain responsive within shell limits. No external dependency has been selected. Verify file size, licensing, storage limits and capture timings during development.
 

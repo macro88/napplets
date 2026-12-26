@@ -10,7 +10,12 @@ const mix = (a, b, t) => a + (b - a) * t,
   ease = (t) => ((t = clamp(t)), t * t * (3 - 2 * t));
 const turn = (a, b, t) => a + atan2(sin(b - a), cos(b - a)) * t;
 const point = (i) => [(i % 8) - 3.5, (i >> 3) - 3.5];
-const poseYaw = (f, x) => (f === f.toUpperCase() ? PI + (x < 0 ? -0.57 : 0.57) : x < 0 ? 0.41 : -0.41);
+// Show the horse in profile and turn the other pieces slightly towards the centre.
+const poseYaw = (piece, x) => {
+  const white = piece === piece.toUpperCase();
+  const inward = (x < 0 ? 1 : -1) * (white ? -1 : 1);
+  return (white ? PI : 0) + inward * (piece.toUpperCase() === 'N' ? 1.46 : 0.14);
+};
 
 // Render canonical chess coordinates from either end of the table. No game
 // state is transformed when a player flips the board or orbits the camera.
@@ -78,8 +83,8 @@ export function create(root, flip = false) {
   }
   function setup() {
     const aspect = W / H,
-      dist = aspect < 0.87 ? 26 : 21;
-    const pitch = max(0.41, min(1.435, (aspect < 0.87 ? 1.036 : 0.798) + pitchOffset));
+      dist = 32;
+    const pitch = max(0.41, min(1.435, (aspect < 0.87 ? 1.036 : 0.89) + pitchOffset));
     const target = [0, 0.4, 0];
     const test = view(orbit, pitch, target, dist, 1, aspect);
     let bound = 0,
@@ -94,7 +99,7 @@ export function create(root, flip = false) {
           top = max(top, 0.5 - v);
           bottom = max(bottom, v - 0.5);
         }
-    let head = aspect > 1.88 ? min(0.1, 45 / H) : min(0.21, max(0.116, 75 / H));
+    let head = aspect > 1.88 ? min(0.1, 45 / H) : min(0.138, max(0.116, 75 / H));
     let foot = 0.045;
     let span = max((bound * 2) / 0.965, (top + bottom) / (1 - head - foot)) / dolly;
     const spare = 1 - head - foot - (top + bottom) / span;
@@ -194,7 +199,7 @@ export function create(root, flip = false) {
     g.layer = layer;
     g.alpha = pose.alpha ?? 1;
     g.push(x, y, z, pose.lean || 0, yaw, 0, scale);
-    model(g, piece, pose);
+    model(g, piece, { ...pose, flip: home !== 0 });
     g.pop();
     g.alpha = 1;
     g.layer = 0;

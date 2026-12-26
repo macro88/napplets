@@ -14,7 +14,13 @@ naddr1qvzqqqyf8ypzq858q5ctprlqa5hm5f53qh2nr662lrq57wsadka29ql8q6lsrngfqy28wumn8g
 
 ExoSquare published **0.1.0-alpha.2** on 26 December 2026. The two release relays returned event `bb181a4cecc1e2690032435e60e1332bbc2786198e1ef3633b456ea190a24484`. The [HTML on Primal](https://blossom.primal.net/9359034dd3250dd932887fb2d14d35c79014f404e949f186d85537645254e438) and the tested main build matched SHA-256 `9359034dd3250dd932887fb2d14d35c79014f404e949f186d85537645254e438`. The second mirror refused the HTML. No shell bundle has been verified.
 
-## Changes since alpha.1
+## Changes for alpha.3
+
+Choose **Series** to play several games against the same person and keep score. Give the series a name and pick the rounds and tie-break. Existing names, rounds and results carry over whenever the shell retains the saved library.
+
+Both Battle views use armoured horses, walking towers, split mitres, a wide crown and a cross to distinguish the back rank on small screens. Pawns wear round helmets. The revised icon and screenshot fit within the image budget for Discover and pinned cards.
+
+## Changes in alpha.2
 
 Alpha.2 adds a three-way board selector. Both Battle styles animate moves and captures on the board. Untimed computer practice plays the move before the computer responds, unless you skip it. Timed games continue immediately. A new capture can replace the previous scene. The result screen shows the ending, winner or draw, score and final position. Use **Review game** to replay the moves.
 
@@ -44,7 +50,7 @@ On 26 December 2026 a Redmi and an iPhone 16 updated from alpha.1 to the signed 
 
 The untimed game began in Classic with 1.e4 d5. Both players saw the captures 2.exd5 Qxd5 in Battle, then 3.Nc3 Qxd2+ 4.Bxd2 in Battle 3D. The players used different views for 4...Nc6 5.Qg4 Nb8 6.Qxc8#. Both saw Checkmate and 1–0. Ending the link returned both phones to the search screen. Find the completed game in **History**.
 
-Internet access remained available. This test did not measure frame rates in the shell, blitz latency, airplane mode or Cup recovery. Other compatible shells may offer different pairing and signing controls.
+Internet access remained available. This test did not measure frame rates in the shell, blitz latency, airplane mode or series recovery. Other compatible shells may offer different pairing and signing controls.
 
 Live Moves shows notation only. Reviewing past positions is available after the game. Rematch opens setup again. In browser tests, retrying chat after a lost receipt duplicated a delivered message. Check with your opponent before resending.
 
@@ -69,4 +75,4 @@ The guest is `apps/chessmesh/dist/index.html`. The [Studio PR](https://github.co
 
 The [Studio starter used by Shortwave](../nearby-group-chat/README.md) is the basis for the package, using the same locked SDK, Vite plugin and family kit. The manifest declares five optional domains. Studio CLI 0.17.1 supplies discovery topics at release. The [alpha policy](../../studio/releases/chessmesh.json) uses the stable chessmesh identifier. When checking the signed candidate, run `pnpm exec napplet-conformance apps/chessmesh/dist --manifest <signed-event.json>` against those exact bytes. The pinned checker reported 12 passes, one warning for Neighbor missing from its domain registry and one skipped lifecycle check.
 
-The mock shells adapt the [pinned Lean trace results](https://github.com/nostrocket/Nostr-Applet-Protocol-Formal-Verification/tree/635f317d8d10581d6e7e739ad9cfb8110fd3d876/lean/traces) for missing storage and successful publishing to synthetic peer addresses. They test guest behaviour, including duplicate deliveries and reconnection. They cannot prove the peer transport, signer, radio permissions or clock latency. Test the packaged file on two physical shells before relying on it for a flight. Repeated reviews, device backgrounding, time disagreement, more than one provisional round and interrupted Cup adjudication need device trials. No automatic key binding or transport-specific discovery is assumed.
+The mock shells adapt the [pinned Lean trace results](https://github.com/nostrocket/Nostr-Applet-Protocol-Formal-Verification/tree/635f317d8d10581d6e7e739ad9cfb8110fd3d876/lean/traces) for missing storage and successful publishing to synthetic peer addresses. They test guest behaviour, including duplicate deliveries and reconnection. They cannot prove the peer transport, signer, radio permissions or clock latency. Test the packaged file on two physical shells before relying on it for a flight. Repeated reviews, device backgrounding, time disagreement, more than one provisional round and interrupted series adjudication need device trials. No automatic key binding or transport-specific discovery is assumed.

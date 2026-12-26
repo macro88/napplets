@@ -192,14 +192,10 @@ export function create(root, flip = false) {
     dpr = ratio;
     canvas.width = W * dpr;
     canvas.height = H * dpr;
-    const phone = W <= 640 && W < H;
     L = Math.min(W * 0.906, H * 1.15);
-    B = Math.min(H * (phone ? 0.7 : 0.68), L * 1.04);
-    T = Math.max(
-      (H - B) * 0.625,
-      H - B - L * 0.1 - 6 - (phone ? Math.max(0, H - B - L * 0.11 - 110) * 0.35 : 0),
-    );
-    T = Math.min(T, H - B - L * 0.065);
+    // Leave space between ranks for the mitres and crowns, including on small phones.
+    B = Math.min(H * 0.775, L * 1.04);
+    T = Math.max(H - B - L * 0.073, Math.min((H - B) * 0.625, H - B - L * 0.065));
     D = L / 800;
     dispose(bg);
     bg = sheet(W, H, dpr, landscape);

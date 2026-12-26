@@ -828,7 +828,7 @@ function replayScreen(g: Game) {
         '</div>' +
         transcript(g, ply) +
         (ply < g.line.length && !g.void ? primary('prove', 'Prove It from here') : '') +
-        (g.cup ? btn('series:' + g.id, 'Flight Cup') : btn('rematch', 'Rematch · Swap colours')) +
+        (g.cup ? btn('series:' + g.id, 'Series') : btn('rematch', 'Rematch · Swap colours')) +
         (g.messages.length ? quiet('clear', 'Clear chat on this phone') : '') +
         (g.parent ? quiet('open:' + g.parent, 'Original game') : ''),
     )
@@ -952,7 +952,7 @@ function resultScreen(g: Game, state: ReturnType<typeof describe>) {
       '</div>' +
       '<div class="result-actions">' +
         primary('replay', 'Review game') +
-        (g.cup ? btn('series:' + g.id, 'Flight Cup') : btn('rematch', 'Rematch · Swap colours')) +
+        (g.cup ? btn('series:' + g.id, 'Series') : btn('rematch', 'Rematch · Swap colours')) +
         quiet('home', 'Back to home') +
       '</div>' +
     '</div>'
@@ -978,7 +978,7 @@ function contents(g: Game) {
     return (
       head('Pass and Play', 'close') +
       wrap(
-        '<h2>Finish on this phone?</h2><p>Continue from the last agreed position. Any shared Cup results need confirmation on both phones.</p>' +
+        '<h2>Finish on this phone?</h2><p>Continue from the last agreed position. Any shared series results need confirmation on both phones.</p>' +
           board(p, 'classic', false, g.line.at(-1)) +
           primary('continue', 'Switch to Pass and Play') +
           btn('close', 'Keep waiting'),
@@ -1115,7 +1115,7 @@ function screen() {
   if (page === 'near') return nearScreen();
   if (page === 'newcup')
     return (
-      head('Flight Cup') +
+      head('Series') +
       wrap(
         center(portrait('K', 96)) +
           '<h2>Who’s playing?</h2>' +
@@ -1458,7 +1458,7 @@ async function handle(action: string) {
         return;
       }
       beginSearch(g);
-      alertUser('Open this Cup on both phones to review together.');
+      alertUser('Open this series on both phones to review together.');
       return;
     case 'vote': {
       const x = review[roundIndex];
