@@ -21,7 +21,15 @@ export function injected(): Host {
   return (window as Window & { napplet?: Host }).napplet ?? {};
 }
 export const publicKey = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x);
-const topic = 'chessmesh-v1';
+const topic = 'chessmesh-v2';
+// Alpha.1 and alpha.2 paused after every unacknowledged move, so the two versions cannot share a game.
+const retired = 'chessmesh-v1';
+// One shell approval may cover short messages only. Longer ones travel in parts, sized for
+// the worst case where every character of a part needs a second one to escape it.
+const partSize = 1800;
+const encoder = new TextEncoder();
+/** ok: the other phone's shell has it. unsure: signed, but no receipt. no: it was not sent. */
+export type Delivery = 'ok' | 'unsure' | 'no';
 export type Message = { type: string; data: unknown; sender: string };
 type Packet = { id: string; from: string; to: string; type: string; data: unknown };
 // Peer addresses belong only to Outbox options. Room addresses are never eligible.
@@ -54,56 +62,71 @@ export async function routes(n: Neighbor, proximity = false, stale = () => false
   }
   return [...found.values()].sort((a, b) => Number(!!b.automatic) - Number(!!a.automatic));
 }
+/** Pick the route a player already means, without asking. Anything ambiguous stays a choice. */
+export function preferred(peers: Peer[], previous = '', ambiguous = false) {
+  const known = previous ? peers.findIndex((p) => p.address === previous) : -1;
+  if (known >= 0) return known;
+  // Players match codes in the shell before a phone appears on the live nearby channel.
+  const live = peers.filter((p) => p.automatic && p.link === 'proximity');
+  if (live.length === 1) return peers.indexOf(live[0]!);
+  return peers.length === 1 && !previous && !ambiguous ? 0 : -1;
+}
+type Events = {
+  changed(): void;
+  joined(): void;
+  lost(): void;
+  receive(m: Message): void;
+};
 export class Link {
   available: Peer[] = [];
   peer?: Peer;
   remote = '';
   name = '';
-  status = 'Looking for a player';
+  status = '';
+  /** Set when the search needs the player: the shell refused, or the link kept closing. */
+  failed = false;
+  /** The shell sent our greeting, so signing for this connection is settled. */
+  allowed = false;
   private nonce = uid();
   private partner = '';
   private stream?: Closable;
   private updates?: Closable;
-  private expiry?: number;
   private seen = new Set<string>();
+  private answered = new Set<string>();
+  private parts = new Map<string, string[]>();
   private generation = 0;
   private proximity = false;
   private refreshing = false;
   private dirty = false;
   private needsChoice = false;
   private stopped = false;
-  private lastHello = 0;
   private verified = false;
-  private greeting = false;
+  private since = 0;
+  private greeting: Promise<void> = Promise.resolve();
+  private retry?: number;
+  private attempts = 0;
   constructor(
     private api: Host,
     private user: string,
     private alias: string,
-    private changed: () => void,
-    private lost: () => void,
-    private receive: (m: Message) => void,
-    private expected = '',
+    private events: Events,
+    public expected = '',
     private previousAddress = '',
   ) {}
-  get lastAddress() {
-    return this.previousAddress;
-  }
   get connected() {
     return this.verified && !!this.stream && !this.stopped;
   }
-  get code() {
-    return [this.nonce, this.partner]
-      .sort()
-      .map((x) => String(parseInt(x.slice(0, 6), 16) % 1000).padStart(3, '0'))
-      .join(' ');
+  get lastAddress() {
+    return this.previousAddress;
   }
   async start() {
     const n = this.api.neighbor;
     if (!n?.peers || !this.api.outbox || !publicKey(this.user)) {
-      this.status = !publicKey(this.user)
-        ? 'Sign in on a compatible shell to play nearby.'
-        : 'Nearby play needs direct peer access in your shell.';
-      this.changed();
+      this.report(
+        !publicKey(this.user)
+          ? 'Sign in on a compatible shell to play nearby.'
+          : 'Nearby play needs direct peer access in your shell.',
+      );
       return;
     }
     try {
@@ -111,16 +134,9 @@ export class Link {
       this.proximity = info.features.includes('nearby');
       if (this.stopped) return;
       this.updates = n.onEvent(() => void this.refresh());
-      this.expiry = window.setTimeout(() => {
-        if (!this.connected) {
-          this.close();
-          this.status = 'Search expired. Try again.';
-          this.changed();
-        }
-      }, 120000);
       await this.refresh();
     } catch {
-      this.fail('Nearby access is unavailable. Check permission in your shell.');
+      this.report('Nearby access is unavailable. Check permission in your shell.');
     }
   }
   // A single connection can change every room at once. Fold a synchronous burst into
@@ -140,7 +156,7 @@ export class Link {
           const peers = await routes(this.api.neighbor!, this.proximity, stale);
           if (!stale()) this.updateRoutes(peers);
         } catch {
-          if (!stale()) this.fail('Could not read nearby connections. Try again.');
+          if (!stale()) this.recover('Could not read nearby connections.');
         }
       }
     } finally {
@@ -153,16 +169,15 @@ export class Link {
     if (this.peer) this.disconnect();
     // An unrelated last remaining route must never inherit the prior selection.
     if (peers.length > 1) this.needsChoice = true;
-    const index = this.previousAddress
-      ? peers.findIndex((p) => p.address === this.previousAddress)
-      : !this.needsChoice && peers.length === 1
-        ? 0
-        : -1;
+    // With a known opponent, signatures decide who may answer on a lone route.
+    const index = preferred(
+      peers,
+      this.expected && peers.length === 1 ? '' : this.previousAddress,
+      this.needsChoice && !this.expected,
+    );
     if (index >= 0) return this.select(index);
-    this.status = peers.length
-      ? 'Choose your verified connection'
-      : 'Connect both phones using your shell’s nearby controls. We’ll keep looking here.';
-    this.changed();
+    this.status = peers.length ? 'Choose the phone to play' : '';
+    this.events.changed();
   }
   choose(i: number) {
     if (!this.refreshing) this.select(i);
@@ -173,11 +188,13 @@ export class Link {
     if (!p?.address) return;
     const address = p.address,
       gen = ++this.generation;
+    window.clearTimeout(this.retry);
     this.previousAddress = address;
     this.peer = p;
-    this.status = 'Waiting for the other player to choose Play nearby.';
+    this.failed = false;
+    this.status = '';
     try {
-      const sub = this.api.outbox!.subscribe([{ kinds: [1], '#t': [topic], limit: 64 }], {
+      const sub = this.api.outbox!.subscribe([{ kinds: [1], '#t': [topic, retired], limit: 64 }], {
         relays: [address],
         limit: 64,
       });
@@ -186,13 +203,26 @@ export class Link {
         if (gen === this.generation) this.incoming(row.event);
       });
       sub.on('closed', () => {
-        if (gen === this.generation) this.fail('The direct connection closed. Try again.');
+        if (gen === this.generation) this.recover('The connection keeps closing.');
       });
-      this.changed();
-      void this.send('hello', this.alias);
+      this.events.changed();
+      this.greeting = this.introduce(gen);
     } catch {
-      this.fail('This connection cannot receive direct messages.');
+      this.report('This connection cannot receive direct messages.');
     }
+  }
+  // The first message carries the one approval. Later messages reuse it.
+  private async introduce(gen: number) {
+    const sent = await this.send('hello', this.alias);
+    if (gen !== this.generation) return;
+    this.allowed = sent !== 'no' || this.connected;
+    if (this.allowed) {
+      this.events.changed();
+      return;
+    }
+    this.failed = true;
+    this.status = 'The other phone can’t see you yet. Try again and allow signing for the session.';
+    this.events.changed();
   }
   private incoming(event: NostrEvent) {
     if (
@@ -200,103 +230,187 @@ export class Link {
       !publicKey(event.pubkey) ||
       !publicKey(event.id) ||
       event.pubkey === this.user ||
-      !event.tags.some((t) => t[0] === 't' && t[1] === topic) ||
+      (this.expected && event.pubkey !== this.expected) ||
       event.content.length > 16000
     )
       return;
-    if (this.expected && event.pubkey !== this.expected) return;
-    let m: Packet;
+    const tagged = (name: string) => event.tags.some((t) => t[0] === 't' && t[1] === name);
+    let m: Packet & { part?: [number, number] };
     try {
       m = JSON.parse(event.content);
     } catch {
       return;
     }
-    if (!m || !validId(m.id) || !validId(m.from) || this.seen.has(m.id) || typeof m.type !== 'string') return;
+    if (!m || !validId(m.id) || !validId(m.from) || typeof m.type !== 'string') return;
+    const fresh = Math.abs(Date.now() / 1000 - event.created_at) <= 120;
+    if (!tagged(topic)) {
+      if (tagged(retired) && m.type === 'hello' && fresh && !this.connected) {
+        this.status = 'The other phone has an older Chessmesh. Update it to play together.';
+        this.events.changed();
+      }
+      return;
+    }
     if (m.type === 'hello') {
-      if (
-        Math.abs(Date.now() / 1000 - event.created_at) > 120 ||
-        this.connected ||
-        Date.now() - this.lastHello < 250
-      )
-        return;
-      this.lastHello = Date.now();
-      void this.send('present', this.alias, m.from);
+      if (fresh) void this.greet(event, m);
       return;
     }
     if (m.to !== this.nonce) return;
     if (this.remote && (event.pubkey !== this.remote || this.partner !== m.from)) return;
-    this.seen.add(m.id);
+    const seen = m.id + (m.part ? ':' + m.part[0] : '');
+    if (this.seen.has(seen)) return;
+    this.seen.add(seen);
     if (this.seen.size > 2048) this.seen.delete(this.seen.values().next().value!);
     if (m.type === 'present' || m.type === 'confirm') {
       if (this.connected) return;
       this.partner = m.from;
       this.remote = event.pubkey;
       this.name = clean(m.data) || 'Opponent';
-      if (!this.greeting) {
-        this.greeting = true;
-        void this.send('confirm', this.alias, m.from);
-      }
+      // They already know us if we answered their hello.
+      if (!this.answered.has(m.from)) void this.send('confirm', this.alias);
+      this.answered.add(m.from);
+      this.since = event.created_at;
       this.verified = true;
-      this.status = 'Ready to play';
-      this.changed();
-    } else if (this.connected && event.pubkey === this.remote) {
+      this.attempts = 0;
+      this.failed = false;
+      this.status = '';
+      this.events.joined();
+    } else if (this.connected) {
       if (m.type === 'bye') {
-        this.fail('The other player left.');
+        this.disconnect();
+        void this.refresh();
         return;
       }
-      this.receive({ type: m.type, data: m.data, sender: event.pubkey });
+      const data = m.part ? this.assemble(m as Packet & { part: [number, number] }) : m.data;
+      if (data !== undefined) this.events.receive({ type: m.type, data, sender: event.pubkey });
     }
   }
-  async send(type: string, data: unknown, to = this.partner) {
-    const address = this.peer?.address,
-      gen = this.generation;
-    if (!address || !this.stream || this.stopped || (!to && type !== 'hello')) return false;
-    const content = JSON.stringify({ id: uid(), from: this.nonce, to, type, data });
-    if (content.length > 16000 || /neighborhood:/i.test(content)) return false;
+  private async greet({ pubkey, created_at }: NostrEvent, m: Packet) {
+    if (this.answered.has(m.from) || m.from === this.partner) return;
+    // The shell can replay an earlier greeting at any time. Only a newer one means they reopened.
+    if (this.connected && (pubkey !== this.remote || created_at <= this.since)) return;
+    this.answered.add(m.from);
+    if (this.connected) {
+      this.verified = false;
+      this.partner = this.remote = '';
+      this.events.lost();
+    }
+    const gen = this.generation;
+    // Answering while our own greeting awaits approval would queue a second request.
+    await this.greeting;
+    if (gen === this.generation && !this.failed) void this.send('present', this.alias, m.from);
+  }
+  private assemble(m: Packet & { part: [number, number] }): unknown {
+    const [index, total] = m.part;
+    if (
+      typeof m.data !== 'string' ||
+      !Number.isInteger(total) ||
+      !Number.isInteger(index) ||
+      total < 2 ||
+      total > 16 ||
+      index < 0 ||
+      index >= total
+    )
+      return;
+    const parts = this.parts.get(m.id) ?? Array<string>(total).fill('');
+    if (parts.length !== total) return;
+    parts[index] = m.data;
+    this.parts.set(m.id, parts);
+    if (this.parts.size > 8) this.parts.delete(this.parts.keys().next().value!);
+    if (parts.some((x) => !x)) return;
+    this.parts.delete(m.id);
     try {
-      if ((await this.api.identity!.getPublicKey()) !== this.user || gen !== this.generation) return false;
+      return JSON.parse(parts.join(''));
+    } catch {
+      return;
+    }
+  }
+  async send(type: string, data: unknown, to = this.partner): Promise<Delivery> {
+    if (!this.peer?.address || !this.stream || this.stopped || (!to && type !== 'hello')) return 'no';
+    const packet = { id: uid(), from: this.nonce, to, type, data };
+    const whole = JSON.stringify(packet);
+    if (/neighborhood:/i.test(whole)) return 'no';
+    if (encoder.encode(whole).length <= 4096) return this.publish(whole);
+    // Escape first so a part can never split a character or exceed the byte limit when encoded.
+    const text = JSON.stringify(data).replace(
+      /[^\x20-\x7e]/g,
+      (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+    );
+    const total = Math.ceil(text.length / partSize);
+    if (total > 16) return 'no';
+    for (let i = 0; i < total; i++) {
+      const part = { ...packet, part: [i, total], data: text.slice(i * partSize, (i + 1) * partSize) };
+      const sent = await this.publish(JSON.stringify(part));
+      if (sent !== 'ok') return sent;
+    }
+    return 'ok';
+  }
+  private async publish(content: string, last = false): Promise<Delivery> {
+    const address = this.peer!.address!,
+      gen = this.generation;
+    const live = () => last || gen === this.generation;
+    try {
+      if ((await this.api.identity!.getPublicKey()) !== this.user || !live()) return 'no';
       const reply = await this.api.outbox!.publish(
         { kind: 1, tags: [['t', topic]], content, created_at: Math.floor(Date.now() / 1000) },
         { relays: [address], toOutbox: false },
       );
-      if (gen !== this.generation) return false;
-      if (reply.ok && reply.relays?.[address] === true && (!reply.event || reply.event.pubkey === this.user))
-        return true;
+      if (!live() || (reply.event && reply.event.pubkey !== this.user)) return 'no';
+      if (reply.ok && reply.relays?.[address] === true) return 'ok';
+      // A signed event without a receipt may have arrived. A refusal never has an ID.
+      return reply.eventId || reply.event ? 'unsure' : 'no';
     } catch {
-      /* A rejected signature or lost receipt never confirms delivery. */
+      return 'no';
     }
-    if (gen === this.generation) {
-      this.status = 'Send unconfirmed. Check the connection or approval request.';
-      this.changed();
-    }
-    return false;
   }
   private disconnect() {
-    const active = this.connected;
+    const active = this.verified;
     this.generation++;
     this.stream?.close();
     this.stream = undefined;
     this.peer = undefined;
     this.verified = false;
-    this.greeting = false;
+    this.allowed = false;
+    this.since = 0;
     this.nonce = uid();
     this.partner = '';
     this.remote = '';
     this.name = '';
-    this.lastHello = 0;
-    if (active && !this.stopped) this.lost();
+    this.answered.clear();
+    this.parts.clear();
+    if (active && !this.stopped) this.events.lost();
   }
-  private fail(reason: string) {
+  // Keep looking for the same phone, more slowly each time. Then ask.
+  private recover(reason: string) {
     if (this.stopped) return;
     this.disconnect();
     this.available = [];
+    window.clearTimeout(this.retry);
+    if (this.attempts < 5) {
+      this.retry = window.setTimeout(() => void this.refresh(), 500 * 2 ** this.attempts++);
+      this.events.changed();
+    } else this.report(reason + ' Try again.');
+  }
+  private report(reason: string) {
+    if (this.stopped) return;
+    this.disconnect();
+    this.available = [];
+    this.failed = true;
     this.status = reason;
-    this.changed();
+    this.events.changed();
+  }
+  /** Tell the other player before closing so their game waits instead of timing out. */
+  leave() {
+    if (this.connected && this.peer?.address)
+      void this.publish(
+        JSON.stringify({ id: uid(), from: this.nonce, to: this.partner, type: 'bye', data: null }),
+        true,
+      );
+    this.close();
   }
   close() {
     this.stopped = true;
     this.disconnect();
     this.updates?.close();
-    window.clearTimeout(this.expiry);
+    window.clearTimeout(this.retry);
   }
 }

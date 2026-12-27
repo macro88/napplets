@@ -745,3 +745,41 @@ button.quiet {
     align-self: start;
   }
 }
+
+.bulletin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px var(--pad);
+  background: var(--surface);
+}
+.bulletin p {
+  flex: 1 1 11rem;
+  margin: 0;
+  font-size: 0.94rem;
+}
+.bulletin button {
+  width: auto;
+}
+.step {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.step p {
+  margin: 0;
+}
+.step > span {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  text-align: center;
+  line-height: 1.3rem;
+}
+.step.done > span {
+  border-color: var(--accent);
+  color: var(--accent);
+}

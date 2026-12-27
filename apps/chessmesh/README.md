@@ -16,6 +16,8 @@ ExoSquare published **0.1.0-alpha.2** on 26 December 2026. The two release relay
 
 ## Changes for alpha.3
 
+Two-phone games now start and continue with far fewer steps. Chessmesh uses the phone you just connected without a second code. The shell asks to sign once per connection and play continues without acknowledgements. A dropped link stops the clocks and the game resumes by itself. There is no Ready button. Rematch swaps colours in one tap. Both phones need alpha.3, because earlier alphas wait for acknowledgements.
+
 Choose **Series** to play several games against the same person and keep score. Give the series a name and pick the rounds and tie-break. Existing names, rounds and results carry over whenever the shell retains the saved library.
 
 Both Battle views use armoured horses, walking towers, split mitres, a wide crown and a cross to distinguish the back rank on small screens. Pawns wear round helmets. The revised icon and screenshot fit within the image budget for Discover and pinned cards.
@@ -32,11 +34,11 @@ Choose **Pass and Play**, then **Start game**. Tap a piece and a destination. Us
 
 Computer practice runs locally. Easy chooses randomly, Medium evaluates one move and Hard searches deeper within a time budget. These levels have no Elo calibration.
 
-For two phones, open **Play nearby** on both while the shells are connected. Otherwise establish the link in the shell. A guest cannot start Bluetooth discovery. If multiple paths exist, choose the verified connection first. Compare the displayed game code and opponent on both phones before challenging or accepting. Cancel on a mismatch. The code helps identify the session and does not replace the shell's trusted first pairing. Keep both apps open. If the link drops, check the shared position and clocks before both choosing Ready.
+For two phones, connect them in the shell and open **Play nearby** on both, in either order. When the shell asks to sign, allow it for the session. Challenge or accept, then play. If the link drops, the clocks stop and the game waits on its board. It carries on once the phones reconnect. An untimed game accepts your move meanwhile. **Finish on this phone** continues in Pass and Play.
 
 ## Host capabilities
 
-No hard launch requirement. The optional Identity, Neighbor and Outbox domains are jointly required for nearby play. Each peer needs an explicit direct read/write route. The game uses shell-signed kind 1 events carrying Chessmesh game data tagged `chessmesh-v1`. The routing address stays outside the event. No public, room, inbox or relay fallback. The shell may review every invitation, acknowledgement and move. Use untimed play on such shells. Allow time for approval on both phones. A reply that takes more than eight seconds can pause even an untimed game.
+No hard launch requirement. The optional Identity, Neighbor and Outbox domains are jointly required for nearby play. Each peer needs an explicit direct read/write route. The game uses shell-signed kind 1 events carrying Chessmesh game data tagged `chessmesh-v1`. The routing address stays outside the event. No public, room, inbox or relay fallback. Each move is one message of at most 4,096 bytes, so a shell can cover a game with one session approval. A shell without session approval asks for every move. The [shell requests](host-handoff.md) list what would remove the remaining interruptions.
 
 Game content and optional chat travel without end-to-end encryption. Both players must enable direct chat. A recipient or shell can retain a copy. Clearing the local transcript leaves moves intact. Storage enables durable history, settings and Cups via two alternating account-scoped snapshots. Without Storage, progress lasts only in memory. Leave space for both snapshots. On failure, keep the game open and retry. Theme is optional and defaults to the device appearance.
 

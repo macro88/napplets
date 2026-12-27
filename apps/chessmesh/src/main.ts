@@ -54,6 +54,7 @@ import {
   type Setup,
 } from './views.ts';
 import { Link, injected, type Message } from './nearby.ts';
+import { merge, record, type Shared } from './sync.ts';
 import { mountView } from './mount.ts';
 import { Saves } from './saves.ts';
 const app = document.querySelector<HTMLElement>('#app')!;
@@ -77,11 +78,14 @@ let chosen = '',
 let incoming: Terms | undefined,
   offer: Terms | undefined,
   offerSide: Side = 0,
-  waiting = false,
-  trying = false;
-let localReady = false,
-  remoteReady = false,
-  synced = false,
+  waiting = false;
+// Two phones play as one game. Each side moves at once and the shared record settles the rest.
+let held = false, // A player chose Pause. Only a tap on Resume clears it.
+  hidden = false, // We paused a timed game because this phone looked away.
+  settled = false, // Both phones agreed on the position since they last connected.
+  split = false, // The records cannot both be right.
+  sending = '', // '' | 'now' | 'slow' | 'failed' for our latest move or result.
+  alias = '',
   ask = '',
   sentAsk = '',
   chat = false,
@@ -109,6 +113,7 @@ const battle = new BattleView(
   },
 );
 const online = (g: Game) => g.mode === 'nearby';
+const opponent = (g: Game) => g.names[other(g.me)];
 const still = (g: Game) => game === g && page === 'game' && !g.result;
 function save(erase = false) {
   db?.save(lib, erase);
@@ -117,16 +122,17 @@ function alertUser(s: string) {
   notice = s;
   render();
 }
-function closeLink() {
-  link?.close();
+function closeLink(leaving = false) {
+  if (leaving) link?.leave();
+  else link?.close();
   link = undefined;
   offer = incoming = undefined;
   waiting = false;
-  trying = false;
-  synced = false;
+  settled = false;
+  sending = '';
   chat = peerChat = false;
   draft = '';
-  ask = sentAsk = '';
+  ask = '';
 }
 async function load(key: string) {
   const gen = ++generation;
@@ -154,6 +160,15 @@ async function load(key: string) {
   const saved = await db.load();
   if (gen !== generation) return;
   lib = saved;
+  // Earlier alphas parked our own move until it was acknowledged. Play it and let the phones compare.
+  for (const g of lib.games) if (g.pending) play(g, g.pending.move, g.pending.left);
+  alias = '';
+  void host.identity
+    ?.getProfile?.()
+    .then((p) => {
+      if (gen === generation) alias = clean(p?.displayName || p?.name);
+    })
+    .catch(() => {});
   go('home');
 }
 function go(to: string) {
@@ -171,8 +186,8 @@ function leave(to = 'home') {
   replacements.length = 0;
   retrySetup = undefined;
   proposal = choice = '';
-  if (game && still(game) && !paused) pause(true);
-  closeLink();
+  if (game && still(game) && !paused) pause();
+  closeLink(true);
   config = undefined;
   game = undefined;
   go(to);
@@ -181,7 +196,6 @@ function activeSide(g: Game): Side {
   return ((g.prefix.length + g.line.length) % 2) as Side;
 }
 function left(g: Game, c: Side) {
-  if (g.pending && activeSide(g) === c) return g.pending.left;
   return Math.max(
     0,
     g.times[c] -
@@ -190,45 +204,55 @@ function left(g: Game, c: Side) {
         : 0),
   );
 }
-function pause(tell = false) {
+function freeze(g: Game) {
+  if (!paused) g.times[activeSide(g)] = left(g, activeSide(g));
+  paused = true;
+}
+function pause() {
   const g = game;
   if (!g || g.result) return;
-  if (!paused && !g.pending) {
-    const t = activeSide(g);
-    g.times[t] = left(g, t);
-  }
-  paused = true;
-  localReady = remoteReady = false;
+  freeze(g);
   job++;
   animation = undefined;
   panel = chosen = '';
   promotion = [];
   save();
-  if (tell && online(g)) {
-    synced = false;
-    void sendState(g, 'pause');
-  }
   render();
 }
 function resume() {
-  if (!game || game.result || game.pending) return;
-  if (online(game) && !(localReady && remoteReady && synced)) return;
+  const g = game;
+  if (!g || g.result || !paused) return;
+  // An untimed game never stops. A timed one runs only while both phones agree on it.
+  if (split) return;
+  if (online(g) && g.time.ms[0] && (held || !settled || !link?.connected)) return;
   paused = false;
-  localReady = remoteReady = false;
   started = performance.now();
   notice = panel = '';
   render();
   think();
 }
+function hold(value: boolean) {
+  const g = game;
+  if (!g || !online(g) || !link?.connected || g.result) return;
+  held = value;
+  if (held) {
+    pause();
+    void share(g);
+  } else {
+    settled = false; // Restart the clocks when the other phone answers.
+    void share(g);
+    render();
+  }
+}
 function show(g: Game, fresh = false) {
   game = g;
-  paused = !fresh || !!g.result;
+  paused = !!g.result || (!fresh && (!online(g) || !!g.time.ms[0]));
   started = performance.now();
   ply = g.line.length;
   flip = g.mode === 'local' ? g.rotate && activeSide(g) === 1 : !!g.me;
-  chat = peerChat = localReady = remoteReady = false;
-  draft = ask = sentAsk = '';
-  synced = fresh;
+  chat = peerChat = held = hidden = split = false;
+  draft = ask = sentAsk = sending = '';
+  settled = fresh;
   waiting = false;
   offer = incoming = undefined;
   config = undefined;
@@ -271,14 +295,15 @@ function think() {
 }
 function finish(result: Result, notify = true) {
   const g = game!;
-  if (g.result || g.pending) return;
+  if (g.result) return;
   g.result = result;
   paused = true;
   job++;
   animation = undefined;
   panel = '';
   save();
-  if (online(g) && notify) void post('end', { ...stamp(g), result });
+  held = false;
+  if (online(g) && notify) void share(g);
   render();
 }
 function commit(g: Game, m: string, ms: number) {
@@ -286,7 +311,7 @@ function commit(g: Game, m: string, ms: number) {
   if (!play(g, m, ms)) return false;
   // The legal position is already committed. New moves always replace old playback.
   animation = lib.style === 'classic' ? undefined : sceneFor(p, m, g, lib.speed, flip);
-  chosen = panel = file = notice = '';
+  chosen = panel = file = notice = ask = sentAsk = '';
   promotion = [];
   started = performance.now();
   if (g.mode === 'local' && g.rotate) flip = !!other(p.turn);
@@ -299,9 +324,37 @@ function commit(g: Game, m: string, ms: number) {
 function stamp(g: Game) {
   return { id: g.id, line: g.line.join(' ') };
 }
+/** Send this phone's record. The other phone adopts what it is missing and answers with its own. */
+async function share(g: Game, reply = false) {
+  return deliver(g, 'sync', { ...record(g), hold: held, reply });
+}
+// Play never waits for delivery. Only a move that stays undelivered is worth mentioning.
+async function deliver(g: Game, type: string, data: unknown) {
+  const l = link,
+    line = stamp(g).line;
+  if (!l?.connected) return false;
+  const current = () => link === l && game === g && stamp(g).line === line;
+  sending = 'now';
+  const slow = setTimeout(() => {
+    if (current() && sending === 'now') {
+      sending = 'slow';
+      render();
+    }
+  }, 4000);
+  let sent = await l.send(type, data);
+  // A signed event without a receipt is safe to repeat. A refused one would ask the player again.
+  for (let i = 0; sent === 'unsure' && i < 2 && current(); i++) sent = await l.send(type, data);
+  clearTimeout(slow);
+  if (current()) {
+    const shown = sending !== 'now' && sending !== '';
+    sending = sent === 'ok' ? '' : 'failed';
+    if (shown || sending) render();
+  }
+  return sent === 'ok' && link === l;
+}
 function move(m: string) {
   const g = game!;
-  if (!still(g) || paused || g.pending) return;
+  if (!still(g) || paused) return;
   const t = activeSide(g),
     ms = left(g, t);
   if (g.time.ms[t] && !ms) {
@@ -313,30 +366,16 @@ function move(m: string) {
     return;
   }
   if (t !== g.me) return;
-  g.pending = { move: m, left: ms };
-  chosen = '';
-  promotion = [];
-  panel = '';
-  save();
-  render();
-  void post('move', { ...stamp(g), ...g.pending });
-  setTimeout(() => {
-    if (still(g) && g.pending?.move === m && !paused) {
-      pause(true);
-      alertUser('Move not confirmed. Check the connection or approval request.');
-    }
-  }, 8000);
+  const before = stamp(g);
+  if (commit(g, m, ms)) void deliver(g, 'move', { ...before, move: m, left: ms });
 }
 function expire(g: Game) {
+  // Each phone calls time on its own player. The last move may still be on its way.
   if (!online(g) || activeSide(g) === g.me) finish(timeout(history(g).p));
-  else {
-    pause(true);
-    alertUser('Check the remaining time together.');
-  }
 }
 function pick(coord: string) {
   const g = game!;
-  if (!still(g) || paused || g.pending || promotion.length) return;
+  if (!still(g) || paused || promotion.length) return;
   const p = history(g).p;
   if (g.mode !== 'local' && g.me !== p.turn) return;
   if (animation) endScene();
@@ -354,56 +393,21 @@ function pick(coord: string) {
   file = '';
   render();
 }
+const myName = () => (lib.names[0] !== 'You' ? lib.names[0] : alias || 'Player ' + user.slice(0, 4));
 function beginSearch(resume?: Game, previousAddress = resume ? link?.lastAddress : undefined) {
   closeLink();
-
   if (!resume) {
     game = undefined;
     go('near');
   }
+  const mine = (f: () => void) => () => {
+    if (link === l) f();
+  };
   const l: Link = new Link(
     host,
     user,
-    resume ? resume.names[resume.me] : lib.names[0] === 'You' ? 'Player ' + user.slice(0, 4) : lib.names[0],
-    () => {
-      if (link !== l) return;
-      if (l.connected && resume && !trying) {
-        trying = true;
-        if (retrySetup) {
-          config = retrySetup;
-          retrySetup = undefined;
-          go('setup');
-        } else if (resume.provisional || (resume.cup && page === 'series')) {
-          void shareCup(resume);
-        } else void sendState(resume, 'sync');
-      } else if (l.connected && page === 'near' && !config) {
-        config = setup('nearby', lib);
-        config.cup = cupIntent;
-        config.names[0] = lib.names[0] === 'You' ? 'Player ' + user.slice(0, 4) : lib.names[0];
-        config.names[1] = l.name === config.names[0] ? 'Opponent' : l.name;
-        go('setup');
-      }
-      render();
-    },
-    () => {
-      if (link !== l) return;
-      trying = synced = chat = peerChat = false;
-      offer = incoming = undefined;
-      waiting = false;
-      draft = '';
-      if (game && still(game)) {
-        pause();
-        notice = 'Connection lost. Reconnecting…';
-        const current = game;
-        setTimeout(() => {
-          if (link === l && game === current) beginSearch(current, l.lastAddress);
-        }, 0);
-      } else {
-        config = undefined;
-        go('near');
-      }
-    },
-    receive,
+    resume ? resume.names[resume.me] : myName(),
+    { changed: mine(render), joined: mine(joined), lost: mine(lost), receive },
     resume?.peer,
     previousAddress,
   );
@@ -411,22 +415,57 @@ function beginSearch(resume?: Game, previousAddress = resume ? link?.lastAddress
   void l.start();
   render();
 }
+function joined() {
+  const l = link!,
+    g = game;
+  if (retrySetup) {
+    config = retrySetup;
+    retrySetup = undefined;
+    if (config.fixed) challenge(config.fixed, config.me);
+    else go('setup');
+  } else if (g && (g.provisional || (g.cup && page === 'series'))) void shareCup(g);
+  else if (g && online(g) && g.peer === l.remote) void share(g);
+  else if (page === 'near') {
+    config = setup('nearby', lib);
+    config.cup = cupIntent;
+    config.names[0] = myName();
+    config.names[1] = l.name === config.names[0] ? 'Opponent' : l.name;
+    config.resume = unfinished(l.remote)?.id;
+    go('setup');
+  }
+  render();
+}
+const unfinished = (peer: string) => lib.games.find((g) => online(g) && !g.result && g.peer === peer);
+// The link looks for the same phone by itself. A game waits on its board, not on a search screen.
+function lost() {
+  settled = held = hidden = chat = peerChat = false;
+  offer = incoming = undefined;
+  waiting = false;
+  draft = ask = '';
+  const g = game;
+  if (g && online(g)) {
+    link!.expected = g.peer ?? '';
+    if (still(g) && g.time.ms[0]) pause();
+    else if (page === 'incoming' || page === 'await') go('game');
+    if (g.result && sending !== 'failed' && sending !== 'slow') closeLink();
+  } else if (page === 'review') {
+    review = [];
+    go('series');
+  } else if (page !== 'series') {
+    config = undefined;
+    go('near');
+  }
+  render();
+}
 async function post(type: string, value: unknown) {
   const l = link;
   if (!l || !l.connected) return false;
-  const ok = await l.send(type, value);
-  if (!ok && link === l) {
-    if (game && still(game) && type !== 'chat') {
-      pause();
-      if (type === 'move') void sendState(game, 'pause');
-    }
+  const ok = (await l.send(type, value)) === 'ok';
+  if (!ok && link === l && l.connected) {
     waiting = false;
-    alertUser('Delivery unconfirmed. Check the connection and any approval request.');
+    alertUser('That didn’t reach ' + l.name + '. Try again.');
   }
   return ok && link === l;
-}
-async function sendState(g: Game, type: string) {
-  return post(type, { ...stamp(g), times: g.times, pending: g.pending ?? null, untimed: !g.time.ms[0] });
 }
 function challenge(t: Terms, me: Side) {
   if (!link?.connected) {
@@ -439,6 +478,8 @@ function challenge(t: Terms, me: Side) {
   void post('challenge', { terms: t, side: me });
   render();
 }
+const agreed = ({ names, time, prefix, cup, round }: Terms) =>
+  JSON.stringify([names, time, prefix, cup?.id, round]);
 function canStart(t: Terms) {
   if (!validTerms(t) || lib.games.some((x) => x.id === t.id)) return false;
   if (t.cup) {
@@ -472,11 +513,14 @@ function receive({ type, data, sender }: Message) {
     const t = d.terms as Terms;
     if ((game && !game.result && page !== 'await') || !canStart(t) || (d.side !== 0 && d.side !== 1)) return;
     if (incoming || (offer && offer.id < t.id)) return;
+    // Both players tapped Rematch. Neither should have to accept what they just asked for.
+    const mutual = !!offer && agreed(offer) === agreed(t);
     offer = undefined;
     incoming = t;
     offerSide = other(d.side);
     waiting = false;
     go('incoming');
+    if (mutual) void accept();
     return;
   }
   if (type === 'decline' && (offer?.id === d.id || incoming?.id === d.id)) {
@@ -490,6 +534,11 @@ function receive({ type, data, sender }: Message) {
     insert(create(offer, 'nearby', offerSide, 1, false, sender));
     return;
   }
+  if (type === 'sync' && game?.id !== d.id && (page === 'near' || page === 'setup')) {
+    // They reopened a game this phone still has. Follow them to it.
+    const saved = lib.games.find((x) => x.id === d.id && online(x) && x.peer === sender);
+    if (saved) show(saved);
+  }
   const g = game;
   if (!g || g.peer !== sender) return;
   if (type === 'series') {
@@ -501,51 +550,18 @@ function receive({ type, data, sender }: Message) {
     return;
   }
   if (d.id !== g.id || !online(g)) return;
-  if (type === 'sync' || type === 'pause' || type === 'state') {
-    if (
-      !Array.isArray(d.times) ||
-      d.times.length !== 2 ||
-      !d.times.every((x) => Number.isSafeInteger(x) && x >= 0) ||
-      typeof d.line !== 'string'
-    )
-      return;
-    if (!paused) pause();
-    const matching = d.line === stamp(g).line;
-    if (!matching && g.pending && d.line === [...g.line, g.pending.move].join(' '))
-      commit(g, g.pending.move, g.pending.left);
-    if (d.line !== stamp(g).line) {
-      synced = false;
-      if (type !== 'state') void sendState(g, 'state');
-      alertUser('Move histories differ. Check the last confirmed move.');
-      return;
-    }
-    if (g.pending && !d.pending && type === 'state') {
-      delete g.pending;
-      void sendState(g, 'sync');
-    }
-    // On interruption, discard disputed elapsed time and show the same pair before Ready.
-    g.times = g.times.map((x, i) =>
-      Math.min(g.time.ms[i]! + g.line.length * g.time.inc[i]!, Math.max(x, Number((d.times as number[])[i]))),
-    ) as Pair<number>;
-    synced = !g.pending && !d.pending && d.untimed === !g.time.ms[0];
-    if (type !== 'state') void sendState(g, 'state');
-    save();
-    render();
+  if (type === 'sync') {
+    void synchronise(g, d as Shared);
     return;
   }
   if (type === 'move') {
     if (typeof d.move !== 'string' || typeof d.left !== 'number' || g.result) return;
-    if (g.line.at(-1) === d.move && g.line.slice(0, -1).join(' ') === d.line) {
-      void post('ack', stamp(g));
-      return;
-    }
-    if (paused || g.pending || activeSide(g) === g.me || stamp(g).line !== d.line) return;
-    if (commit(g, d.move, d.left)) void post('ack', stamp(g));
-    return;
-  }
-  if (type === 'ack' && g.pending && [...g.line, g.pending.move].join(' ') === d.line) {
-    commit(g, g.pending.move, g.pending.left);
-    if (paused) void sendState(g, 'sync');
+    if (stamp(g).line === d.line && activeSide(g) !== g.me) {
+      // A move sent just before a pause still counts.
+      const stopped = paused;
+      if (commit(g, d.move, Math.min(d.left, g.times[activeSide(g)]))) sending = '';
+      paused = stopped || paused;
+    } else if (!(stamp(g).line + ' ').startsWith((d.line + ' ' + d.move + ' ').trimStart())) void share(g);
     return;
   }
   if (type === 'chatOn') {
@@ -581,11 +597,6 @@ function receive({ type, data, sender }: Message) {
     return;
   }
   if (stamp(g).line !== d.line || g.result) return;
-  if (type === 'ready' && paused && synced) {
-    remoteReady = true;
-    if (localReady) resume();
-    else render();
-  }
   if (type === 'ask' && (d.what === 'Untimed' || d.what === 'Draw')) {
     ask = d.what;
     render();
@@ -598,23 +609,39 @@ function receive({ type, data, sender }: Message) {
     sentAsk = '';
     alertUser('Offer declined.');
   }
-  if (type === 'end') {
-    const r = d.result as Result;
-    if (!r) return;
-    if (r.reason === 'Resignation' && r.winner === g.me) finish(r, false);
-    if (r.reason === 'Time expired' && activeSide(g) !== g.me && g.time.ms[0])
-      finish(timeout(history(g).p), false);
-    const draw = describe(g).draw;
-    if (draw && r.reason === draw) finish({ winner: null, reason: draw }, false);
+}
+async function synchronise(g: Game, d: Shared) {
+  const before = g.line.length;
+  if (!g.result && g.time.ms[0]) freeze(g);
+  if (!d.reply && !g.result) held = d.hold === true;
+  const merged = merge(g, d, sentAsk);
+  if (!merged) return;
+  split = merged === 'split';
+  if (g.line.length > before) {
+    chosen = '';
+    promotion = [];
   }
+  if (g.result) {
+    paused = true;
+    held = false;
+    panel = '';
+  }
+  if (g.line.length > before || g.result) sending = '';
+  save();
+  render();
+  if (split) paused = true;
+  if (!d.reply && !(await share(g, true))) return;
+  if (game !== g || !link?.connected || split) return;
+  settled = true;
+  resume();
+  render();
 }
 function resolveAsk(value: string) {
   if (value === 'Draw') finish({ reason: 'Draw agreed', winner: null }, false);
   else {
     game!.time = control('Untimed');
     game!.times = [0, 0];
-    pause();
-    synced = true;
+    held = paused = false;
     render();
   }
 }
@@ -664,7 +691,9 @@ function readCup(g: Game, d: Record<string, unknown>) {
     if (!review.length && rounds(g, lib.games).some((x) => x.provisional && x.result)) void shareCup(g);
     return;
   }
-  if (!Array.isArray(d.items) || !d.items.length || d.items.length > 32 || !paused || review.length) return;
+  if (!Array.isArray(d.items) || !d.items.length || d.items.length > 32 || review.length) return;
+  // Results may finish the round on this board, but never interrupt a different one.
+  if (still(g) && !d.items.some((x) => x?.id === g.id)) return;
   const candidates: Game[] = [];
   try {
     for (const item of d.items) {
@@ -883,7 +912,6 @@ function player(g: Game, c: Side) {
   );
 }
 function pausedView(g: Game) {
-  const peer = online(g);
   return (
     head('Game paused', 'home') +
     wrap(
@@ -892,38 +920,48 @@ function pausedView(g: Game) {
         player(g, 1) +
         '</div>' +
         board(history(g).p, lib.style, flip, g.line.at(-1)) +
-        '<h2>' +
-        (g.pending ? 'Move not confirmed' : 'Both clocks are paused') +
-        '</h2>' +
-        (peer
-          ? '<p>' +
-            esc(
-              link?.connected
-                ? synced
-                  ? remoteReady
-                    ? 'Your opponent is ready.'
-                    : 'Both players must be ready.'
-                  : 'Check the last confirmed position together.'
-                : link?.status || 'Reconnect to continue.',
-            ) +
-            '</p>' +
-            connectionChoices() +
-            (synced && !g.pending
-              ? primary('ready', localReady ? 'Waiting for opponent' : 'Ready')
-              : primary('reconnect', 'Check move status')) +
-            (g.time.ms[0] ? btn('untimed', 'Offer untimed play') : '') +
-            btn('switch', 'Continue on this phone')
-          : primary('resume', 'Resume game')) +
+        '<h2>Both clocks are paused</h2>' +
+        primary('resume', 'Resume game') +
         quiet('home', 'Leave game'),
     )
   );
+}
+// One line above the board says what the game is waiting for. Silence means play on.
+function bulletin(g: Game) {
+  const name = esc(opponent(g));
+  const say = (text: string, actions = '') =>
+    '<div class="bulletin"><p role="status">' + text + '</p>' + actions + '</div>';
+  const alone = quiet('switch', 'Finish on this phone');
+  if (split) return say('The two phones have different moves.', alone);
+  if (!link?.connected) {
+    const choices = connectionChoices();
+    const waitingFor = link?.peer
+      ? 'Waiting for ' + name + ' to open Chessmesh.'
+      : g.time.ms[0]
+        ? 'Looking for ' + name + '. The clocks are stopped.'
+        : 'Looking for ' + name + '. The game continues when the phones reconnect.';
+    return (
+      say(link?.status ? esc(link.status) : waitingFor, (link?.failed ? btn('reconnect', 'Try again') : '') + alone) +
+      choices
+    );
+  }
+  if (ask)
+    return say(
+      ask === 'Draw' ? name + ' offers a draw.' : name + ' suggests playing without clocks.',
+      btn('agree', 'Accept') + btn('refuse', 'Decline'),
+    );
+  if (sending === 'failed') return say('Your last move hasn’t reached ' + name + '.', btn('reconnect', 'Send again'));
+  if (sending === 'slow') return say('Sending to ' + name + '…');
+  if (held) return say('Game paused.', primary('release', 'Resume'));
+  if (paused) return say('Reconnected. Starting the clocks…');
+  return '';
 }
 function toolbar(g: Game) {
   return (
     '<div class="tools">' +
     (online(g) ? btn('chat', icon('chat') + 'Chat', 'tool') : '') +
     btn('moves', icon('list') + 'Moves', 'tool') +
-    btn('pause', icon('pause') + 'Pause', 'tool') +
+    (online(g) && !g.time.ms[0] ? '' : btn('pause', icon('pause') + 'Pause', 'tool')) +
     btn('options', icon('dial') + 'Options', 'tool') +
     '</div>'
   );
@@ -963,17 +1001,6 @@ function contents(g: Game) {
     p = state.p,
     top: Side = flip ? 0 : 1;
   if (g.result) return resultScreen(g, state);
-  if (ask)
-    return (
-      head('Offer') +
-      wrap(
-        '<h2>' +
-          (ask === 'Draw' ? 'Agree to a draw?' : 'Switch to untimed play?') +
-          '</h2>' +
-          primary('agree', 'Accept') +
-          btn('refuse', 'Decline'),
-      )
-    );
   if (panel === 'switch')
     return (
       head('Pass and Play', 'close') +
@@ -984,7 +1011,7 @@ function contents(g: Game) {
           btn('close', 'Keep waiting'),
       )
     );
-  if (paused && !g.result) return pausedView(g);
+  if (paused && !online(g)) return pausedView(g);
   if (panel === 'options')
     return (
       head('Game options', 'close') +
@@ -996,6 +1023,7 @@ function contents(g: Game) {
           btn('picker', 'Choose a square') +
           (state.draw ? btn('claim', 'Claim ' + state.draw) : '') +
           (g.mode === 'computer' ? '' : btn('draw', 'Offer draw')) +
+          (online(g) && g.time.ms[0] ? btn('untimed', 'Suggest playing without clocks') : '') +
           btn('resign', 'Resign') +
           primary('close', 'Back to game'),
       )
@@ -1046,6 +1074,7 @@ function contents(g: Game) {
   return (
     '<div class="game"><div class="arena">' +
     head(formatTime(g.time), 'home', nav('options', 'Game options', 'dots')) +
+    (online(g) ? bulletin(g) : '') +
     '<div class="board-choice">' + switcher + '</div>' +
     '<div class="mobile">' +
     player(g, top) +
@@ -1064,7 +1093,6 @@ function contents(g: Game) {
       : side(p.turn) + ' to move') +
     '</div>' +
     (check(p) ? '<b role="status">Check</b>' : '') +
-    (g.pending ? '<p role="status">Waiting for move confirmation</p>' : '') +
     toolbar(g) +
     pickSquares +
     (online(g) && chat ? '<div class="desktop">' + messages(g) + '</div>' : '') +
@@ -1079,7 +1107,7 @@ function connectionChoices() {
     const room = p.automatic ? 'Nearby' : clean(p.roomName) || 'Connection ' + (i + 1);
     const name = clean(p.name);
     const label = name || (p.automatic && direct > 1 ? 'Nearby phone ' + (i + 1) : room);
-    const detail = name || label !== room ? room : 'Compare the game code before playing';
+    const detail = name || label !== room ? room : 'Tap to play on this connection';
     return row('choose:' + i, label, detail, 'phone');
   });
   if (!direct || direct === rows.length) return rows.join('');
@@ -1088,21 +1116,27 @@ function connectionChoices() {
     rows.slice(direct).join('') + '</details>';
 }
 function nearScreen() {
-  const status = link?.status || 'Looking for a player';
+  const paired = !!link?.peer;
+  const step = (done: boolean, title: string, detail: string) =>
+    '<div class="step' + (done ? ' done' : '') + '"><span>' + (done ? '✓' : '') + '</span><p><b>' +
+    title + '</b><br><small>' + detail + '</small></p></div>';
   return (
     head('Play nearby', 'home') +
     wrap(
       center(
         '<div class="radar">' +
           icon('wifi', 42) +
-          '</div><h2>Looking for a player</h2><p>Ask the other player to open Play nearby on their phone.</p>',
+          '</div><h2>' +
+          (paired ? 'Waiting for the other player' : 'Looking for a player') +
+          '</h2>',
       ) +
-        '<div class="box">' +
-        esc(status) +
-        '</div>' +
+        (link?.status ? '<div class="box" role="status">' + esc(link.status) + '</div>' : '') +
         connectionChoices() +
-        btn('near', 'Try again') +
-        quiet('home', 'Cancel search') +
+        (link?.failed ? btn('near', 'Try again') : '') +
+        step(paired, 'Connect the phones', 'Use the Nearby control in your app on both phones.') +
+        step(!!link?.allowed, 'Allow signing for the session', 'You’re asked once. After that, just play.') +
+        step(false, 'Open Play nearby on both phones', 'The game finds the other player by itself.') +
+        quiet('home', 'Cancel') +
         '<h2>Play without a connection</h2><div>' +
         row('local', 'Pass and Play', '', 'people') +
         row('computer', 'Play the computer', '', 'cpu') +
@@ -1132,9 +1166,6 @@ function screen() {
           ' wants to play</h1>' +
           summary(incoming) +
           (incoming.prefix.length ? board(replay(incoming.prefix).p, lib.style, !!offerSide) : '') +
-          '<p>Compare the code on both screens · ' +
-          esc(link?.code) +
-          '</p>' +
           boardSwitcher(lib.style) +
           primary('accept', waiting ? 'Waiting…' : 'Accept challenge') +
           btn('decline', 'Decline'),
@@ -1144,13 +1175,11 @@ function screen() {
     return (
       head('Challenge', 'decline') +
       wrap(
-        '<h2>Waiting for your opponent</h2><p>' +
-          esc(link?.code) +
-          '</p>' +
+        '<h2>Waiting for ' + esc(link?.name || 'your opponent') + '</h2>' +
           btn('decline', 'Cancel challenge'),
       )
     );
-  if (page === 'setup' && config) return setupForm(config, lib, link?.code || '');
+  if (page === 'setup' && config) return setupForm(config, lib);
   if (page === 'review') return reviewScreen();
   if (page === 'series' && game) return series(game, lib);
   if (page === 'game' && game) return contents(game);
@@ -1230,10 +1259,16 @@ function rematch(g: Game, branch = false) {
       return;
     }
   }
+  if (online(g) && !branch) s.fixed = nextGame(g);
   if (online(g) && (!link?.connected || link.remote !== g.peer)) {
     retrySetup = s;
     beginSearch(g);
     go('near');
+    return;
+  }
+  // Same opponent, same clock, other colour. Nothing to set up.
+  if (online(g) && s.fixed) {
+    challenge(s.fixed, s.me);
     return;
   }
   config = s;
@@ -1262,6 +1297,14 @@ async function handle(action: string) {
   }
   if (id === 'open') {
     openGame(arg);
+    return;
+  }
+  if (id === 'resumeGame') {
+    const saved = lib.games.find((x) => x.id === arg);
+    if (saved && link?.connected) {
+      show(saved);
+      void share(saved);
+    }
     return;
   }
   if (id === 'series') {
@@ -1348,27 +1391,24 @@ async function handle(action: string) {
       chosen = '';
       break;
     case 'pause':
-      pause(true);
+      if (online(g)) hold(true);
+      else pause();
+      return;
+    case 'release':
+      hold(false);
       return;
     case 'resume':
       resume();
       return;
     case 'reconnect':
-      if (link?.connected) await sendState(g, 'sync');
+      if (link?.connected) void share(g);
       else beginSearch(g);
       return;
-    case 'ready':
-      if (!localReady && synced && (await post('ready', stamp(g)))) {
-        localReady = true;
-        resume();
-      }
-      break;
     case 'continue':
       g.mode = 'local';
       g.rotate = true;
       g.provisional = !!g.cup;
-      delete g.pending;
-      closeLink();
+      closeLink(true);
       save();
       show(g, true);
       return;
@@ -1406,10 +1446,6 @@ async function handle(action: string) {
       await post('refuse', stamp(g));
       break;
     case 'confirm':
-      if (g.pending) {
-        alertUser('Resolve the pending move first.');
-        return;
-      }
       if (panel === 'resign')
         finish({ winner: other(g.mode === 'local' ? activeSide(g) : g.me), reason: 'Resignation' });
       else if (panel === 'draw') finish({ winner: null, reason: 'Draw agreed' });
@@ -1539,7 +1575,7 @@ app.addEventListener('click', (e) => {
 });
 const timer = setInterval(() => {
   const g = game;
-  if (!g || paused || !still(g) || !g.time.ms[0] || g.pending) return;
+  if (!g || paused || !still(g) || !g.time.ms[0]) return;
   const t = activeSide(g),
     ms = left(g, t);
   if (!ms) {
@@ -1549,7 +1585,18 @@ const timer = setInterval(() => {
   for (const el of app.querySelectorAll('[data-time="' + t + '"]')) el.textContent = clockText(ms);
 }, 100);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && page === 'game' && !paused) pause(true);
+  const g = game;
+  if (!g || page !== 'game') return;
+  if (document.hidden && !paused) {
+    if (!online(g)) pause();
+    else if (g.time.ms[0]) {
+      hidden = true;
+      hold(true);
+    }
+  } else if (!document.hidden && hidden) {
+    hidden = false;
+    hold(false);
+  }
 });
 const disposables: { close(): void }[] = [];
 if (runtimeHasDomain('theme') && host.theme) {
