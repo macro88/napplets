@@ -22,7 +22,7 @@ export function injected(): Host {
 }
 export const publicKey = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x);
 const topic = 'chessmesh-v2';
-// Alpha.1 and alpha.2 paused after every unacknowledged move, so the two versions cannot share a game.
+// Through alpha.3 the sender waited for a move acknowledgement. Those games use a separate topic.
 const retired = 'chessmesh-v1';
 // One shell approval may cover short messages only. Longer ones travel in parts, sized for
 // the worst case where every character of a part needs a second one to escape it.
@@ -63,13 +63,13 @@ export async function routes(n: Neighbor, proximity = false, stale = () => false
   return [...found.values()].sort((a, b) => Number(!!b.automatic) - Number(!!a.automatic));
 }
 /** Pick the route a player already means, without asking. Anything ambiguous stays a choice. */
-export function preferred(peers: Peer[], previous = '', ambiguous = false) {
+export function preferred(peers: Peer[], previous = '') {
   const known = previous ? peers.findIndex((p) => p.address === previous) : -1;
   if (known >= 0) return known;
   // Players match codes in the shell before a phone appears on the live nearby channel.
   const live = peers.filter((p) => p.automatic && p.link === 'proximity');
-  if (live.length === 1) return peers.indexOf(live[0]!);
-  return peers.length === 1 && !previous && !ambiguous ? 0 : -1;
+  // A saved route may be reachable even when nobody just paired on it.
+  return live.length === 1 ? peers.indexOf(live[0]!) : -1;
 }
 type Events = {
   changed(): void;
@@ -98,7 +98,6 @@ export class Link {
   private proximity = false;
   private refreshing = false;
   private dirty = false;
-  private needsChoice = false;
   private stopped = false;
   private verified = false;
   private since = 0;
@@ -167,14 +166,7 @@ export class Link {
     this.available = peers;
     if (this.peer && peers.some((p) => p.address === this.peer!.address)) return;
     if (this.peer) this.disconnect();
-    // An unrelated last remaining route must never inherit the prior selection.
-    if (peers.length > 1) this.needsChoice = true;
-    // With a known opponent, signatures decide who may answer on a lone route.
-    const index = preferred(
-      peers,
-      this.expected && peers.length === 1 ? '' : this.previousAddress,
-      this.needsChoice && !this.expected,
-    );
+    const index = preferred(peers, this.previousAddress);
     if (index >= 0) return this.select(index);
     this.status = peers.length ? 'Choose the phone to play' : '';
     this.events.changed();

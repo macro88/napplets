@@ -120,6 +120,18 @@ test('a known route is reused by exact address and otherwise the live nearby pho
   assert.equal(calls.sent.length, 2);
 });
 
+test('one saved connection stays a choice until explicitly selected', async (t) => {
+  const { calls, neighbor, link } = harness(t);
+  neighbor.rooms = [room('club')];
+  await link.start();
+  assert.equal(link.status, 'Choose the phone to play');
+  assert.equal(calls.sent.length, 0);
+  link.choose(0);
+  await settle();
+  assert.deepEqual(calls.subscriptions, [[peer('club').address]]);
+  assert.equal(calls.sent.length, 1);
+});
+
 test('a disappearing alternative does not make the remaining stranger the default', async (t) => {
   const { calls, neighbor, link, notify } = harness(t);
   neighbor.rooms = [room('one'), room('two')];
@@ -155,7 +167,7 @@ test('two live nearby phones, or a stranger replacing a known phone, stay a choi
   assert.equal(preferred([live('a'), live('b')]), -1);
   assert.equal(preferred([peer('club'), live('a')]), 1);
   assert.equal(preferred([peer('club')], peer('known').address), -1);
-  assert.equal(preferred([peer('club')], '', true), -1);
+  assert.equal(preferred([peer('club')]), -1);
   assert.equal(preferred([{ ...live('a'), link: 'local' }, peer('b')]), -1);
 });
 

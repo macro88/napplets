@@ -332,9 +332,18 @@ async function share(g: Game, reply = false) {
 async function deliver(g: Game, type: string, data: unknown) {
   const l = link,
     line = stamp(g).line;
-  if (!l?.connected) return false;
+  if (!l?.connected) {
+    // A final move can also happen offline. Keep a retry path on the result screen.
+    if (g.result && game === g) {
+      sending = 'failed';
+      render();
+    }
+    return false;
+  }
   const current = () => link === l && game === g && stamp(g).line === line;
+  const retrying = sending === 'failed';
   sending = 'now';
+  if (retrying) render();
   const slow = setTimeout(() => {
     if (current() && sending === 'now') {
       sending = 'slow';
@@ -447,7 +456,7 @@ function lost() {
     link!.expected = g.peer ?? '';
     if (still(g) && g.time.ms[0]) pause();
     else if (page === 'incoming' || page === 'await') go('game');
-    if (g.result && sending !== 'failed' && sending !== 'slow') closeLink();
+    if (g.result && !sending) closeLink();
   } else if (page === 'review') {
     review = [];
     go('series');
@@ -989,6 +998,13 @@ function resultScreen(g: Game, state: ReturnType<typeof describe>) {
         (last ? '<p>Last move <b>' + esc(last) + '</b></p>' : '') +
       '</div>' +
       '<div class="result-actions">' +
+        (online(g) && (sending === 'failed' || sending === 'slow')
+          ? '<div class="bulletin"><p role="status">' +
+            (sending === 'failed'
+              ? 'Result not delivered.</p>' + btn('reconnect', 'Send again')
+              : 'Sending result…</p>') +
+            '</div>'
+          : '') +
         primary('replay', 'Review game') +
         (g.cup ? btn('series:' + g.id, 'Series') : btn('rematch', 'Rematch · Swap colours')) +
         quiet('home', 'Back to home') +

@@ -179,7 +179,7 @@ test('two phones play a whole game on one approval each, without a mention of si
       expect(await p.locator('#app').innerText()).not.toMatch(/sign|approv|ready|confirm|code/i);
     }
   };
-  // Shuffle knights without a threefold claim, then mate.
+  // Play through castling, then resign.
   const game = 'e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5 c1g5 h7h6 g5h4 g7g5 h4g3 d7d6 b1c3 a7a6 d1d2 c8g4 e1c1 d8d7'.split(' ');
   for (const [i, m] of game.entries()) {
     await move(pages[i % 2]!, m);
@@ -196,7 +196,7 @@ test('two phones play a whole game on one approval each, without a mention of si
   for (const phone of phones) expect(phone.types.filter((t) => t === 'move')).toHaveLength(10);
   for (const phone of phones) expect(phone.sent).toBeLessThanOrEqual(15);
 
-  // Both tap Rematch. Neither has to accept, and the approval still stands.
+  // The other player accepts the rematch. Signing approval still stands.
   await act(page, 'rematch');
   await act(other, 'accept');
   for (const p of pages) await expect(p.locator('.live')).toBeVisible();
@@ -286,6 +286,27 @@ test('a refused move stays on the board and is sent again only when the player a
   await expect(page.locator('.bulletin')).toHaveCount(0);
 });
 
+test('a refused checkmating move can be sent from the result screen', async ({ page }) => {
+  const { other, refuse, start } = await twoPhones(page);
+  await start('Untimed');
+  await move(page, 'f2f3');
+  await move(other, 'e7e5');
+  await move(page, 'g2g4');
+  await piece(other, 'g4', /White pawn/);
+  refuse(true);
+  await move(other, 'd8h4');
+  await expect(other.locator('.result')).toContainText('You win');
+  await expect(page.locator('.live')).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Send again' })).toBeVisible();
+  refuse(false);
+  await act(other, 'reconnect');
+  await expect(page.locator('.result')).toContainText('You lose');
+  for (const p of [page, other]) {
+    await expect(p.locator('.result')).toContainText('Checkmate');
+    await expect(p.locator('.bulletin')).toHaveCount(0);
+  }
+});
+
 test('draw offers and chat stay beside the board, and an account change closes play', async ({ page }) => {
   const { other, pages, start } = await twoPhones(page);
   await start('3+2');
@@ -361,7 +382,9 @@ function mock(i: number, missing: null) {
     },
     neighbor: {
       info: async () => ({ features: ['nearby'] }),
-      list: async () => [{ id: 'room', address: 'neighborhood://group', reachable: Number(w.online) }],
+      list: async () => [
+        { id: 'room', name: 'nearby', autoAccept: true, address: 'neighborhood://group', reachable: Number(w.online) },
+      ],
       peers: async () => [{ id: 'id', address, reachable: true, link: 'proximity' }],
       onEvent: (cb: any) => {
         w.toggle = (x: boolean) => {
