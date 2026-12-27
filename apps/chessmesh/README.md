@@ -2,7 +2,7 @@
 
 Play a friend offline on one phone, challenge a nearby player through compatible shells, or practise against a computer. This tester alpha follows the [approved brief](brief.md) and [visual direction](design/README.md). It has no dependency on a particular shell or radio transport.
 
-[Play the demo](https://macro88.github.io/napplets/chessmesh/) · [Verified build](https://github.com/macro88/napplets/actions/runs/51877300210)
+[Play the demo](https://macro88.github.io/napplets/chessmesh/) · [Verified build](https://github.com/macro88/napplets/actions/runs/52008796716)
 
 ## Try the signed alpha
 
@@ -12,9 +12,15 @@ In a compatible shell, open this named napplet address and verify the ExoSquare 
 naddr1qvzqqqyf8ypzq858q5ctprlqa5hm5f53qh2nr662lrq57wsadka29ql8q6lsrngfqy28wumn8ghj7un9d3shjtnyv9kh2uewd9hszrthwden5te0dehhxtnvdakqqztrdpjhxumdv4eksatknlx
 ```
 
-ExoSquare published **0.1.0-alpha.2** on 26 December 2026. The two release relays returned event `bb181a4cecc1e2690032435e60e1332bbc2786198e1ef3633b456ea190a24484`. The [HTML on Primal](https://blossom.primal.net/9359034dd3250dd932887fb2d14d35c79014f404e949f186d85537645254e438) and the tested main build matched SHA-256 `9359034dd3250dd932887fb2d14d35c79014f404e949f186d85537645254e438`. The second mirror refused the HTML. No shell bundle has been verified.
+ExoSquare published **0.1.0-alpha.3** on 27 December 2026. Both relays returned event `341de6616f051b2ec6b8e2e521feac14606e909b48faa8dd16ce868ae3cb8fff`. The [HTML on Primal](https://blossom.primal.net/2213bb668b493db01e7ffc53c28bd6142ff0bccdcbf7929e382571f348e7897b) matched the tested build. The second mirror refused the HTML. No shell bundle has been verified.
 
-## Changes for alpha.3
+## Changes for alpha.4
+
+**Update both phones to alpha.4 for Nearby games.** Alpha.3 and earlier expect acknowledgements on a different topic. On a shell with session signing, choose **Allow this session** when prompted. The shell sets the limits and may ask again after a disconnection.
+
+Chessmesh uses the single live Nearby phone without a second code. A dropped link stops the clocks until play resumes automatically. If the final move fails to arrive, choose **Send again** on the result screen. Accepting a rematch swaps colours without another setup form.
+
+## Changes in alpha.3
 
 Choose **Series** to play several games against the same person and keep score. Give the series a name and pick the rounds and tie-break. Existing names, rounds and results carry over whenever the shell retains the saved library.
 
@@ -32,13 +38,13 @@ Choose **Pass and Play**, then **Start game**. Tap a piece and a destination. Us
 
 Computer practice runs locally. Easy chooses randomly, Medium evaluates one move and Hard searches deeper within a time budget. These levels have no Elo calibration.
 
-For two phones, open **Play nearby** on both while the shells are connected. Otherwise establish the link in the shell. A guest cannot start Bluetooth discovery. If multiple paths exist, choose the verified connection first. Compare the displayed game code and opponent on both phones before challenging or accepting. Cancel on a mismatch. The code helps identify the session and does not replace the shell's trusted first pairing. Keep both apps open. If the link drops, check the shared position and clocks before both choosing Ready.
+For two phones, connect them in the shell and open **Play nearby** on both, in either order. When the shell asks to sign, allow it for the session. Challenge or accept, then play. If the link drops, the clocks stop and the game waits on its board. It carries on once the phones reconnect. An untimed game accepts your move meanwhile. **Finish on this phone** continues in Pass and Play.
 
 ## Host capabilities
 
-No hard launch requirement. The optional Identity, Neighbor and Outbox domains are jointly required for nearby play. Each peer needs an explicit direct read/write route. The game uses shell-signed kind 1 events carrying Chessmesh game data tagged `chessmesh-v1`. The routing address stays outside the event. No public, room, inbox or relay fallback. The shell may review every invitation, acknowledgement and move. Use untimed play on such shells. Allow time for approval on both phones. A reply that takes more than eight seconds can pause even an untimed game.
+No hard launch requirement. The optional Identity, Neighbor and Outbox domains are jointly required for nearby play. Each peer needs an explicit direct read/write route. The game uses shell-signed kind 1 events carrying Chessmesh game data tagged `chessmesh-v2`. The routing address stays outside the event. No public, room, inbox or relay fallback. A typical move takes one message. Longer records travel in parts of at most 4,096 bytes each. A shell without session approval asks for every move. The [shell requests](host-handoff.md) list what would remove the remaining interruptions.
 
-Game content and optional chat travel without end-to-end encryption. Both players must enable direct chat. A recipient or shell can retain a copy. Clearing the local transcript leaves moves intact. Storage enables durable history, settings and Cups via two alternating account-scoped snapshots. Without Storage, progress lasts only in memory. Leave space for both snapshots. On failure, keep the game open and retry. Theme is optional and defaults to the device appearance.
+Game content and optional chat travel without end-to-end encryption. Both players must enable direct chat. A recipient or shell can retain a copy. Clearing the local transcript leaves moves intact. Storage enables durable history, settings and series via two alternating account-scoped snapshots. Without Storage, progress lasts only in memory. Leave space for both snapshots. On failure, keep the game open and retry. Theme is optional and defaults to the device appearance.
 
 ## Three-view development check
 
@@ -52,7 +58,7 @@ The untimed game began in Classic with 1.e4 d5. Both players saw the captures 2.
 
 Internet access remained available. This test did not measure frame rates in the shell, blitz latency, airplane mode or series recovery. Other compatible shells may offer different pairing and signing controls.
 
-Live Moves shows notation only. Reviewing past positions is available after the game. Rematch opens setup again. In browser tests, retrying chat after a lost receipt duplicated a delivered message. Check with your opponent before resending.
+Live Moves shows notation only. Reviewing past positions is available after the game. In alpha.2, Rematch opened setup again. In browser tests, retrying chat after a lost receipt duplicated a delivered message. Check with your opponent before resending.
 
 ## Development
 

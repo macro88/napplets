@@ -228,6 +228,8 @@ export type Setup = {
   parent?: string;
   original?: Side;
   fixed?: Terms;
+  /** An unfinished game against the connected player. */
+  resume?: string;
   w: number;
   b: number;
   inc: number;
@@ -320,7 +322,8 @@ export function summary(t: Terms) {
     '</p>'
   );
 }
-export function setupForm(s: Setup, lib: Library, code: string) {
+export function setupForm(s: Setup, lib: Library) {
+  const saved = lib.games.find((g) => g.id === s.resume);
   const online = s.mode === 'nearby',
     cpu = s.mode === 'computer';
   const title = s.parent
@@ -339,10 +342,16 @@ export function setupForm(s: Setup, lib: Library, code: string) {
         portrait('k', 78) +
           '<h1>' +
           esc(s.names[1]) +
-          '</h1><b class="positive">Ready to play</b><small>Check both screens · ' +
-          esc(code) +
-          '</small>',
-      )
+          '</h1><b class="positive">Connected</b>',
+      ) +
+      (saved
+        ? row(
+            'resumeGame:' + saved.id,
+            'Continue your game',
+            formatTime(saved.time) + ' · ' + saved.line.length + (saved.line.length === 1 ? ' move' : ' moves'),
+            'N',
+          )
+        : '')
     : versus(s.me ? [s.names[1], s.names[0]] : s.names);
   const choices = cpu
     ? '<h2>Difficulty</h2>' + segment('level', ['Easy', 'Medium', 'Hard'], s.level)
@@ -412,7 +421,7 @@ export function setupForm(s: Setup, lib: Library, code: string) {
         )) +
     style +
     (online
-      ? '<p class="muted">Check the code together. Each player chooses their own board.</p>'
+      ? '<p class="muted">Each player chooses their own board.</p>'
       : cpu
         ? '<p class="muted">The computer plays on this phone. No internet needed.</p>'
         : '') +

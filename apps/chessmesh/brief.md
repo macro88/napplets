@@ -15,7 +15,8 @@ The shortest journey is to open the installed game, choose nearby play, find the
 - Ship one self-contained guest for compatible shells. Use existing NAPs only. No custom extensions, shell identification, special privileges or dependency on a particular transport. The shell owns pairing, radio permissions, network access, storage and signing.
 - Minimise setup. Show only willing players as game candidates. A reachable phone alone does not establish game intent or identity. Respect peer verification and refuse an ambiguous or mismatched opponent. Use Outbox only on the selected direct peer route. Never fall back to group or public delivery.
 - The target is uninterrupted play. If either shell reviews every move, keep two-phone untimed chess available. If repeated approvals interrupt a timed game, pause and preserve the agreed state. Offer to resolve the approval issue, switch to untimed by agreement, or continue on one phone. Never silently relax consent.
-- On a lost connection, freeze both clocks and reconnect automatically where supported. Reconcile the opponent, history, pending moves, position and remaining time. Both players must tap **Ready** before the correct clock resumes. Do not count an unconfirmed move twice or award a win for losing the link.
+- On a lost connection, freeze both clocks and reconnect automatically where supported. Reconcile the opponent, history, last move, position and remaining time, then resume without asking. Do not count a move twice or award a win for losing the link. *Changed 27 December 2026: the author removed the Ready step.*
+- Ask to sign once, when the phones connect. During a game, never mention signing, approval or delivery unless a move fails to arrive. A move appears at once and needs no acknowledgement. *Added 27 December 2026.*
 
 ### Play and presentation
 
@@ -69,8 +70,8 @@ These examples map to the internal [Chessmesh benchmark v1.16](#research-and-ben
 | Checks | Scenario | Pass condition |
 |---|---|---|
 | C1–C4, S3–S4 | Open on two phones with no internet. An unrelated phone appears first. | Only the intended, willing opponent joins. Both boards reach 1.e4 e5 with White to move. With no route, offer local play. Cancellation or account change carries no pending action forward. |
-| S1, K2–K3 | A timed move stalls for approval. Decline it and try each recovery choice in separate runs. | No unapproved move, extra increment or loss on time from the interruption. Both agree on the same position and chosen continuation. Normal timed play requires both Ready. |
-| R1–R4 | Break the link during a move. Restore it and tap Ready on one phone only. | Clocks stay frozen until both confirm. Recover the same history, rights and time. Duplicate delivery never adds a move. A failed save leaves the last good record intact and warns the player. |
+| S1, K2–K3 | A timed move stalls for approval. Decline it and try each recovery choice in separate runs. | No unapproved move, extra increment or loss on time from the interruption. Both agree on the same position and chosen continuation. Normal timed play needs no confirmation. |
+| R1–R4 | Break the link during a move, then restore it. | Clocks stay frozen until both phones agree, then resume without a tap. Recover the same history, rights and time. Duplicate delivery never adds a move. A failed save leaves the last good record intact and warns the player. |
 | G1–G4, K1–K4, V1–V4 | Reply immediately from Classic during a Battle capture. Switch one view. Test promotion, castling, en passant, draws and mate. | Both histories, legal moves, time charges and results match. Neither player waits on animation. |
 | S2, M1–M3 | Lose encrypted chat with a draft pending. Decline the fallback. Separately send a reaction, replay, delete locally and reconnect. | Nothing sends on refusal. The game continues. Deleted chat stays cleared locally. The opponent's transcript and both move histories survive. |
 | M4 | Replay 1.e4 a6 2.e5 d5 and start Prove It after 2...d5 with sides swapped and 3+2. | The new White can play 3.exd6 en passant. Both start with three minutes. Only White gets the increment. Original game unchanged. |
