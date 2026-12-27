@@ -5,7 +5,7 @@ import { index, check, capture } from '../../rules.ts';
 
 // Geometry and raster caches belong to this board. A different game can
 // be previewed in the same document without changing the active camera.
-export function create(root, flip = false) {
+export function create(root, flip = false, faceToFace = false) {
   const canvas = root.querySelector('canvas.game');
   const c = canvas.getContext('2d');
   if (!c) throw new Error('2D canvas unavailable');
@@ -20,6 +20,7 @@ export function create(root, flip = false) {
     clamp = (t) => Math.max(0, Math.min(1, t));
   const S = (t) => ((t = clamp(t)), t * t * (3 - 2 * t));
   function at(x, y) {
+    if (faceToFace) return [W / 2 + ((x - 4) * L) / 8, T + (B * y) / 8];
     const z = y / 8,
       k = 0.75 + 0.25 * z;
     return [W * 0.5 + ((x - 4) * L * k) / 8, T + B * z * (0.8 + 0.2 * z)];
@@ -28,7 +29,7 @@ export function create(root, flip = false) {
     const i = orient(index);
     return at((i % 8) + 0.5, (i >> 3) + 0.59);
   }
-  const width = (y) => (L * (0.75 + (0.25 * y) / 8)) / 8;
+  const width = (y) => (L * (faceToFace ? 1 : 0.75 + (0.25 * y) / 8)) / 8;
   const tileWidth = (i) => width((orient(i) >> 3) + 0.5);
   const poly = (g, pts, fill, line, lw = 1) => {
     g.beginPath();
@@ -195,7 +196,7 @@ export function create(root, flip = false) {
     L = Math.min(W * 0.906, H * 1.15);
     // Leave space between ranks for the mitres and crowns, including on small phones.
     B = Math.min(H * 0.775, L * 1.04);
-    T = Math.max(H - B - L * 0.073, Math.min((H - B) * 0.625, H - B - L * 0.065));
+    T = faceToFace ? (H - B) / 2 : Math.max(H - B - L * 0.073, Math.min((H - B) * 0.625, H - B - L * 0.065));
     D = L / 800;
     dispose(bg);
     bg = sheet(W, H, dpr, landscape);
@@ -203,7 +204,7 @@ export function create(root, flip = false) {
   }
   function hit(x, y, board, targets = []) {
     if (!bg) return -1;
-    const row = 20 * (Math.sqrt(0.64 + (0.8 * (y - T)) / B) - 0.8);
+    const row = faceToFace ? (8 * (y - T)) / B : 20 * (Math.sqrt(0.64 + (0.8 * (y - T)) / B) - 0.8);
     const file = Math.floor(4 + (x - W / 2) / width(row));
     const tile = row >= 0 && row < 8 && file >= 0 && file < 8 ? orient(Math.floor(row) * 8 + file) : -1;
     if (targets.includes(tile)) return tile;

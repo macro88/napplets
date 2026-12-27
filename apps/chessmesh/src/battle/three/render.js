@@ -128,7 +128,7 @@ export function view(yaw, pitch, target, dist, span, aspect, shift = 0, ortho = 
   }
   const project = (x, y, z) => {
     const p = sub([x, y, z], eye),
-      k = -f / dot(p, back);
+      k = ortho ? f : -f / dot(p, back);
     return [0.5 + (0.5 * dot(p, right) * k) / aspect, 0.5 - 0.5 * (dot(p, up) * k + shift), -dot(p, back)];
   };
   return { eye, mat, project };

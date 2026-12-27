@@ -318,6 +318,18 @@ div.game {
 .cell > * {
   pointer-events: none;
 }
+/* Each clock faces its own seat. The pieces, notation and move controls
+   face the active player. Keep Classic's square buttons at fixed addresses. */
+.face-to-face .arena .mobile:has(+ .board) .player,
+.face-to-face .sidebar > .desktop:first-child .player:first-child,
+.facing-top .arena > header,
+.facing-top .cell > *,
+.facing-top .battle-board,
+.facing-top .promote,
+.facing-top .board-choice,
+.facing-top .sidebar > :not(.desktop) {
+  transform: rotate(180deg);
+}
 .ivory {
   background: var(--light-square);
   color: var(--dark-edge);

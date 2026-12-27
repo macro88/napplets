@@ -31,7 +31,7 @@ const encoder = new TextEncoder();
 /** ok: the other phone's shell has it. unsure: signed, but no receipt. no: it was not sent. */
 export type Delivery = 'ok' | 'unsure' | 'no';
 export type Message = { type: string; data: unknown; sender: string };
-type Packet = { id: string; from: string; to: string; type: string; data: unknown };
+type Packet = { id: string; from: string; to: string; type: string; data: unknown; resume?: boolean };
 // Peer addresses belong only to Outbox options. Room addresses are never eligible.
 export async function routes(n: Neighbor, proximity = false, stale = () => false) {
   const rooms = await n.list();
@@ -81,6 +81,7 @@ export class Link {
   available: Peer[] = [];
   peer?: Peer;
   remote = '';
+  supportsResume = false;
   name = '';
   status = '';
   /** Set when the search needs the player: the shell refused, or the link kept closing. */
@@ -89,6 +90,7 @@ export class Link {
   allowed = false;
   private nonce = uid();
   private partner = '';
+  private earlySaves?: { sender: string; from: string; data: unknown };
   private stream?: Closable;
   private updates?: Closable;
   private seen = new Set<string>();
@@ -252,11 +254,18 @@ export class Link {
     if (this.seen.has(seen)) return;
     this.seen.add(seen);
     if (this.seen.size > 2048) this.seen.delete(this.seen.values().next().value!);
+    // Direct delivery can overtake the peer's confirmation. Keep at most one
+    // hint addressed to this nonce and release it only to the verified pairing.
+    if (m.type === 'saved' && !this.connected) {
+      this.earlySaves = { sender: event.pubkey, from: m.from, data: m.data };
+      return;
+    }
     if (m.type === 'present' || m.type === 'confirm') {
       if (this.connected) return;
       this.partner = m.from;
       this.remote = event.pubkey;
       this.name = clean(m.data) || 'Opponent';
+      this.supportsResume = m.resume === true;
       // They already know us if we answered their hello.
       if (!this.answered.has(m.from)) void this.send('confirm', this.alias);
       this.answered.add(m.from);
@@ -265,7 +274,11 @@ export class Link {
       this.attempts = 0;
       this.failed = false;
       this.status = '';
+      const early = this.earlySaves;
+      this.earlySaves = undefined;
       this.events.joined();
+      if (early && early.sender === this.remote && early.from === this.partner && this.supportsResume)
+        this.events.receive({ type: 'saved', data: early.data, sender: early.sender });
     } else if (this.connected) {
       if (m.type === 'bye') {
         this.disconnect();
@@ -318,7 +331,10 @@ export class Link {
   }
   async send(type: string, data: unknown, to = this.partner): Promise<Delivery> {
     if (!this.peer?.address || !this.stream || this.stopped || (!to && type !== 'hello')) return 'no';
-    const packet = { id: uid(), from: this.nonce, to, type, data };
+    // A replayed hello can elicit a presence response. Only advertise support
+    // here. Saved games belong to the verified connection after both nonces match.
+    const resume = type === 'present' || type === 'confirm' ? true : undefined;
+    const packet = { id: uid(), from: this.nonce, to, type, data, resume };
     const whole = JSON.stringify(packet);
     if (/neighborhood:/i.test(whole)) return 'no';
     if (encoder.encode(whole).length <= 4096) return this.publish(whole);
@@ -366,6 +382,8 @@ export class Link {
     this.nonce = uid();
     this.partner = '';
     this.remote = '';
+    this.supportsResume = false;
+    this.earlySaves = undefined;
     this.name = '';
     this.answered.clear();
     this.parts.clear();

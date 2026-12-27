@@ -19,7 +19,7 @@ const poseYaw = (piece, x) => {
 
 // Render canonical chess coordinates from either end of the table. No game
 // state is transformed when a player flips the board or orbits the camera.
-export function create(root, flip = false) {
+export function create(root, flip = false, faceToFace = false) {
   const canvas = root.querySelector('canvas.game');
   const sky = root.querySelector('canvas.sky');
   const hud = root.querySelector('canvas.labels');
@@ -83,10 +83,12 @@ export function create(root, flip = false) {
   }
   function setup() {
     const aspect = W / H,
-      dist = 32;
+      dist = faceToFace ? 16 : 32;
     const pitch = max(0.41, min(1.435, (aspect < 0.87 ? 1.036 : 0.89) + pitchOffset));
-    const target = [0, 0.4, 0];
-    const test = view(orbit, pitch, target, dist, 1, aspect);
+    // A centred orthographic camera keeps the same physical squares under
+    // either player's fingers. Pieces retain real depth and the orbit control.
+    const target = [0, faceToFace ? 0 : 0.4, 0];
+    const test = view(orbit, pitch, target, dist, 1, aspect, 0, faceToFace);
     let bound = 0,
       top = 0,
       bottom = 0;
@@ -99,6 +101,11 @@ export function create(root, flip = false) {
           top = max(top, 0.5 - v);
           bottom = max(bottom, v - 0.5);
         }
+    if (faceToFace) {
+      const span = (2 * max(bound, top, bottom)) / (0.965 * dolly);
+      const camera = view(orbit, pitch, target, dist, span, aspect, 0, true);
+      return { camera, dist, pitch, span, target, shift: 0 };
+    }
     let head = aspect > 1.88 ? min(0.1, 45 / H) : min(0.138, max(0.116, 75 / H));
     let foot = 0.045;
     let span = max((bound * 2) / 0.965, (top + bottom) / (1 - head - foot)) / dolly;
@@ -110,6 +117,7 @@ export function create(root, flip = false) {
   function hit(x, y, board, targets = []) {
     if (!base) return -1;
     const cam = base.camera;
+    const unit = (depth) => (H / base.span) * (faceToFace ? 1 : base.dist / depth);
     // Perspective-correct tile test with a second pass for bodies above the board.
     const inTile = (i) => {
       const [px, pz] = point(i);
@@ -135,7 +143,7 @@ export function create(root, flip = false) {
     if (i < 64 && board[i] !== '.') {
       const [tx, tz] = point(i),
         [u, v, d] = screen(cam, tx, 0, tz);
-      if (hypot(x - u, y - v) < (0.29 * H * base.dist) / d / base.span) return i;
+      if (hypot(x - u, y - v) < 0.29 * unit(d)) return i;
     }
     let closest = -1,
       depth = Infinity;
@@ -147,7 +155,7 @@ export function create(root, flip = false) {
         const t = clamp(((x - u) * (r - u) + (y - v) * (s - v)) / max(1, (r - u) ** 2 + (s - v) ** 2));
         if (
           d < depth &&
-          hypot(x - mix(u, r, t), y - mix(v, s, t)) < (0.255 * H * base.dist) / d / base.span
+          hypot(x - mix(u, r, t), y - mix(v, s, t)) < 0.255 * unit(d)
         ) {
           closest = j;
           depth = d;
@@ -234,10 +242,11 @@ export function create(root, flip = false) {
             yaw,
             mix(pitch, 0.29 + 0.042 * cos(phase * PI), focus),
             [x * focus, mix(target[1], 0.57, focus), z * focus],
-            mix(dist, 4.64, focus),
+            faceToFace ? dist : mix(dist, 4.64, focus),
             mix(span, closeSpan, focus),
             W / H,
             mix(shift, -0.036, focus),
+            faceToFace,
           );
     // Lock the duel axis while the user rotates the camera.
     if (!m || m !== previousMove || t < previousProgress) origin = orbit;

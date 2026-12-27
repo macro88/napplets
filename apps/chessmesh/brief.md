@@ -17,8 +17,11 @@ The shortest journey is to open the installed game, choose nearby play, find the
 - The target is uninterrupted play. If either shell reviews every move, keep two-phone untimed chess available. If repeated approvals interrupt a timed game, pause and preserve the agreed state. Offer to resolve the approval issue, switch to untimed by agreement, or continue on one phone. Never silently relax consent.
 - On a lost connection, freeze both clocks and reconnect automatically where supported. Reconcile the opponent, history, last move, position and remaining time, then resume without asking. Do not count a move twice or award a win for losing the link. *Changed 27 December 2026: the author removed the Ready step.*
 - Ask to sign once, when the phones connect. During a game, never mention signing, approval or delivery unless a move fails to arrive. A move appears at once and needs no acknowledgement. *Added 27 December 2026.*
+- Match the same unfinished game on both phones even when the libraries have different orders. Keep unrelated games private. Returning home after a completed game should never need a signature.
 
 ### Play and presentation
+
+In Face to face, two players sit on opposite sides of one stationary phone. Keep the squares fixed, turn the pieces and promotion choices towards the active player, and keep each clock readable from its own seat. Apply this to all three boards. Keep Pass the phone as the rotating-board option.
 
 Use standard chess rules. Support these controls, with starting minutes followed by increment in seconds.
 

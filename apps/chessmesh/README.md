@@ -2,7 +2,7 @@
 
 Play a friend offline on one phone, challenge a nearby player through compatible shells, or practise against a computer. This tester alpha follows the [approved brief](brief.md) and [visual direction](design/README.md). It has no dependency on a particular shell or radio transport.
 
-[Play the demo](https://macro88.github.io/napplets/chessmesh/) · [Verified build](https://github.com/macro88/napplets/actions/runs/52008796716)
+[Play the demo](https://macro88.github.io/napplets/chessmesh/) · [Verified build](https://github.com/macro88/napplets/actions/runs/52061325675)
 
 ## Try the signed alpha
 
@@ -12,11 +12,17 @@ In a compatible shell, open this named napplet address and verify the ExoSquare 
 naddr1qvzqqqyf8ypzq858q5ctprlqa5hm5f53qh2nr662lrq57wsadka29ql8q6lsrngfqy28wumn8ghj7un9d3shjtnyv9kh2uewd9hszrthwden5te0dehhxtnvdakqqztrdpjhxumdv4eksatknlx
 ```
 
-ExoSquare published **0.1.0-alpha.3** on 27 December 2026. Both relays returned event `341de6616f051b2ec6b8e2e521feac14606e909b48faa8dd16ce868ae3cb8fff`. The [HTML on Primal](https://blossom.primal.net/2213bb668b493db01e7ffc53c28bd6142ff0bccdcbf7929e382571f348e7897b) matched the tested build. The second mirror refused the HTML. No shell bundle has been verified.
+ExoSquare published **0.1.0-alpha.4** on 27 December 2026. Both relays returned event `248bc42a658e1a688434b62f8b54d889adeea78cbf4883752840faa01abf8eca`. The [HTML on Primal](https://blossom.primal.net/b40ec9cd76fcffbe11fa8778826774caedda71cd0eec0a777675e66eaef20d2e) matched the tested build. The second mirror refused the HTML. No shell bundle has been verified.
+
+## Changes for alpha.5
+
+For two players sitting opposite each other, choose **Pass and Play → Face to face**. Leave the phone on the table. In Classic, Battle and Battle 3D, the pieces turn towards the next player while the squares stay put. Each clock faces its owner. Choose **Pass the phone** to rotate the whole position instead.
+
+On two phones, **Play nearby** compares unfinished games with the connected opponent before offering a shared game to resume. Other saved games remain in History. Leaving setup or returning home after a finished game no longer sends a goodbye. Leaving an unfinished game still tells the opponent to wait, which may require the shell to ask for signing permission if it has expired.
 
 ## Changes for alpha.4
 
-**Update both phones to alpha.4 for Nearby games.** Alpha.3 and earlier expect acknowledgements on a different topic. On a shell with session signing, choose **Allow this session** when prompted. The shell sets the limits and may ask again after a disconnection.
+**Use alpha.4 or later on both phones for Nearby games.** Alpha.3 and earlier expect acknowledgements on a different topic. On a shell with session signing, choose **Allow this session** when prompted. The shell sets the limits and may ask again after a disconnection.
 
 Chessmesh uses the single live Nearby phone without a second code. A dropped link stops the clocks until play resumes automatically. If the final move fails to arrive, choose **Send again** on the result screen. Accepting a rematch swaps colours without another setup form.
 
@@ -49,6 +55,10 @@ Game content and optional chat travel without end-to-end encryption. Both player
 ## Three-view development check
 
 On 26 December 2026 the unsigned HTML ran in Chrome on a Redmi and Safari on an iPhone 16. Automated browser input on both phones confirmed a fresh Classic board, moves and captures from both sides in Battle and Battle 3D, switching during a move, skipping a capture and a checkmate result. Each animated style averaged about 60 browser animation callbacks per second during one pawn capture per phone. Display presentation and sustained performance remain unmeasured. This local game check did not exercise a shell or Nearby.
+
+## Two-phone field check for alpha.4
+
+A Redmi and an iPhone 16 running Hypergolic 0.7.1 development build 10 played to checkmate, swapped colours and started a rematch on one approval per phone. After a deliberate disconnect at 1. e4, both players confirmed the Bluetooth codes and allowed signing again. The boards resumed from 1. e4. Battle and Battle 3D exchanged captures and both showed the agreed draw. Internet remained available. With multiple unfinished games, the two resume shortcuts reported different move counts.
 
 ## Two-phone field check for alpha.2
 
