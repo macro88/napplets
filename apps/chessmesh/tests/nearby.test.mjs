@@ -226,6 +226,31 @@ function pair(t, { cap = 120, lag = 0 } = {}) {
 }
 const settled = async () => { for (let i = 0; i < 12; i++) await settle(); };
 
+test('saved game hints overtaking confirmation require both nonces and the verified sender', async (t) => {
+  for (const mismatch of ['', 'sender', 'from', 'to']) {
+    const { sides, make } = pair(t);
+    const link = make(0);
+    await link.start();
+    const [us, them] = sides;
+    const to = JSON.parse(them.stored[0].content).from;
+    const from = 'c'.repeat(24), data = [['a'.repeat(24), 3]];
+    const inject = (type, k) => {
+      const bad = type === 'saved' ? mismatch : '';
+      us.read({
+        kind: 1, pubkey: bad === 'sender' ? 'f'.repeat(64) : them.user,
+        id: k.repeat(64), tags: [['t', 'chessmesh-v2']], created_at: Math.floor(Date.now() / 1000),
+        content: JSON.stringify({ type, id: k.repeat(24), resume: true,
+          data: type === 'saved' ? data : 'Guest',
+          from: bad === 'from' ? 'b'.repeat(24) : from, to: bad === 'to' ? 'e'.repeat(24) : to }),
+      });
+    };
+    inject('saved', '1');
+    assert.deepEqual(us.log, []);
+    inject('confirm', '2');
+    assert.deepEqual(us.log, mismatch ? ['joined'] : ['joined', {type: 'saved', data, sender: them.user}]);
+  }
+});
+
 test('both players connect with one approval each and long content stays inside it', async (t) => {
   const { sides, make } = pair(t);
   const a = make(0), b = make(1);

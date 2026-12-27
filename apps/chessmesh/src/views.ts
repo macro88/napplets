@@ -1,4 +1,5 @@
 import { icon, portrait, man } from './art.ts';
+import type { Resumption } from './resume.ts';
 import { type Position, type Side, side, colour, name, square, replay, legal, check } from './rules.ts';
 import {
   type Game,
@@ -95,6 +96,10 @@ export const tabs = (page: string) =>
     )
     .join('') +
   '</div>';
+function progress(g: Game) {
+  const ply = g.prefix.length + g.line.length;
+  return 'Move ' + (1 + Math.floor(ply / 2)) + ' · ' + (ply % 2 ? 'Black' : 'White') + ' to play';
+}
 export function entries(games: Game[]) {
   return games
     .map((g) =>
@@ -105,6 +110,7 @@ export function entries(games: Game[]) {
           formatTime(g.time),
           g.cup?.name,
           g.void ? 'Voided' : g.provisional ? 'Pending confirmation' : g.result?.reason || 'Resume',
+          g.mode === 'nearby' && !g.result && !g.void ? progress(g) : '',
         ]
           .filter(Boolean)
           .join(' · '),
@@ -229,7 +235,7 @@ export type Setup = {
   original?: Side;
   fixed?: Terms;
   /** An unfinished game against the connected player. */
-  resume?: string;
+  resume?: Resumption;
   w: number;
   b: number;
   inc: number;
@@ -323,7 +329,7 @@ export function summary(t: Terms) {
   );
 }
 export function setupForm(s: Setup, lib: Library) {
-  const saved = lib.games.find((g) => g.id === s.resume);
+  const saved = lib.games.find((g) => g.id === s.resume?.id);
   const online = s.mode === 'nearby',
     cpu = s.mode === 'computer';
   const title = s.parent
@@ -348,7 +354,7 @@ export function setupForm(s: Setup, lib: Library) {
         ? row(
             'resumeGame:' + saved.id,
             'Continue your game',
-            formatTime(saved.time) + ' · ' + saved.line.length + (saved.line.length === 1 ? ' move' : ' moves'),
+            formatTime(saved.time) + ' · ' + (s.resume?.compare ? 'Compare saved moves' : progress(saved)),
             'N',
           )
         : '')
@@ -361,7 +367,8 @@ export function setupForm(s: Setup, lib: Library) {
         field('first', 'First player', s.names[0]) +
         field('second', 'Second player', s.names[1]) +
         '</details>' +
-        segment('rotate', ['Pass the phone', 'Face to face'], +!s.rotate);
+        segment('rotate', ['Pass the phone', 'Face to face'], +!s.rotate) +
+        (s.rotate ? '' : '<p class="muted">Sit opposite each other. The pieces turn to face whoever moves next.</p>');
   const style = boardSwitcher(lib.style);
   const cupOptions = s.cup
     ? field('title', 'Series name', s.title) +

@@ -37,7 +37,7 @@ function accepted(g: Game, r: Result, offered: string, level: boolean): Result |
  * only if it was theirs to make. They adopt ours the same way when they read our record.
  */
 export function merge(g: Game, d: Shared, offered = ''): 'ok' | 'split' | undefined {
-  if (!validTimes(d.times) || typeof d.line !== 'string') return;
+  if (d.id !== g.id || !validTimes(d.times) || typeof d.line !== 'string') return;
   const theirs = d.line ? d.line.split(' ') : [];
   const common = Math.min(theirs.length, g.line.length);
   if (Math.abs(theirs.length - g.line.length) > 1) return 'split';

@@ -55,6 +55,7 @@ import {
 } from './views.ts';
 import { Link, injected, type Message } from './nearby.ts';
 import { merge, record, type Shared } from './sync.ts';
+import { resumption, unfinished } from './resume.ts';
 import { mountView } from './mount.ts';
 import { Saves } from './saves.ts';
 const app = document.querySelector<HTMLElement>('#app')!;
@@ -187,7 +188,9 @@ function leave(to = 'home') {
   retrySetup = undefined;
   proposal = choice = '';
   if (game && still(game) && !paused) pause();
-  closeLink(true);
+  // Only a live game needs a signed departure to stop the other player's clock
+  // or show that moves are offline. Setup and result screens close locally.
+  closeLink(!!game && online(game) && still(game));
   config = undefined;
   game = undefined;
   go(to);
@@ -427,6 +430,10 @@ function beginSearch(resume?: Game, previousAddress = resume ? link?.lastAddress
 function joined() {
   const l = link!,
     g = game;
+  if (waiting && offer && g?.result && g.peer === l.remote) {
+    challenge(offer, offerSide);
+    return;
+  }
   if (retrySetup) {
     config = retrySetup;
     retrySetup = undefined;
@@ -439,14 +446,21 @@ function joined() {
     config.cup = cupIntent;
     config.names[0] = myName();
     config.names[1] = l.name === config.names[0] ? 'Opponent' : l.name;
-    config.resume = unfinished(l.remote)?.id;
+    const ours = unfinished(lib.games, l.remote);
+    if (!l.supportsResume) config.resume = resumption(ours, undefined);
+    else if (ours.length) void l.send('saved', ours);
     go('setup');
   }
   render();
 }
-const unfinished = (peer: string) => lib.games.find((g) => online(g) && !g.result && g.peer === peer);
 // The link looks for the same phone by itself. A game waits on its board, not on a search screen.
 function lost() {
+  // A fresh greeting on the same route means the opponent reopened Nearby.
+  // Keep an explicitly requested rematch until their new session is verified.
+  if (link?.peer && waiting && offer && game?.result && game.peer) {
+    link.expected = game.peer;
+    return;
+  }
   settled = held = hidden = chat = peerChat = false;
   offer = incoming = undefined;
   waiting = false;
@@ -517,6 +531,13 @@ async function accept() {
 }
 function receive({ type, data, sender }: Message) {
   if (!data || typeof data !== 'object' || !link?.connected) return;
+  if (type === 'saved') {
+    if (link.supportsResume && page === 'setup' && config && !game && !config.resume) {
+      config.resume = resumption(unfinished(lib.games, sender), data);
+      if (config.resume) render();
+    }
+    return;
+  }
   const d = data as Record<string, unknown>;
   if (type === 'challenge') {
     const t = d.terms as Terms;
@@ -1066,6 +1087,10 @@ function contents(g: Game) {
           quiet('close', 'Back to game'),
       )
     );
+  // Across the table the squares stay put. A move plays from its mover's
+  // side before handing the view to the next player, even after a manual flip.
+  const faceToFace = g.mode === 'local' && !g.rotate;
+  const facingTop = faceToFace && (animation?.p.turn ?? p.turn) === top;
   const switcher = boardSwitcher(lib.style);
   const pickSquares =
     '<div class="picker ' +
@@ -1088,7 +1113,10 @@ function contents(g: Game) {
       '</div>'
     : '';
   return (
-    '<div class="game"><div class="arena">' +
+    '<div class="game' +
+    (faceToFace ? ' face-to-face' : '') +
+    (facingTop ? ' facing-top' : '') +
+    '"><div class="arena">' +
     head(formatTime(g.time), 'home', nav('options', 'Game options', 'dots')) +
     (online(g) ? bulletin(g) : '') +
     '<div class="board-choice">' + switcher + '</div>' +
@@ -1317,7 +1345,10 @@ async function handle(action: string) {
   }
   if (id === 'resumeGame') {
     const saved = lib.games.find((x) => x.id === arg);
-    if (saved && link?.connected) {
+    if (
+      saved && link?.connected && config?.resume?.id === arg &&
+      saved.peer === link.remote && online(saved) && !saved.result && !saved.void
+    ) {
       show(saved);
       void share(saved);
     }

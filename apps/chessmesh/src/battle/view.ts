@@ -62,6 +62,8 @@ export class BattleView {
   private focus = -1;
   private frame = 0;
   private displaced = false;
+  private faceToFace = false;
+  private facingTop = false;
   private observer = new ResizeObserver(() => {
     this.renderer?.resize();
     this.paint();
@@ -90,14 +92,17 @@ export class BattleView {
     }
     const view: View = JSON.parse(root.dataset.view!);
     const stage = root.querySelector<HTMLElement>('.battle-stage')!;
+    const faceToFace = !!root.closest('.face-to-face');
+    this.facingTop = !!root.closest('.facing-top');
     try {
       // Mounting a fresh template must not allocate a WebGL context for every tap.
-      if (this.stage && this.view?.style === view.style) {
+      if (this.stage && this.view?.style === view.style && this.faceToFace === faceToFace) {
         stage.replaceWith(this.stage);
       } else {
         this.destroy();
         this.stage = stage;
-        this.renderer = (view.style === 'three' ? three : illustrated)(stage, view.flip);
+        this.faceToFace = faceToFace;
+        this.renderer = (view.style === 'three' ? three : illustrated)(stage, view.flip, faceToFace);
         this.bind(stage.querySelector<HTMLCanvasElement>('canvas.game')!);
         this.observer.observe(stage);
       }
@@ -109,7 +114,9 @@ export class BattleView {
             .filter((m) => m.startsWith(view.selected))
             .map((m) => index(m.slice(2)))
         : [];
-      this.renderer!.setFlip(scene?.flip ?? view.flip);
+      // Turn the camera and its display together. Their half-turns cancel
+      // on the board plane while the pieces stand upright for the top seat.
+      this.renderer!.setFlip(this.facingTop !== (scene?.flip ?? view.flip));
       this.renderer!.resize();
       root.classList.toggle('displaced', this.displaced);
       if (scene) {
@@ -214,7 +221,10 @@ export class BattleView {
       const before = spread();
       points.set(e.pointerId, [e.clientX, e.clientY]);
       if (before > 1) this.camera(0, 0, spread() / before);
-      else this.camera(-dx * 0.008, dy * 0.006);
+      else {
+        const direction = this.facingTop ? -1 : 1;
+        this.camera(-dx * direction * 0.008, dy * direction * 0.006);
+      }
     };
     canvas.onpointerup =
       canvas.onpointercancel =
@@ -228,7 +238,9 @@ export class BattleView {
       if (this.scene && (capture(this.scene.p, this.scene.m) || this.scene.flip !== this.view.flip))
         return this.finish();
       const r = canvas.getBoundingClientRect();
-      const hit = this.renderer.hit(e.clientX - r.left, e.clientY - r.top, this.view.p.board, this.targets);
+      const x = this.facingTop ? r.right - e.clientX : e.clientX - r.left;
+      const y = this.facingTop ? r.bottom - e.clientY : e.clientY - r.top;
+      const hit = this.renderer.hit(x, y, this.view.p.board, this.targets);
       if (hit >= 0 && hit < 64) this.pick(square(hit));
     };
   }

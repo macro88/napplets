@@ -270,6 +270,45 @@ test('an untimed move made while disconnected arrives after the phones reconnect
   await piece(page, 'c6', /Black knight/);
 });
 
+test('Continue compares two and three saved plies before resuming the same game on both phones', async ({ page }) => {
+  const { other, pages, phones, start, link } = await twoPhones(page);
+  await start('Untimed');
+  await move(page, 'e2e4');
+  await piece(other, 'e4', /White pawn/);
+  await move(other, 'e7e5');
+  await piece(page, 'e5', /Black pawn/);
+  await link(false);
+  await move(page, 'g1f3');
+  await piece(other, 'f3', /empty/);
+  await piece(page, 'f3', /White knight/);
+  for (const p of pages) await act(p, 'home');
+  for (const p of pages) await act(p, 'near');
+  await link(true);
+  for (const p of pages) {
+    const shortcut = p.locator('[data-act^="resumeGame:"]');
+    await expect(shortcut).toContainText('Compare saved moves');
+    await expect(shortcut).not.toContainText(/[23] moves/);
+  }
+  for (const phone of phones) {
+    const packets = phone.stored.map((e) => JSON.parse(e.content));
+    const greetings = packets.filter((m) => ['hello', 'present', 'confirm'].includes(m.type));
+    expect(greetings.every((m) => typeof m.data === 'string' && !m.games)).toBe(true);
+    const hints = packets.filter((m) => m.type === 'saved');
+    expect(hints).toHaveLength(1);
+    expect(hints[0].to).toBeTruthy();
+    expect(hints[0].data).toEqual([[expect.stringMatching(/^[a-f0-9]{24}$/), expect.any(Number)]]);
+    expect(phone.asked).toBe(2);
+  }
+  // The player whose phone missed the last move can resume without duplicating it.
+  await other.getByText('Continue your game').click();
+  for (const p of pages) {
+    await piece(p, 'f3', /White knight/);
+    await expect(p.locator('.bulletin')).toHaveCount(0);
+  }
+  await move(other, 'b8c6');
+  await piece(page, 'c6', /Black knight/);
+});
+
 test('a refused move stays on the board and is sent again only when the player asks', async ({ page }) => {
   const { other, phones, refuse, start } = await twoPhones(page);
   await start('Untimed');
@@ -469,4 +508,59 @@ test('a burst of room changes goes straight to the one live nearby phone', async
   await expect.poll(() => page.evaluate(() => (window as any).sent)).toEqual([{relays: ['neighborhood://peer0'], toOutbox: false}]);
   await expect(page.getByText('Waiting for the other player')).toBeVisible();
   await expect(page.locator('[data-act^="choose:"]')).toHaveCount(0);
+});
+
+for (const stage of ['setup', 'result'] as const) {
+  test('quiet exit from ' + stage + ' after session signing stops', async ({ page }) => {
+    const { pages, phones, start } = await twoPhones(page);
+    if (stage === 'setup') {
+      for (const p of pages) await act(p, 'near');
+      for (const p of pages) await expect(p.locator('#settings')).toBeVisible();
+    } else {
+      await start('Untimed');
+      await act(page, 'options');
+      await act(page, 'draw');
+      await act(pages[1]!, 'agree');
+      for (const p of pages) await expect(p.locator('.result')).toContainText('Draw agreed');
+    }
+    const sent = phones.map((phone) => phone.types.slice());
+    for (const phone of phones) phone.allowed = false;
+    for (const p of pages) {
+      await act(p, stage === 'setup' ? 'back' : 'home');
+      await expect(p.locator('[data-act="near"]')).toBeVisible();
+      expect(await p.evaluate(() => !(window as any).readEvent && !(window as any).toggle)).toBe(true);
+    }
+    expect(phones.map((phone) => phone.types)).toEqual(sent);
+    expect(phones.map((phone) => phone.asked)).toEqual([1, 1]);
+  });
+}
+
+test('leaving a live game still stops the other clock', async ({ page }) => {
+  const { other, phones, start } = await twoPhones(page);
+  await start('5+0');
+  await act(page, 'home');
+  await expect(other.getByText(/to open Chessmesh|The clocks are stopped/)).toBeVisible();
+  const clock = other.locator('[data-time="0"]:visible');
+  const stopped = await clock.innerText();
+  await other.waitForTimeout(1100);
+  await expect(clock).toHaveText(stopped);
+  expect(phones[0]!.types.filter((type) => type === 'bye')).toHaveLength(1);
+});
+
+test('a rematch requested after a quiet exit reaches the player who reopens Nearby', async ({ page }) => {
+  const { other, start } = await twoPhones(page);
+  await start('Untimed');
+  await act(page, 'options');
+  await act(page, 'resign');
+  await act(page, 'confirm');
+  await expect(other.locator('.result')).toContainText('You win');
+  await act(other, 'home');
+  await act(page, 'rematch');
+  await expect(page.getByText('Cancel challenge')).toBeVisible();
+  // A new greeting must be newer than the previous handshake, in whole seconds.
+  await other.waitForTimeout(1100);
+  await act(other, 'near');
+  await act(other, 'accept');
+  await move(other, 'd2d4');
+  await piece(page, 'd4', /White pawn/);
 });
