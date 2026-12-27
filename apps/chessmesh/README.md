@@ -2,7 +2,7 @@
 
 Play a friend offline on one phone, challenge a nearby player through compatible shells, or practise against a computer. This tester alpha follows the [approved brief](brief.md) and [visual direction](design/README.md). It has no dependency on a particular shell or radio transport.
 
-[Play the demo](https://macro88.github.io/napplets/chessmesh/) · [Verified build](https://github.com/macro88/napplets/actions/runs/52061325675)
+[Play the demo](https://macro88.github.io/napplets/chessmesh/) · [Verified build](https://github.com/macro88/napplets/actions/runs/52090962031)
 
 ## Try the signed alpha
 
@@ -12,7 +12,7 @@ In a compatible shell, open this named napplet address and verify the ExoSquare 
 naddr1qvzqqqyf8ypzq858q5ctprlqa5hm5f53qh2nr662lrq57wsadka29ql8q6lsrngfqy28wumn8ghj7un9d3shjtnyv9kh2uewd9hszrthwden5te0dehhxtnvdakqqztrdpjhxumdv4eksatknlx
 ```
 
-ExoSquare published **0.1.0-alpha.4** on 27 December 2026. Both relays returned event `248bc42a658e1a688434b62f8b54d889adeea78cbf4883752840faa01abf8eca`. The [HTML on Primal](https://blossom.primal.net/b40ec9cd76fcffbe11fa8778826774caedda71cd0eec0a777675e66eaef20d2e) matched the tested build. The second mirror refused the HTML. No shell bundle has been verified.
+ExoSquare published **0.1.0-alpha.5** on 27 December 2026. Both relay.damus.io and nos.lol returned event `5ac3805440da003c5052ca3e6a4275ecae8b52e0abcdef788a94661a6b9b60ac`. The [HTML on Primal](https://blossom.primal.net/3ac0c1681014ea99eb3452d71af9ae2f58814932f43573f80c6697121eb5c604) matched the tested build. The nostr.build mirror lacks the HTML. No shell bundle has been verified.
 
 ## Changes for alpha.5
 
@@ -55,6 +55,14 @@ Game content and optional chat travel without end-to-end encryption. Both player
 ## Three-view development check
 
 On 26 December 2026 the unsigned HTML ran in Chrome on a Redmi and Safari on an iPhone 16. Automated browser input on both phones confirmed a fresh Classic board, moves and captures from both sides in Battle and Battle 3D, switching during a move, skipping a capture and a checkmate result. Each animated style averaged about 60 browser animation callbacks per second during one pawn capture per phone. Display presentation and sustained performance remain unmeasured. This local game check did not exercise a shell or Nearby.
+
+## Two-phone field check for alpha.5
+
+On 27 December 2026 a Redmi and an iPhone 16 ran the signed alpha in Hypergolic 0.7.1 development build 10. Both phones showed matching Bluetooth FIPS codes. Black won a fresh Classic game by checkmate after **1. f3 e5 2. g4 Qg5 3. a3 Qh4#**. On the Redmi, one session approval covered seven signed messages. Choosing **Stop signing → Back to home → History** opened the saved result without another signing request.
+
+Wi-Fi and mobile data were off on the Redmi at pairing, during play and at checkmate. The iPhone started in airplane mode with Wi-Fi off and sent the winning move. We could not independently check its final settings or exit prompts. The iPhone ran a development build with the [Hypergolic fix for landscape approval](https://github.com/nostrocket/hypergolic/pull/235).
+
+In separate **Face to face** games, both phones turned the pieces towards the next player while keeping the squares fixed in Classic, Battle and Battle 3D.
 
 ## Two-phone field check for alpha.4
 
